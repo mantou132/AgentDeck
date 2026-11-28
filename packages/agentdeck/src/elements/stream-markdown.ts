@@ -45,7 +45,10 @@ export class DeckStreamMarkdownElement extends GemElement {
     }
 
     if (this.#streamText.key !== this.streamKey) {
-      this.#streamText({ key: this.streamKey, text: '' });
+      // Existing text can arrive in a session history replay. Show that snapshot immediately;
+      // later appended chunks on this same stream key still reveal progressively.
+      this.#streamText({ key: this.streamKey, text: targetText });
+      return;
     } else if (!targetText.startsWith(this.#streamText.text)) {
       unregisterActiveStream(this.streamKey);
       this.#streamText({ text: targetText });
