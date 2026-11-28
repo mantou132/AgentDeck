@@ -193,3 +193,17 @@ index 1203f94b078df2c3f765824bd15b90b3f977d40f..0a7ee59480a1524c843214f88f39412a
      });
  }
  export function createDataURLFromBlob(blob) {
+diff --git a/elements/page.js b/elements/page.js
+--- a/elements/page.js
++++ b/elements/page.js
+@@ -552,6 +552,9 @@
+             ${this.#iconRef}
+             class="refresh-icon"
+             part=${TapPageElement.refresh}
+-            style=${styleMap({ transform: !refreshing && `rotate(${rotate}deg)` })}
++            style=${styleMap({
++                transform: !refreshing && `rotate(${rotate}deg)`,
++                opacity: refreshing ? 1 : Math.min(1, pull / this.#pullThreshold),
++            })}
+             .element=${icons.refresh}
+           ></tap-use>
