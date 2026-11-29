@@ -2,6 +2,7 @@ import { repeat } from '@mantou/gem/lib/element';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { sleep } from '@mantou/tap-ui/lib/timer';
 import { appendDraftAttachments, draftKey, setDraftQuote } from 'src/composer/drafts';
+import { openConnectionPicker } from 'src/elements/connection-picker';
 import { getConnectionLabel, i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
 import { openSettings, selectSession } from 'src/navigation';
@@ -157,7 +158,12 @@ export class AgentDeckSessionListPageElement extends GemElement {
               <h1 class="m-0 font-display text-xl font-bold leading-none tracking-[-0.025em] text-highlight">
                 AgentDeck
               </h1>
-              <div class="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs font-semibold text-describe">
+              <button
+                type="button"
+                class="mt-1.5 flex w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-semibold text-describe transition-opacity active:opacity-60"
+                aria-label=${i18n.get('connectionPicker.openAria')}
+                @click=${openConnectionPicker}
+              >
                 <span
                   class=${classMap({
                     'size-[7px] shrink-0 rounded-full bg-disabled': true,
@@ -169,7 +175,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
                 <span class="truncate">
                   ${agentStatusText || `${getConnectionLabel(connection)} · ${selectedAgent?.name || settings.agent}`}
                 </span>
-              </div>
+              </button>
             </div>
           </div>
         </header>
