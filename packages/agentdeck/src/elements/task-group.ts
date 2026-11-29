@@ -1,9 +1,11 @@
 import { repeat } from '@mantou/gem/lib/element';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
 import type { TaskListItem } from 'src/agent/api';
+import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { openTask } from 'src/navigation';
-import { formatSchedule, formatTaskTime, getTaskPermission, tasksStore } from 'src/state/tasks';
+import { agentdeckStore } from 'src/state/store';
+import { formatSchedule, formatTaskTime, getTaskPermission, runTaskAction, tasksStore } from 'src/state/tasks';
 import { icons } from 'src/styles/icons';
 
 const badge = 'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold';
@@ -29,10 +31,16 @@ export const renderTaskStatus = (task: TaskListItem) => {
 @customElement('deck-task-group')
 @adoptedStyle(blockContainer)
 @connectStore(tasksStore)
+@connectStore(agentdeckStore)
 export class DeckTaskGroupElement extends GemElement {
+  #toggleEnabled = (task: TaskListItem) => runTaskAction(() => agentApi.setTaskEnabled(task.id, !task.enabled));
+
+  #delete = (task: TaskListItem) => runTaskAction(() => agentApi.deleteTask(task.id), i18n.get('task.deleted'));
+
   @template()
   #render = () => {
     const { tasks } = tasksStore;
+    const isConnected = agentdeckStore.connection === 'connected';
     return html`
       <section class="overflow-hidden rounded-[20px] border border-border bg-bg-light shadow-card">
         <header class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-light/80 px-4 py-3">
@@ -46,24 +54,52 @@ export class DeckTaskGroupElement extends GemElement {
           tasks,
           (task) => task.id,
           (task) => html`
-            <button
-              type="button"
-              class="grid min-h-[72px] w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-border/70 bg-bg-light px-4 py-3 text-left text-text last:border-b-0"
-              @click=${() => openTask(task.id)}
+            <tap-swipeout
+              class="border-0 border-b border-solid border-border/70 last:border-b-0"
+              ?disabled=${!isConnected}
             >
-              <span class="min-w-0">
-                <span class="flex min-w-0 items-center gap-2 text-xs text-describe">
-                  ${renderTaskStatus(task)}
-                  <span class="truncate">
-                    ${[formatSchedule(task.schedule), task.nextRunAt ? formatTaskTime(task.nextRunAt) : ''].filter(Boolean).join(' · ')}
+              <button
+                slot="start"
+                type="button"
+                class="flex min-w-20 cursor-pointer flex-col items-center justify-center gap-1 border-0 bg-informative px-4 text-sm font-semibold text-white active:opacity-80"
+                @click=${() => this.#toggleEnabled(task)}
+              >
+                <tap-use class="size-5" .element=${task.enabled ? icons.pause : icons.play}></tap-use>
+                ${i18n.get(task.enabled ? 'task.pause' : 'task.resume')}
+              </button>
+              <button
+                type="button"
+                class="grid min-h-[72px] w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-0 bg-bg-light px-4 py-3 text-left text-text"
+                @click=${() => openTask(task.id)}
+              >
+                <span class="min-w-0">
+                  <span class="flex min-w-0 items-center gap-2 text-xs text-describe">
+                    ${renderTaskStatus(task)}
+                    <span class="truncate">
+                      ${[formatSchedule(task.schedule), task.nextRunAt ? formatTaskTime(task.nextRunAt) : ''].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <span class="mt-1.5 block truncate text-base leading-snug font-semibold text-highlight">
+                    ${task.name}
                   </span>
                 </span>
-                <span class="mt-1.5 block truncate text-base leading-snug font-semibold text-highlight">
-                  ${task.name}
-                </span>
-              </span>
-              <tap-use class="size-[15px] shrink-0 text-describe" .element=${icons.right}></tap-use>
-            </button>
+                <tap-use class="size-[15px] shrink-0 text-describe" .element=${icons.right}></tap-use>
+              </button>
+              <button
+                slot="danger"
+                type="button"
+                class="flex min-w-20 cursor-pointer flex-col items-center justify-center gap-1 border-0 bg-negative px-4 text-sm font-semibold text-white active:opacity-80 disabled:cursor-default disabled:opacity-50"
+                ?disabled=${!isConnected}
+                aria-label=${`${i18n.get('task.delete')} ${task.name}`}
+                @click=${(event: MouseEvent) => {
+                  event.preventDefault();
+                  this.#delete(task);
+                }}
+              >
+                <tap-use class="size-5" .element=${icons.delete}></tap-use>
+                ${i18n.get('task.delete')}
+              </button>
+            </tap-swipeout>
           `,
         )}
       </section>
