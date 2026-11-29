@@ -14,6 +14,7 @@ import {
   formatTaskTime,
   getTask,
   getTaskPermission,
+  refreshTaskRuns,
   resolveTaskPermission,
   runTaskAction,
   tasksStore,
@@ -51,15 +52,16 @@ const duration = ({ startedAt, endedAt }: TaskRun) =>
 export class DeckTaskPageElement extends GemElement {
   @property taskId = '';
 
-  #state = createState({ runs: [] as TaskRun[], error: '', entered: false, revision: 0 });
+  #state = createState({ entered: false, error: '', revision: 0 });
 
-  /** Reloaded when a run starts or ends. */
+  /** Loaded on entry and refreshed when a run starts or ends. */
   @effect((i) => [i.taskId, i.#state.revision, getTask(i.taskId)?.running, getTask(i.taskId)?.lastRun?.endedAt])
   #loadRuns = () => {
-    if (!getTask(this.taskId)) return;
+    if (!this.#state.entered || !getTask(this.taskId)) return;
+    this.#state({ error: '' });
     let active = true;
-    agentApi.taskRuns(this.taskId).then(
-      (runs) => active && this.#state({ runs: runs.toReversed(), error: '' }),
+    refreshTaskRuns(this.taskId).then(
+      () => active && this.#state({ error: '' }),
       (error) => active && this.#state({ error: error instanceof Error ? error.message : String(error) }),
     );
     return () => {
@@ -123,7 +125,9 @@ export class DeckTaskPageElement extends GemElement {
   };
 
   #renderTask = (task: TaskListItem) => {
-    const { runs, error, entered } = this.#state;
+    const { entered, error } = this.#state;
+    const cachedRuns = tasksStore.taskRuns[task.id];
+    const runs = cachedRuns ?? [];
     const permission = getTaskPermission(task);
     const agentName = hostAgents().find((agent) => agent.id === task.agent)?.name || task.agent;
     return html`
@@ -190,15 +194,25 @@ export class DeckTaskPageElement extends GemElement {
             </div>
           </header>
           <deck-error
-            v-if=${!!error}
+            v-if=${entered && !!error}
             heading=${i18n.get('task.runsFailed')}
             error=${error}
             @retry=${() => this.#state({ revision: this.#state.revision + 1 })}
           ></deck-error>
-          <div v-else-if=${entered && !runs.length && !task.running} class="p-6 text-center text-sm text-describe">
+          <div v-else-if=${!cachedRuns}>
+            ${[0, 1].map(
+              () => html`
+                <div class="border-b border-border/70 px-4 py-4 last:border-0">
+                  <span class="block h-3.5 w-[68%] animate-pulse rounded-full bg-border"></span>
+                  <span class="mt-2.5 block h-2.5 w-[38%] animate-pulse rounded-full bg-primary-soft"></span>
+                </div>
+              `,
+            )}
+          </div>
+          <div v-else-if=${!runs.length && !task.running} class="p-6 text-center text-sm text-describe">
             ${i18n.get('task.noRuns')}
           </div>
-          <div v-else-if=${entered}>
+          <div v-if=${runs.length}>
             ${runs.map((run) => this.#renderRun(run, task.agent, task.cwd))}
           </div>
         </section>
@@ -210,7 +224,11 @@ export class DeckTaskPageElement extends GemElement {
   #render = () => {
     const task = getTask(this.taskId);
     return html`
-      <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
+      <tap-page
+        class="bg-bg text-text"
+        .trackVisibility=${false}
+        @full-show=${() => this.#state({ entered: true, revision: this.#state.revision + 1 })}
+      >
         <tap-navbar slot="header" title=${task?.name || i18n.get('task.title')} back default-back>
           <tap-use
             v-if=${!!task}

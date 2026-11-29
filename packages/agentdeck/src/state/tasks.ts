@@ -1,6 +1,6 @@
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getStringFromTemplate } from '@mantou/tap-ui/lib/utils';
-import type { PermissionRequest, TaskListItem, TaskSchedule, UserInput } from 'src/agent/api';
+import type { PermissionRequest, TaskListItem, TaskRun, TaskSchedule, UserInput } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getConfigSelects } from 'src/session/config-options';
@@ -15,6 +15,7 @@ import { agentdeckStore, getRuntime } from 'src/state/store';
 export const tasksStore = createStore({
   tasks: [] as TaskListItem[],
   permissions: [] as PermissionRequest[],
+  taskRuns: {} as Record<string, TaskRun[]>,
   loaded: false,
 });
 
@@ -54,7 +55,13 @@ export const refreshTasks = async () => {
 
 export const resetTasks = () => {
   tasksRequest++;
-  tasksStore({ tasks: [], permissions: [], loaded: false });
+  tasksStore({ tasks: [], permissions: [], taskRuns: {}, loaded: false });
+};
+
+/** Refreshes a task's run history in the shared store. */
+export const refreshTaskRuns = async (id: string) => {
+  const runs = await agentApi.taskRuns(id);
+  tasksStore({ taskRuns: { ...tasksStore.taskRuns, [id]: runs.toReversed() } });
 };
 
 // Run sessions are left out of the list, but a running one is opened from its task, and a push opens it.
