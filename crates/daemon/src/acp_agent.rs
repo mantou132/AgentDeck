@@ -1029,6 +1029,13 @@ impl AgentSessionManager {
         if let Some(cursor) = cursor {
             request = request.cursor(cursor);
         }
+        // Codex ACP defaults to 50 rows and supports up to 100 per page.
+        if agent == "codex-acp" {
+            request = request.meta(serde_json::Map::from_iter([(
+                "jetbrains".to_string(),
+                serde_json::json!({ "air": { "list": { "limit": 1000 } } }),
+            )]));
+        }
         let response = connection
             .send_request_to(Agent, request)
             .block_task()
@@ -1109,9 +1116,16 @@ impl AgentSessionManager {
                 .and_then(|session| session.status.borrow().title.clone());
             live_title.or_else(|| self.meta.get(agent, session_id).title)
         };
-        let request =
-            ForkSessionRequest::new(SessionId::from(session_id.to_string()), resolve_cwd(cwd)?)
-                .meta(fork_point_meta(message_id));
+        let request = ForkSessionRequest::new(
+            SessionId::from(session_id.to_string()),
+            resolve_cwd(cwd)?,
+        )
+        .meta(serde_json::Map::from_iter([(
+            // ACP has no fork point yet; claude-agent-acp reads the one
+            // JetBrains AIR sends.
+            "jetbrains".to_string(),
+            serde_json::json!({ "air": { "fork": { "version": 1, "messageId": message_id } } }),
+        )]));
         let response = connection
             .send_request_to(Agent, request)
             .block_task()
@@ -1140,15 +1154,6 @@ impl std::fmt::Display for AlreadyActive {
 }
 
 impl std::error::Error for AlreadyActive {}
-
-/// ACP has no fork point yet; claude-agent-acp reads the one JetBrains AIR
-/// sends.
-fn fork_point_meta(message_id: &str) -> serde_json::Map<String, serde_json::Value> {
-    serde_json::Map::from_iter([(
-        "jetbrains".to_string(),
-        serde_json::json!({ "air": { "fork": { "version": 1, "messageId": message_id } } }),
-    )])
-}
 
 /// Serialize a session update for the client, dropping image bytes from tool
 /// output. Tool images (e.g. screenshots the agent read) arrive twice, in

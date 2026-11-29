@@ -347,6 +347,7 @@ type ListResponse = { sessions?: RemoteSession[]; nextCursor?: string };
 
 // Allow ACP startup/history work more time than the lightweight host handshake.
 const sessionTimeoutSeconds = 60;
+const maxSessionListRequests = 4;
 // Daemon's per-read limit for `file_read`.
 const RAW_CHUNK_BYTES = 8 * 1024 * 1024;
 
@@ -626,7 +627,9 @@ export class AgentApi {
     const sessions: RemoteSession[] = [];
     const cursors = new Set<string>();
     let cursor: string | undefined;
+    let requests = 0;
     do {
+      requests += 1;
       const result = await this.#agentCall<ListResponse>(
         agent,
         'agent_session_list',
@@ -640,7 +643,7 @@ export class AgentApi {
       cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined;
       if (cursor && cursors.has(cursor)) throw new Error(i18n.get('error.duplicateSessionCursor'));
       if (cursor) cursors.add(cursor);
-    } while (cursor);
+    } while (cursor && requests < maxSessionListRequests);
     return sessions;
   };
 
