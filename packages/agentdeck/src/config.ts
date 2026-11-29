@@ -46,21 +46,21 @@ export const MIN_DAEMON_VERSION = '1.0.0';
 
 /**
  * Skills in `skills/` this client can use, in settings order; the enabled ones are declared to the host, which mounts
- * them into agent sessions. Workflow skills guide a kind of task; display skills teach a block the client renders
+ * them into agent sessions. Workflow skills guide a kind of scheduled-task; display skills teach a block the client renders
  * (e.g. `agentdeck-chart`). Settings lists them as two groups, workflows first; workflows stay off until turned on,
  * as most users never need them.
  */
-export const WORKFLOW_SKILLS = ['job', 'travel', 'courseware', 'presentation', ...(previewSupported ? ['app'] : [])];
+export const WORKFLOW_SKILLS = ['job', 'travel', 'courseware', 'presentation'];
 
 export const DISPLAY_SKILLS = [
   'widget',
   'chart',
   'map',
-  ...(previewSupported ? ['preview'] : []),
-  'screen',
-  'session',
-  'task',
-  ...(isMobileApp ? ['event'] : []),
+  ...(previewSupported ? ['preview', 'app'] : []),
+  'live-screen',
+  'session-suggestions',
+  'scheduled-task',
+  ...(isMobileApp ? ['calendar-event'] : []),
 ];
 
 export const SUPPORTED_SKILLS = [...WORKFLOW_SKILLS, ...DISPLAY_SKILLS];
