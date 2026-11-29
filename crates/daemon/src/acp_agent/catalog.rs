@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     app_data::{self, AppPaths},
+    custom_agents::{self, CustomAgent},
     render_skills,
 };
 
@@ -110,40 +111,6 @@ pub(super) struct RegistryUvxTarget {
     pub(super) args: Vec<String>,
     #[serde(default)]
     pub(super) env: HashMap<String, String>,
-}
-
-/// An agent from `custom_agents.json`. With a `command` it runs that command,
-/// replacing a registry agent with the same id; with only an `id` it is the
-/// registry agent of that id.
-#[derive(Debug, Clone, Deserialize)]
-struct CustomAgent {
-    id: String,
-    name: Option<String>,
-    command: Option<String>,
-    #[serde(default)]
-    args: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CustomAgents {
-    agents: Vec<CustomAgent>,
-}
-
-/// Read on every use so edits apply without restarting the daemon.
-fn custom_agents() -> Vec<CustomAgent> {
-    let Ok(path) = AppPaths::discover().map(|paths| paths.custom_agents_file()) else {
-        return Vec::new();
-    };
-    let Ok(bytes) = fs::read(&path) else {
-        return Vec::new();
-    };
-    match serde_json::from_slice::<CustomAgents>(&bytes) {
-        Ok(custom) => custom.agents,
-        Err(err) => {
-            tracing::warn!("Ignoring invalid {}: {err}", path.display());
-            Vec::new()
-        }
-    }
 }
 
 /// The registry in use; only replaced by a newer fetch, never by an older copy.
@@ -345,7 +312,9 @@ pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
         name,
         command: Some(command),
         args,
-    }) = custom_agents().into_iter().find(|custom| custom.id == id)
+    }) = custom_agents::load_lenient()
+        .into_iter()
+        .find(|custom| custom.id == id)
     {
         return Ok(AgentCandidate {
             name: name.unwrap_or_else(|| id.clone()),
@@ -379,7 +348,7 @@ pub struct AvailableAgent {
 /// registry name.
 pub fn custom_agent_list() -> Vec<AvailableAgent> {
     let registry = current_registry();
-    custom_agents()
+    custom_agents::load_lenient()
         .into_iter()
         .map(|custom| AvailableAgent {
             name: custom
@@ -400,20 +369,8 @@ pub fn custom_agent_list() -> Vec<AvailableAgent> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentLaunch, CustomAgents, agentdeck_env, bundled_registry, candidates_for_platform,
-        managed_binary_agent,
+        AgentLaunch, agentdeck_env, bundled_registry, candidates_for_platform, managed_binary_agent,
     };
-
-    #[test]
-    fn parses_custom_agents() {
-        let custom: CustomAgents = serde_json::from_str(
-            r#"{ "agents": [{ "id": "omp", "name": "Oh My Pi", "command": "omp", "args": ["acp"] }, { "id": "amp-acp" }] }"#,
-        )
-        .unwrap();
-        assert_eq!(custom.agents[0].command.as_deref(), Some("omp"));
-        assert_eq!(custom.agents[0].args, ["acp"]);
-        assert!(custom.agents[1].command.is_none() && custom.agents[1].name.is_none());
-    }
 
     #[test]
     fn parses_bundled_registry() {

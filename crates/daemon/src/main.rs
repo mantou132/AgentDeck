@@ -10,6 +10,7 @@ mod agent_rpc;
 mod app_data;
 mod awake;
 mod config;
+mod custom_agents;
 pub mod daemon;
 mod logger;
 mod peer;
@@ -24,6 +25,7 @@ use agent_rpc::AgentService;
 use app_data::AppPaths;
 use awake::AwakeCommand;
 use config::{ConfigOptions, DaemonConfig};
+use custom_agents::AgentCommand;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -72,6 +74,19 @@ enum Commands {
         /// Output status as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Manage custom ACP agents
+    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
+    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
+    #[command(arg(
+        clap::Arg::new("features")
+            .long("features")
+            .hide(true)
+            .value_parser(parse_features)
+    ))]
+    Agent {
+        #[command(subcommand)]
+        command: Option<AgentCommand>,
     },
     /// Configure automatic sleep prevention, or show its current status
     #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
@@ -356,6 +371,9 @@ async fn main() -> Result<()> {
                 print_daemon_status(&paths)?;
             }
         }
+        Some(Commands::Agent { command }) => {
+            custom_agents::run_command(&paths, command)?;
+        }
     }
 
     Ok(())
@@ -447,8 +465,95 @@ mod tests {
     }
 
     #[test]
+    fn agent_commands_parse() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "agent"])
+                .unwrap()
+                .command,
+            Some(Commands::Agent { command: None })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "agent", "list"])
+                .unwrap()
+                .command,
+            Some(Commands::Agent {
+                command: Some(AgentCommand::List { json: false })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "agent", "list", "--json"])
+                .unwrap()
+                .command,
+            Some(Commands::Agent {
+                command: Some(AgentCommand::List { json: true })
+            })
+        ));
+        let cli = Cli::try_parse_from([
+            "agentdeckd",
+            "agent",
+            "add",
+            "dsh",
+            "--name",
+            "DeepSeek Harness",
+            "--command",
+            "dsh",
+            "--arg",
+            "--profile",
+            "--arg",
+            "acp",
+        ])
+        .unwrap();
+        let Some(Commands::Agent {
+            command:
+                Some(AgentCommand::Add {
+                    id,
+                    name,
+                    command,
+                    args,
+                }),
+        }) = cli.command
+        else {
+            panic!("expected agent add");
+        };
+        assert_eq!(id, "dsh");
+        assert_eq!(name.as_deref(), Some("DeepSeek Harness"));
+        assert_eq!(command.as_deref(), Some("dsh"));
+        assert_eq!(args, ["--profile", "acp"]);
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "agent", "remove", "dsh"])
+                .unwrap()
+                .command,
+            Some(Commands::Agent {
+                command: Some(AgentCommand::Remove { .. })
+            })
+        ));
+        // `--arg` only makes sense together with `--command`.
+        assert!(
+            Cli::try_parse_from(["agentdeckd", "agent", "add", "dsh", "--arg", "acp"]).is_err()
+        );
+    }
+
+    #[test]
+    fn agent_hides_relay_options() {
+        for args in [
+            vec!["agentdeckd", "agent", "--help"],
+            vec!["agentdeckd", "agent", "list", "--help"],
+            vec!["agentdeckd", "agent", "add", "--help"],
+            vec!["agentdeckd", "agent", "remove", "--help"],
+        ] {
+            let help = Cli::try_parse_from(args).unwrap_err();
+            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+            assert!(!help.to_string().contains("--relay-url"));
+            assert!(!help.to_string().contains("--pairing-id"));
+            assert!(!help.to_string().contains("--features"));
+        }
+    }
+
+    #[test]
     fn relay_options_are_global() {
-        for command in ["run", "start", "restart", "status", "stop", "reset"] {
+        for command in [
+            "run", "start", "restart", "status", "stop", "reset", "agent",
+        ] {
             for args in [
                 vec![
                     "agentdeckd",

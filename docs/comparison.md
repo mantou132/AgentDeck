@@ -71,7 +71,7 @@ Updated in November 2026. Information on Happy and Paseo is gathered from their 
 
 | Project | Integration Method |
 | :--- | :--- |
-| **AgentDeck** | Define custom agents in `custom_agents.json` (`{ id, name?, command?, args? }`) under the daemon data directory. The agent must implement ACP; changes take effect immediately without restarting the daemon. |
+| **AgentDeck** | Define custom agents with `agentdeckd agent add` (stored in `custom_agents.json` as `{ id, name?, command?, args? }`). The agent must implement ACP; changes are read when the agent starts, without a daemon restart. |
 | **Happy** | Connects as an ACP harness. |
 | **Paseo** | Natively supports ACP, or through plugins (`paseo plugin add`) as providers. |
 

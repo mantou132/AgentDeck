@@ -102,6 +102,7 @@ To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeck
 | `agentdeckd restart` | Restart the background service |
 | `agentdeckd status` | Show service status, PID, relay URL, Pairing ID and QR code |
 | `agentdeckd reset` | Rotate the Pairing ID and clear local connection state (agents and history are kept) |
+| `agentdeckd agent list/add/remove` | Manage custom ACP agents stored in `custom_agents.json` |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
 
 Options can go before or after the command and are saved for future starts:
@@ -115,7 +116,18 @@ When you use a custom relay, the QR code carries both the Pairing ID and the rel
 
 ## Custom agents
 
-To add agents that aren't in the list, put them in `custom_agents.json` in the daemon data directory (see [Troubleshooting](#troubleshooting)):
+To add agents that aren't in the list, use `agentdeckd agent`:
+
+```sh
+agentdeckd agent list
+agentdeckd agent add amp-acp
+agentdeckd agent add omp --name "Oh My Pi" --command omp --arg acp
+agentdeckd agent remove omp
+```
+
+An entry with only an `id` adds that agent from the [ACP registry](https://agentclientprotocol.com/registry). With `--command` it runs that command instead; the command is looked up on `PATH` unless it is a path, and it replaces any registry agent with the same `id`. `--name` is optional, and repeating `--arg` passes arguments in order. `add` updates an entry with the same id; `free` is reserved.
+
+The commands write `custom_agents.json` in the daemon data directory (see [Troubleshooting](#troubleshooting)), which can also be edited by hand:
 
 ```json
 {
@@ -126,7 +138,7 @@ To add agents that aren't in the list, put them in `custom_agents.json` in the d
 }
 ```
 
-An entry with only an `id` adds that agent from the [ACP registry](https://agentclientprotocol.com/registry). An entry with a `command` runs that command instead; the command is looked up on `PATH` unless it is a path, and it replaces any registry agent with the same `id`. `name` is optional. The daemon reads the file each time it's used, so you don't need to restart it. The app picks up the new list the next time it connects.
+The daemon reads the file when it starts an agent, so launch changes apply the next time that agent starts. The app shows the new list the next time it connects.
 
 ## Troubleshooting
 
