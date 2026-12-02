@@ -7,7 +7,7 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
 import type { ComposerInput, DeckComposerElement } from 'src/elements/composer';
-import { markSessionProposalStarted, type NewSessionProposal } from 'src/elements/new-session';
+import { markSessionProposalStarted, type NewSessionProposal, updateSessionProposalId } from 'src/elements/new-session';
 import { pickSendTarget } from 'src/elements/send-to';
 import { openSessionConfig } from 'src/elements/session-config';
 import type { ForkRequest } from 'src/elements/session-timeline';
@@ -207,6 +207,7 @@ export class AgentDeckSessionPageElement extends GemElement {
         if (liveSession) {
           targetSession = liveSession;
           // Switch to the live session before dropping the pending one, so the page never renders without a session.
+          updateSessionProposalId(session.sessionId, liveSession.sessionId);
           this.sessionId = liveSession.sessionId;
           discardPendingSession(session.sessionId);
           accepted = true;
@@ -259,9 +260,10 @@ export class AgentDeckSessionPageElement extends GemElement {
       Toast.open('warning', getConnectionLabel(connection));
       return;
     }
-    markSessionProposalStarted(prompt);
     const target = cwd || session.worktree?.mainCwd || session.cwd;
-    openSession(createPendingSession({ agent: session.agent, cwd: target }).sessionId, { prompt });
+    const pending = createPendingSession({ agent: session.agent, cwd: target });
+    markSessionProposalStarted(prompt, pending.sessionId);
+    openSession(pending.sessionId, { prompt });
   };
 
   // An `agentdeck-task` card saves this session's task, with its agent, directory and config options.

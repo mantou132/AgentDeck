@@ -59,7 +59,7 @@ Use the other AgentDeck skills when they are available:
 - `map`: the whole route with the overnight stops, and one map per day with sights, meals, lodging and fuel stops as markers.
 - `widget`: the packing checklist and the book-ahead list; a picker when the user should choose between two plans.
 - `chart`: the budget split when the user asks about costs.
-- `event`: one event per day or per fixed-time item (flights, trains, timed tickets, check-ins), offered after the user confirms the plan.
+- `calendar-event` (`agentdeck-event`): proactively include calendar event cards for key fixed-time items (flights, trains, timed tickets, hotel check-ins, booking deadlines) or one all-day event per day when presenting or updating a concrete itinerary, so the user can add them to their phone calendar in one tap.
 - `app`: when the user wants the plan on their phone offline, build it as an app with the days, maps links, checklists and costs.
 
 Without them, use tables and Markdown links to map searches.

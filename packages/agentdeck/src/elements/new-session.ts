@@ -1,5 +1,7 @@
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { i18n } from 'src/i18n';
+import { openSession } from 'src/navigation';
+import { getSession } from 'src/state/sessions';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme } from 'src/styles/theme';
 
@@ -19,11 +21,24 @@ const parseProposal = (source: string): NewSessionProposal | undefined => {
   } catch {}
 };
 
-/** Prompts already started, so a card stays disabled after the user returns from the session it opened. */
-const startedStore = createStore({ prompts: new Set<string>() });
+/** Prompts already started and the session id they opened, so tapping again navigates back to it. */
+const startedStore = createStore({ sessions: new Map<string, string>() });
 
-export const markSessionProposalStarted = (prompt: string) => {
-  startedStore({ prompts: new Set(startedStore.prompts).add(prompt) });
+export const markSessionProposalStarted = (prompt: string, sessionId: string) => {
+  startedStore({ sessions: new Map(startedStore.sessions).set(prompt, sessionId) });
+};
+
+/** Updates the mapped id when a pending session is promoted to its remote id. */
+export const updateSessionProposalId = (oldSessionId: string, newSessionId: string) => {
+  let changed = false;
+  const next = new Map(startedStore.sessions);
+  for (const [prompt, id] of next) {
+    if (id === oldSessionId) {
+      next.set(prompt, newSessionId);
+      changed = true;
+    }
+  }
+  if (changed) startedStore({ sessions: next });
 };
 
 const style = css`
@@ -122,16 +137,23 @@ export class DeckNewSessionElement extends GemElement {
     // Invalid JSON stays readable as the original block.
     if (!proposal) return html`<pre>${this.source}</pre>`;
     const { title, prompt, cwd } = proposal;
-    const started = startedStore.prompts.has(prompt);
+    const startedSessionId = startedStore.sessions.get(prompt);
+    const onClick = () => {
+      if (startedSessionId && getSession(startedSessionId)) {
+        openSession(startedSessionId);
+      } else {
+        this.newSession(proposal);
+      }
+    };
     return html`
-      <button class="card" type="button" ?disabled=${started} @click=${() => this.newSession(proposal)}>
-        <tap-use .element=${icons.add}></tap-use>
+      <button class="card" type="button" @click=${onClick}>
+        <tap-use .element=${startedSessionId ? icons.right : icons.add}></tap-use>
         <div class="text">
           <div class="title">${title || i18n.get('session.newSession')}</div>
           <div class="cwd" v-if=${!!cwd}>${cwd}</div>
           <div class="prompt">${prompt}</div>
         </div>
-        <span class="start">${i18n.get(started ? 'newSession.started' : 'newSession.start')}</span>
+        <span class="start">${i18n.get(startedSessionId ? 'newSession.started' : 'newSession.start')}</span>
       </button>
     `;
   };

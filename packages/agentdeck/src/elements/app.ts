@@ -1,3 +1,4 @@
+import { Dialog } from '@mantou/tap-ui/elements/dialog';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { i18n } from 'src/i18n';
 import { displayPath, getDirName } from 'src/lib/path';
@@ -133,7 +134,11 @@ export class DeckAppElement extends GemElement {
       } else if (isAndroidApp) {
         await pinSavedApp(manifest);
       } else {
-        Toast.open('success', i18n.get('app.widgetHint'));
+        Dialog.open({
+          body: i18n.get('app.widgetHint'),
+          disableDefaultCancelBtn: true,
+          okText: i18n.get('relayGuide.gotIt'),
+        }).catch(() => {});
       }
     } catch (error) {
       closeToast();
