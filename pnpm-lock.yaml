@@ -211,6 +211,9 @@ importers:
       '@rsbuild/core':
         specifier: ^2.3.0
         version: 2.3.0
+      marked:
+        specifier: 16.4.2
+        version: 16.4.2
 
 packages:
 

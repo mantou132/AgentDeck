@@ -1,8 +1,4 @@
-import { languages, localizePath } from '$gemkit/i18n';
-
 const GITHUB = 'https://github.com/mantou132/AgentDeck';
-
-const LANGUAGE_NAMES: Record<string, string> = { en: 'English', zh: '中文' };
 
 const AGENTS = [
   'Claude Code',
@@ -74,47 +70,6 @@ const style = css`
   .wrap {
     width: min(1120px, 100% - 40px);
     margin-inline: auto;
-  }
-
-  /* Nav */
-  nav {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    backdrop-filter: blur(14px);
-    background: rgb(255 255 255 / 0.8);
-    border-bottom: 1px solid var(--line);
-  }
-  nav .wrap {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    height: 60px;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .brand img {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-  }
-  nav .links {
-    display: flex;
-    gap: 22px;
-    margin-left: auto;
-    font-size: 14px;
-  }
-  nav .links a {
-    color: var(--muted);
-    text-decoration: none;
-  }
-  nav .links a:hover {
-    color: var(--text);
   }
 
   /* Hero */
@@ -626,29 +581,6 @@ const style = css`
     margin-inline: auto;
   }
 
-  footer {
-    padding: 32px 0;
-    border-top: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 14px;
-  }
-  footer .wrap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 24px;
-    justify-content: space-between;
-  }
-  footer .links {
-    display: flex;
-    gap: 20px;
-  }
-  footer .links a {
-    text-decoration: none;
-  }
-  footer .links a:hover {
-    color: var(--text);
-  }
-
   @media (max-width: 860px) {
     .hero {
       padding-top: 56px;
@@ -671,9 +603,6 @@ const style = css`
     .flow .arrow svg {
       transform: rotate(90deg);
     }
-    nav .links a:not(.keep) {
-      display: none;
-    }
     section {
       padding: 72px 0;
     }
@@ -694,20 +623,7 @@ const link = (href: string) => (text: string) => html`<a href=${href}>${text}</a
 export default class HomePage extends GemElement {
   @template()
   #content = () => html`
-    <nav>
-      <div class="wrap">
-        <a class="brand" href=${localizePath(i18n.currentLanguage)}><img src="/icon.png" alt="" />AgentDeck</a>
-        <div class="links">
-          <a href="#features">${i18n.get('navFeatures')}</a>
-          <a href="#start">${i18n.get('navStart')}</a>
-          <a href="#security">${i18n.get('navSecurity')}</a>
-          <a class="keep" href=${GITHUB}>GitHub</a>
-          ${languages
-            .filter((lang) => lang !== i18n.currentLanguage)
-            .map((lang) => html`<a class="keep" href=${localizePath(lang)}>${LANGUAGE_NAMES[lang]}</a>`)}
-        </div>
-      </div>
-    </nav>
+    <app-site-nav></app-site-nav>
 
     <header class="hero">
       <div class="wrap">
@@ -931,15 +847,6 @@ export default class HomePage extends GemElement {
       </div>
     </section>
 
-    <footer>
-      <div class="wrap">
-        <span>© AgentDeck</span>
-        <div class="links">
-          <a href=${GITHUB}>GitHub</a>
-          <a href="${GITHUB}/issues">${i18n.get('support')}</a>
-          <a href="${GITHUB}/blob/main/PRIVACY_POLICY.md">${i18n.get('privacy')}</a>
-        </div>
-      </div>
-    </footer>
+    <app-site-footer></app-site-footer>
   `;
 }

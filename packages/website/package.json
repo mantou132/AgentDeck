@@ -12,6 +12,7 @@
     "@mantou/gemkit": "^0.2.1"
   },
   "devDependencies": {
-    "@rsbuild/core": "^2.3.0"
+    "@rsbuild/core": "^2.3.0",
+    "marked": "16.4.2"
   }
 }
