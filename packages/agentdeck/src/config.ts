@@ -23,6 +23,7 @@ export const EVENTS_ADDED_KEY = 'agentdeck.events_added.v1';
 export const LAUNCH_LINK_TAKEN_KEY = 'agentdeck.launch_link_taken.v1';
 export const SKILL_TOGGLES_KEY = 'agentdeck.skill_toggles.v1';
 export const LANGUAGE_KEY = 'agentdeck.language.v1';
+export const LIST_CACHE_KEY = 'agentdeck.list_cache.v1';
 
 export const langNames = {
   'en-US': 'English',

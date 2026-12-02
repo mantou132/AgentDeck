@@ -17,6 +17,7 @@ import { getConfigSelects, getConfigValues } from 'src/session/config-options';
 import { completeThought, finishStreaming, reduceSessionEvent } from 'src/session/events';
 import { getSortedSessionGroups } from 'src/session/groups';
 import type { DeckSession, SessionOptions, Subagent, TextMessage } from 'src/session/types';
+import { readCachedSessions, writeCachedSessions } from 'src/state/cache';
 import {
   applyConfigSelection,
   getConfigDefaults,
@@ -273,6 +274,12 @@ export const markAllUnsubscribed = () => {
   if (changed) sessionsStore({ runtimes });
 };
 
+const cachedSessionList = () => {
+  const { relayId, agent } = agentdeckStore.settings;
+  const sessions = readCachedSessions(relayId, agent);
+  return { sessions, sessionGroups: getSortedSessionGroups(sessions, []) };
+};
+
 export const resetRemoteState = () => {
   sessionsRequest += 1;
   loadRequest += 1;
@@ -282,8 +289,7 @@ export const resetRemoteState = () => {
   creatingTokens.clear();
   openPages.clear();
   sessionsStore({
-    sessions: [],
-    sessionGroups: [],
+    ...cachedSessionList(),
     sessionsLoading: false,
     sessionsLoaded: false,
     sessionsError: '',
@@ -295,7 +301,12 @@ export const resetRemoteState = () => {
 /** Switching agents on the same host only swaps the list; runtimes keep tracking turns still running. */
 export const resetSessionList = () => {
   sessionsRequest += 1;
-  sessionsStore({ sessions: [], sessionGroups: [], sessionsLoading: false, sessionsLoaded: false, sessionsError: '' });
+  sessionsStore({ ...cachedSessionList(), sessionsLoading: false, sessionsLoaded: false, sessionsError: '' });
+};
+
+const persistSessionList = (sessions: DeckSession[]) => {
+  const { relayId, agent } = agentdeckStore.settings;
+  writeCachedSessions(relayId, agent, sessions);
 };
 
 export const mergeSessionsWithActive = (
@@ -385,6 +396,7 @@ export const refreshSessions = async () => {
       sessionsLoading: false,
       ...(runtimesChanged ? { runtimes } : {}),
     });
+    persistSessionList(merged);
   } catch (error) {
     if (request !== sessionsRequest) return;
     let fallbackSessions = sessionsStore.sessions;
@@ -473,6 +485,7 @@ const removeSessionLocally = (sessionId: string) => {
     sessionGroups: getSortedSessionGroups(sessions, sessionsStore.sessionGroups),
     sessionsLoading: false,
   });
+  persistSessionList(sessions);
 };
 
 /** Removes a session deleted on another device or by a scheduled task cleanup. */

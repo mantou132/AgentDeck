@@ -1,10 +1,11 @@
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getStringFromTemplate } from '@mantou/tap-ui/lib/utils';
-import type { PermissionRequest, TaskListItem, TaskRun, TaskSchedule, UserInput } from 'src/agent/api';
+import type { PermissionRequest, TaskListItem, TaskSchedule, UserInput } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getConfigSelects } from 'src/session/config-options';
 import type { DeckSession } from 'src/session/types';
+import { readCachedTaskRuns, readCachedTasks, writeCachedTaskRuns, writeCachedTasks } from 'src/state/cache';
 import { refreshSessions } from 'src/state/sessions';
 import { agentdeckStore, getRuntime } from 'src/state/store';
 
@@ -13,9 +14,9 @@ import { agentdeckStore, getRuntime } from 'src/state/store';
  * session can't be loaded while it runs, so the run's permission requests are kept here and answered from the task.
  */
 export const tasksStore = createStore({
-  tasks: [] as TaskListItem[],
+  tasks: readCachedTasks(agentdeckStore.settings.relayId),
   permissions: [] as PermissionRequest[],
-  taskRuns: {} as Record<string, TaskRun[]>,
+  taskRuns: readCachedTaskRuns(agentdeckStore.settings.relayId),
   loaded: false,
 });
 
@@ -44,10 +45,23 @@ let tasksRequest = 0;
 export const refreshTasks = async () => {
   if (agentdeckStore.connection !== 'connected') return;
   const request = ++tasksRequest;
+  const { relayId } = agentdeckStore.settings;
   try {
     const tasks = await agentApi.listTasks();
     const { userInputs = [] } = runningSessionIds(tasks).size ? await agentApi.listActiveSessions() : {};
-    if (request === tasksRequest) tasksStore({ tasks, permissions: runPermissions(userInputs, tasks), loaded: true });
+    if (request === tasksRequest) {
+      const validIds = new Set(tasks.map((task) => task.id));
+      const prunedRuns = Object.fromEntries(Object.entries(tasksStore.taskRuns).filter(([id]) => validIds.has(id)));
+      const runsChanged = Object.keys(prunedRuns).length !== Object.keys(tasksStore.taskRuns).length;
+      tasksStore({
+        tasks,
+        permissions: runPermissions(userInputs, tasks),
+        loaded: true,
+        ...(runsChanged ? { taskRuns: prunedRuns } : {}),
+      });
+      writeCachedTasks(relayId, tasks);
+      if (runsChanged) writeCachedTaskRuns(relayId, prunedRuns);
+    }
   } catch (error) {
     console.error('Failed to list tasks:', error);
   }
@@ -55,13 +69,23 @@ export const refreshTasks = async () => {
 
 export const resetTasks = () => {
   tasksRequest++;
-  tasksStore({ tasks: [], permissions: [], taskRuns: {}, loaded: false });
+  const { relayId } = agentdeckStore.settings;
+  tasksStore({
+    tasks: readCachedTasks(relayId),
+    permissions: [],
+    taskRuns: readCachedTaskRuns(relayId),
+    loaded: false,
+  });
 };
 
 /** Refreshes a task's run history in the shared store. */
 export const refreshTaskRuns = async (id: string) => {
+  const { relayId } = agentdeckStore.settings;
   const runs = await agentApi.taskRuns(id);
-  tasksStore({ taskRuns: { ...tasksStore.taskRuns, [id]: runs.toReversed() } });
+  if (relayId !== agentdeckStore.settings.relayId) return;
+  const taskRuns = { ...tasksStore.taskRuns, [id]: runs.toReversed() };
+  tasksStore({ taskRuns });
+  writeCachedTaskRuns(relayId, taskRuns);
 };
 
 // Run sessions are left out of the list, but a running one is opened from its task, and a push opens it.

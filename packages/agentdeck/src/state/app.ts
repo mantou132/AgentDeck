@@ -25,6 +25,7 @@ import {
 } from 'src/config';
 import { i18n } from 'src/i18n';
 import { loadSkills, skillGroups, skillsHash } from 'src/skills';
+import { clearListCache, removeHostListCache } from 'src/state/cache';
 import {
   endSession,
   handleSessionDeleted,
@@ -82,8 +83,10 @@ const recordPairing = ({ hostname, home, customAgents, restrictedFeatures }: Hos
   ]);
 };
 
-export const removePairing = (relayId: string) =>
+export const removePairing = (relayId: string) => {
   savePairingHistory(agentdeckStore.pairingHistory.filter((item) => item.relayId !== relayId));
+  removeHostListCache(relayId);
+};
 
 /**
  * Single underlying message consumption hub:
@@ -157,6 +160,9 @@ export const startApp = async () => {
   try {
     if (sessionStorage.getItem(RESET_PENDING_KEY)) {
       clearDrafts().catch(console.error);
+      clearListCache();
+      resetRemoteState();
+      resetTasks();
       // The transport must not start before the old outbox is gone, or it would replay it.
       await clearTransportStorage();
       sessionStorage.removeItem(RESET_PENDING_KEY);

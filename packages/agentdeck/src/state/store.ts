@@ -13,8 +13,10 @@ import {
 import type { Elicitation } from 'src/session/elicitation';
 import { getSortedSessionGroups, type SessionGroup } from 'src/session/groups';
 import type { ChatMessage, DeckSession, SessionOptions, Subagent } from 'src/session/types';
+import { readCachedSessions, writeCachedSessions } from 'src/state/cache';
 
 const initialSettings = readSettings();
+const initialSessions = readCachedSessions(initialSettings.relayId, initialSettings.agent);
 
 /** Settings and connection; changes rarely. */
 export const agentdeckStore = createStore({
@@ -64,8 +66,8 @@ export type SessionRuntime = {
 
 /** Session list and per-session runtime state; changes at turn and load boundaries, not with streamed content. */
 export const sessionsStore = createStore({
-  sessions: [] as DeckSession[],
-  sessionGroups: [] as SessionGroup[],
+  sessions: initialSessions,
+  sessionGroups: getSortedSessionGroups(initialSessions, []) as SessionGroup[],
   sessionsLoading: false,
   sessionsLoaded: false,
   sessionsError: '',
@@ -143,10 +145,16 @@ export const removeRuntime = (sessionId: string) => {
 };
 
 export const patchSession = (sessionId: string, patch: Partial<DeckSession>) => {
-  const sessions = sessionsStore.sessions.map((session) =>
-    session.sessionId === sessionId ? { ...session, ...patch } : session,
-  );
-  sessionsStore({ sessions, sessionGroups: getSortedSessionGroups(sessions, sessionsStore.sessionGroups) });
+  let matched = false;
+  const sessions = sessionsStore.sessions.map((session) => {
+    if (session.sessionId !== sessionId) return session;
+    matched = true;
+    return { ...session, ...patch };
+  });
+  if (matched) {
+    sessionsStore({ sessions, sessionGroups: getSortedSessionGroups(sessions, sessionsStore.sessionGroups) });
+    writeCachedSessions(agentdeckStore.settings.relayId, agentdeckStore.settings.agent, sessions);
+  }
   const local = getRuntime(sessionId).session;
   if (local) updateRuntime(sessionId, { session: { ...local, ...patch } });
 };
