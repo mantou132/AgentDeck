@@ -4,10 +4,12 @@ import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Stack, type TapStackElement } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { sleep } from '@mantou/tap-ui/lib/timer';
+import { isTauri } from '@tauri-apps/api/core';
 import { share } from '@vnidrop/tauri-plugin-share';
 import { agentApi } from 'src/agent/transport';
 import type { Attachment } from 'src/attachment/types';
 import { i18n } from 'src/i18n';
+import { getMimeType } from 'src/lib/file-preview';
 import { parseMessageLink } from 'src/lib/links';
 import { getBaseName } from 'src/lib/path';
 import { toPreviewUrl } from 'src/lib/preview';
@@ -67,6 +69,29 @@ type PreviewOptions = {
   stack?: TapStackElement;
 };
 
+/** Reads a host file and opens the system share sheet (or browser download outside Tauri). */
+export const shareHostFile = async (path: string, cwd?: string) => {
+  const name = getBaseName(path);
+  const closeToast = Toast.open({ type: 'loading', content: i18n.get('file.preparing'), duration: Infinity });
+  try {
+    const chunks = await agentApi.readWholeRawFile(path, cwd);
+    closeToast();
+    const file = new File(chunks, name, { type: getMimeType(name) });
+    if (isTauri()) {
+      await share({ title: name, files: [file] });
+    } else {
+      // The extension has no share plugin; a regular browser download
+      const url = URL.createObjectURL(file);
+      Object.assign(document.createElement('a'), { href: url, download: name }).click();
+      // Firefox drops the download if the URL is revoked right away
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+  } catch (error) {
+    closeToast();
+    Toast.open('error', error instanceof Error ? error.message : String(error));
+  }
+};
+
 export const openPreview = (path: string, { edgeToEdge, headerless, stack }: PreviewOptions = {}) => {
   const result = Browser.open({
     src: toPreviewUrl(path, edgeToEdge || headerless),
@@ -75,6 +100,11 @@ export const openPreview = (path: string, { edgeToEdge, headerless, stack }: Pre
     title: getBaseName(path),
     stack,
     actions: [
+      {
+        label: i18n.get('browser.share'),
+        icon: icons.share,
+        handler: () => shareHostFile(path),
+      },
       {
         label: i18n.get('global.reload'),
         icon: icons.refresh,

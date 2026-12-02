@@ -1,15 +1,12 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
 import { Stack } from '@mantou/tap-ui/elements/stack';
-import { Toast } from '@mantou/tap-ui/elements/toast';
-import { isTauri } from '@tauri-apps/api/core';
-import { share } from '@vnidrop/tauri-plugin-share';
 import type { RemoteFile } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
-import { getCodeLang, getMimeType, isSmallTextFile } from 'src/lib/file-preview';
+import { getCodeLang, isSmallTextFile } from 'src/lib/file-preview';
 import { fileViewerMarkdownStyle, unfoldedMarkdownExtensions } from 'src/lib/markdown';
 import { getBaseName, getDirName } from 'src/lib/path';
-import { openFileBrowser, openMessageLink } from 'src/navigation';
+import { openFileBrowser, openMessageLink, shareHostFile } from 'src/navigation';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
 
@@ -88,26 +85,7 @@ export class DeckFileViewerElement extends GemElement {
   };
 
   /** Hands the file to the system share sheet, where it can be saved to Files or the device; works for binaries like PDFs that the viewer can't show. */
-  #share = async (path: string, name: string) => {
-    const closeToast = Toast.open({ type: 'loading', content: i18n.get('file.preparing'), duration: Infinity });
-    try {
-      const chunks = await agentApi.readWholeRawFile(path, this.cwd);
-      closeToast();
-      const file = new File(chunks, name, { type: getMimeType(name) });
-      if (isTauri()) {
-        await share({ title: name, files: [file] });
-      } else {
-        // The extension has no share plugin; a regular browser download
-        const url = URL.createObjectURL(file);
-        Object.assign(document.createElement('a'), { href: url, download: name }).click();
-        // Firefox drops the download if the URL is revoked right away
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
-    } catch (error) {
-      closeToast();
-      Toast.open('error', error instanceof Error ? error.message : String(error));
-    }
-  };
+  #share = (path: string) => shareHostFile(path, this.cwd);
 
   #renderText = (text: string) => {
     if (!this.line || this.line < 1) return text;
@@ -152,7 +130,7 @@ export class DeckFileViewerElement extends GemElement {
             title=${i18n.get('browser.share')}
             aria-label=${i18n.get('browser.share')}
             .element=${icons.share}
-            @click=${() => this.#share(path, name)}
+            @click=${() => this.#share(path)}
           ></tap-use>
         </tap-navbar>
         <deck-file-path
