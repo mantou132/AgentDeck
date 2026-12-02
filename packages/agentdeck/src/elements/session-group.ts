@@ -1,6 +1,7 @@
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { repeat } from '@mantou/gem/lib/element';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
+import { draftKey, draftsStore, loadDraftKeys } from 'src/composer/drafts';
 import { i18n } from 'src/i18n';
 import { hapticSelection } from 'src/lib/haptics';
 import { displayPath } from 'src/lib/path';
@@ -22,6 +23,7 @@ const formatSessionTime = (updatedAt?: string) => {
 
 @customElement('deck-session-group')
 @adoptedStyle(blockContainer)
+@connectStore(draftsStore)
 export class DeckSessionGroupElement extends GemElement {
   @property cwd = '';
   @property sessions: DeckSession[] = [];
@@ -36,6 +38,11 @@ export class DeckSessionGroupElement extends GemElement {
   @emitter toggleUnread: Emitter<string>;
 
   #state = createState({ expanded: false });
+
+  @effect(() => [])
+  #loadDraftKeys = () => {
+    loadDraftKeys();
+  };
 
   #toggleExpand = () => {
     if (this.sessions.length <= 5) return;
@@ -75,6 +82,7 @@ export class DeckSessionGroupElement extends GemElement {
               const isPending = pendingSessionSet.has(session.sessionId);
               const isUnread = unreadSessionSet.has(session.sessionId);
               const isActive = session.sessionId === this.activeSessionId;
+              const hasDraft = draftsStore.keys.has(draftKey(session));
 
               return html`
                 <tap-swipeout
@@ -141,6 +149,7 @@ export class DeckSessionGroupElement extends GemElement {
                           ${i18n.get('session.completed')}
                         </span>
                         <span class="truncate">${formatSessionTime(session.updatedAt)}</span>
+                        <tap-use v-if=${hasDraft} class="size-3 shrink-0 text-describe" .element=${icons.edit}></tap-use>
                       </span>
                       <span class="mt-1.5 block truncate text-base leading-snug font-semibold text-highlight">
                         ${session.title || i18n.get('session.untitled')}

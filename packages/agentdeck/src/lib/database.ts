@@ -73,6 +73,7 @@ export const createDatabaseStore = <T>({ name, version, storeName, keyPath }: Da
     },
     get: (key: IDBValidKey): Promise<T | undefined> => transaction('readonly', (store) => store.get(key)),
     getAll: (): Promise<T[]> => transaction('readonly', (store) => store.getAll()),
+    getAllKeys: (): Promise<IDBValidKey[]> => transaction('readonly', (store) => store.getAllKeys()),
     set: (key: IDBValidKey, value: T) =>
       transaction('readwrite', (store) => (keyPath ? store.put(value) : store.put(value, key))),
     delete: (key: IDBValidKey) => transaction('readwrite', (store) => store.delete(key)),

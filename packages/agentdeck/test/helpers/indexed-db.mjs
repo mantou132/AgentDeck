@@ -40,6 +40,7 @@ export function memoryIndexedDB() {
         transaction: tx,
         get: (key) => request(() => values.get(key)),
         getAll: () => request(() => [...values.values()]),
+        getAllKeys: () => request(() => [...values.keys()]),
         put: (value, key) =>
           request(() => {
             values.set(key ?? value.sessionId, structuredClone(value));

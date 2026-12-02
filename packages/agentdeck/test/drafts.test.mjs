@@ -27,8 +27,17 @@ const storage = memoryIndexedDB;
 function load(indexedDB) {
   const exports = {};
   const database = {};
+  const createStore = (initial) => {
+    const store = (patch) => Object.assign(store, patch);
+    return Object.assign(store, initial);
+  };
   vm.runInNewContext(databaseOutput, { exports: database, indexedDB, setTimeout, clearTimeout });
-  vm.runInNewContext(outputText, { exports, require: (name) => (name === 'src/config' ? config : database) });
+  vm.runInNewContext(outputText, {
+    exports,
+    console,
+    createStore,
+    require: (name) => (name === 'src/config' ? config : database),
+  });
   return exports;
 }
 
