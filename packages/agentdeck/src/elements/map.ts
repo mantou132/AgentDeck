@@ -54,22 +54,37 @@ const loadMapLibre = () => {
   return maplibre;
 };
 
-const mapStyleUrl = `https://tiles.openfreemap.org/styles/${
-  globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'positron'
-}`;
+const getMapTheme = () => (globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'positron');
+const isZhLocale = () => i18n.currentLanguage.startsWith('zh');
+const getMapStyleUrl = () => `https://tiles.openfreemap.org/styles/${getMapTheme()}`;
+const snapshotKey = (source: string) => `${getMapTheme()}:${isZhLocale() ? 'zh' : 'en'}:${source}`;
+
+const localizeLabels = (map: MapLibreMap) => {
+  if (!isZhLocale()) return;
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    const textField = layer.layout?.['text-field'];
+    if (textField && JSON.stringify(textField).includes('name')) {
+      map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:zh'], ['get', 'name']]);
+    }
+  }
+};
 
 const createMap = async (container: HTMLElement, data: MapData, options: Partial<MapOptions> = {}) => {
   const maplibregl = await loadMapLibre();
   const map = new maplibregl.Map({
     container,
-    style: mapStyleUrl,
+    style: getMapStyleUrl(),
     bounds: boundsOf(data),
     fitBoundsOptions: { padding: 40, maxZoom: 15 },
     ...options,
   });
   // WebGL needs concrete colors; the container's `color` resolves the theme's `light-dark()`.
   const { color: accent, backgroundColor: halo } = getComputedStyle(container);
-  map.on('load', () => addOverlay(map, data, accent, halo));
+  map.on('load', () => {
+    localizeLabels(map);
+    addOverlay(map, data, accent, halo);
+  });
   return map;
 };
 
@@ -254,7 +269,8 @@ export class DeckMapElement extends GemElement {
   @effect((i) => [i.source])
   #snapshot = () => {
     const data = this.#data;
-    const cached = snapshots.get(this.source);
+    const key = snapshotKey(this.source);
+    const cached = snapshots.get(key);
     this.#state({ shot: cached || '', error: false });
     if (!data || cached) return;
     let map: MapLibreMap | undefined;
@@ -280,7 +296,7 @@ export class DeckMapElement extends GemElement {
       instance.once('load', () =>
         instance.once('idle', () => {
           const shot = instance.getCanvas().toDataURL('image/jpeg', 0.9);
-          snapshots.set(this.source, shot);
+          snapshots.set(key, shot);
           this.#state({ shot });
           instance.remove();
           map = undefined;
