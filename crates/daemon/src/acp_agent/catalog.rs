@@ -43,7 +43,11 @@ pub(super) enum AgentLaunch {
         env: HashMap<String, String>,
     },
     /// A custom agent's own command, resolved from `PATH` unless it is a path.
-    Command { command: String, args: Vec<String> },
+    Command {
+        command: String,
+        args: Vec<String>,
+        env: HashMap<String, String>,
+    },
 }
 
 /// A supported agent, its user CLI, and how to launch or provision ACP.
@@ -307,20 +311,26 @@ pub(super) fn managed_binary_agent(id: &str) -> &str {
 }
 
 pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
+    let custom = custom_agents::load_lenient()
+        .into_iter()
+        .find(|custom| custom.id == id);
     if let Some(CustomAgent {
         id,
         name,
         command: Some(command),
         args,
-    }) = custom_agents::load_lenient()
-        .into_iter()
-        .find(|custom| custom.id == id)
+        env,
+    }) = custom
     {
         return Ok(AgentCandidate {
             name: name.unwrap_or_else(|| id.clone()),
             id,
             cli: None,
-            launch: AgentLaunch::Command { command, args },
+            launch: AgentLaunch::Command {
+                command,
+                args,
+                env: env.into_iter().collect(),
+            },
         });
     }
     let mut candidate =
@@ -334,6 +344,9 @@ pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
         AgentLaunch::Command { .. } => unreachable!("custom agents return early"),
     };
     env.extend(agentdeck_env(id)?);
+    if let Some(custom) = custom {
+        env.extend(custom.env);
+    }
     Ok(candidate)
 }
 

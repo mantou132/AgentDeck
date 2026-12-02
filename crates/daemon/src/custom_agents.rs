@@ -1,6 +1,6 @@
 //! `custom_agents.json` and the `agentdeckd agent` CLI.
 
-use std::{fs, io::ErrorKind};
+use std::{collections::BTreeMap, fs, io::ErrorKind};
 
 use anstream::println;
 use anyhow::{Context, Result, bail};
@@ -27,6 +27,8 @@ pub(crate) struct CustomAgent {
     pub(crate) command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -61,6 +63,10 @@ pub(crate) enum AgentCommand {
             requires = "command"
         )]
         args: Vec<String>,
+        /// Environment variable (KEY=VALUE) passed when starting the agent;
+        /// repeat to add more
+        #[arg(long = "env", value_name = "KEY=VALUE", allow_hyphen_values = true)]
+        env: Vec<String>,
     },
     /// Remove a custom agent
     Remove {
@@ -77,7 +83,8 @@ pub(crate) fn run_command(paths: &AppPaths, command: Option<AgentCommand>) -> Re
             name,
             command,
             args,
-        } => add(paths, &id, name, command, args),
+            env,
+        } => add(paths, &id, name, command, args, env),
         AgentCommand::Remove { id } => remove(paths, &id),
     }
 }
@@ -160,23 +167,32 @@ fn add(
     name: Option<String>,
     command: Option<String>,
     args: Vec<String>,
+    env: Vec<String>,
 ) -> Result<()> {
     let id = id.trim();
     validate_id(id)?;
     let name = normalize(name, "name")?;
     let command = normalize(command, "command")?;
+    let parsed_env = parse_env(env)?;
     let mut file = read_at(paths)?;
     let index = file.agents.iter().position(|agent| agent.id == id);
-    let (name, command, args) = if let Some(index) = index {
-        // Updating the command replaces its args; updating only the name keeps
-        // the existing launch configuration.
+    let (name, command, args, env) = if let Some(index) = index {
+        // Updating the command replaces its args; updating other fields keeps
+        // the existing launch configuration and merges any new env entries.
         let previous = file.agents.remove(index);
+        let mut merged_env = previous.env;
+        merged_env.extend(parsed_env);
         match command {
-            Some(command) => (name.or(previous.name), Some(command), args),
-            None => (name.or(previous.name), previous.command, previous.args),
+            Some(command) => (name.or(previous.name), Some(command), args, merged_env),
+            None => (
+                name.or(previous.name),
+                previous.command,
+                previous.args,
+                merged_env,
+            ),
         }
     } else {
-        (name, command, args)
+        (name, command, args, parsed_env)
     };
     file.agents.retain(|agent| agent.id != id);
     let index = index.unwrap_or(file.agents.len()).min(file.agents.len());
@@ -187,6 +203,7 @@ fn add(
             name,
             command,
             args,
+            env,
         },
     );
     save_at(paths, &file.agents)?;
@@ -232,6 +249,21 @@ fn normalize(value: Option<String>, field: &str) -> Result<Option<String>> {
         Some(value) if value.is_empty() => bail!("{field} cannot be empty"),
         value => Ok(value),
     }
+}
+
+fn parse_env(entries: Vec<String>) -> Result<BTreeMap<String, String>> {
+    let mut env = BTreeMap::new();
+    for entry in entries {
+        let Some((key, value)) = entry.split_once('=') else {
+            bail!("env must be KEY=VALUE: `{entry}`");
+        };
+        let key = key.trim();
+        if key.is_empty() || key.chars().any(char::is_whitespace) {
+            bail!("invalid env key: `{key}`");
+        }
+        env.insert(key.to_owned(), value.to_owned());
+    }
+    Ok(env)
 }
 
 fn read_at(paths: &AppPaths) -> Result<CustomAgentsFile> {
@@ -293,6 +325,7 @@ mod tests {
         name: Option<&str>,
         command: Option<&str>,
         args: &[&str],
+        env: &[&str],
     ) {
         add(
             paths,
@@ -300,6 +333,7 @@ mod tests {
             name.map(str::to_owned),
             command.map(str::to_owned),
             args.iter().map(|arg| (*arg).to_owned()).collect(),
+            env.iter().map(|entry| (*entry).to_owned()).collect(),
         )
         .unwrap();
     }
@@ -313,28 +347,52 @@ mod tests {
             Some("DeepSeek Harness"),
             Some("/opt/dsh"),
             &["--profile", "acp"],
+            &["API_KEY=abc=123"],
         );
-        add_agent(&paths, "amp-acp", None, None, &[]);
+        add_agent(&paths, "amp-acp", None, None, &[], &[]);
         let agents = read_at(&paths).unwrap().agents;
         assert_eq!(agents[0].id, "dsh");
         assert_eq!(agents[0].name.as_deref(), Some("DeepSeek Harness"));
         assert_eq!(agents[0].args, ["--profile", "acp"]);
+        assert_eq!(
+            agents[0].env.get("API_KEY").map(String::as_str),
+            Some("abc=123")
+        );
         assert_eq!(agents[1].id, "amp-acp");
         assert!(agents[1].command.is_none());
 
-        // Updating only the name keeps the command and args.
-        add_agent(&paths, "dsh", Some("DSH"), None, &[]);
+        // Updating only the name keeps the command, args, and env.
+        add_agent(&paths, "dsh", Some("DSH"), None, &[], &[]);
         let agents = read_at(&paths).unwrap().agents;
         assert_eq!(agents[0].name.as_deref(), Some("DSH"));
         assert_eq!(agents[0].command.as_deref(), Some("/opt/dsh"));
         assert_eq!(agents[0].args, ["--profile", "acp"]);
+        assert_eq!(
+            agents[0].env.get("API_KEY").map(String::as_str),
+            Some("abc=123")
+        );
 
-        // Updating the command replaces its args.
-        add_agent(&paths, "dsh", None, Some("dsh"), &[]);
+        // Updating the command replaces its args and merges new env entries.
+        add_agent(
+            &paths,
+            "dsh",
+            None,
+            Some("dsh"),
+            &[],
+            &["BASE_URL=https://api.example"],
+        );
         let agents = read_at(&paths).unwrap().agents;
         assert_eq!(agents[0].name.as_deref(), Some("DSH"));
         assert_eq!(agents[0].command.as_deref(), Some("dsh"));
         assert!(agents[0].args.is_empty());
+        assert_eq!(
+            agents[0].env.get("API_KEY").map(String::as_str),
+            Some("abc=123")
+        );
+        assert_eq!(
+            agents[0].env.get("BASE_URL").map(String::as_str),
+            Some("https://api.example")
+        );
 
         remove(&paths, "dsh").unwrap();
         let agents = read_at(&paths).unwrap().agents;
@@ -347,16 +405,49 @@ mod tests {
     #[test]
     fn rejects_reserved_and_malformed_ids() {
         let (paths, root) = temp_paths("validate");
-        assert!(add(&paths, "free", None, Some("x".into()), vec![]).is_err());
-        assert!(add(&paths, "a b", None, Some("x".into()), vec![]).is_err());
-        assert!(add(&paths, " ", None, Some("x".into()), vec![]).is_err());
-        assert!(add(&paths, "empty-command", None, Some("  ".into()), vec![]).is_err());
+        assert!(add(&paths, "free", None, Some("x".into()), vec![], vec![]).is_err());
+        assert!(add(&paths, "a b", None, Some("x".into()), vec![], vec![]).is_err());
+        assert!(add(&paths, " ", None, Some("x".into()), vec![], vec![]).is_err());
+        assert!(
+            add(
+                &paths,
+                "empty-command",
+                None,
+                Some("  ".into()),
+                vec![],
+                vec![]
+            )
+            .is_err()
+        );
+        assert!(
+            add(
+                &paths,
+                "bad-env",
+                None,
+                None,
+                vec![],
+                vec!["NO_EQUALS".into()]
+            )
+            .is_err()
+        );
+        assert!(
+            add(
+                &paths,
+                "empty-env-key",
+                None,
+                None,
+                vec![],
+                vec!["=val".into()]
+            )
+            .is_err()
+        );
         assert!(
             add(
                 &paths,
                 "empty-name",
                 Some(" ".into()),
                 Some("x".into()),
+                vec![],
                 vec![]
             )
             .is_err()
@@ -378,7 +469,14 @@ mod tests {
     #[test]
     fn json_output_matches_the_file_format() {
         let (paths, root) = temp_paths("json");
-        add_agent(&paths, "omp", Some("Oh My Pi"), Some("omp"), &["acp"]);
+        add_agent(
+            &paths,
+            "omp",
+            Some("Oh My Pi"),
+            Some("omp"),
+            &["acp"],
+            &["OMP_KEY=secret"],
+        );
         let file = read_at(&paths).unwrap();
         assert_eq!(
             serde_json::to_value(&file).unwrap(),
@@ -387,7 +485,10 @@ mod tests {
                     "id": "omp",
                     "name": "Oh My Pi",
                     "command": "omp",
-                    "args": ["acp"]
+                    "args": ["acp"],
+                    "env": {
+                        "OMP_KEY": "secret"
+                    }
                 }]
             })
         );

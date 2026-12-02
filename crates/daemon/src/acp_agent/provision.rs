@@ -558,6 +558,7 @@ fn prepare_custom_command(
     candidate: &AgentCandidate,
     program: &str,
     args: &[String],
+    env: &HashMap<String, String>,
 ) -> Result<Vec<String>> {
     let executable = if Path::new(program).components().count() > 1 {
         PathBuf::from(program)
@@ -577,6 +578,9 @@ fn prepare_custom_command(
         "PATH={}",
         joined_path(&path_entries)?.to_string_lossy()
     )];
+    for (k, v) in env {
+        command.push(format!("{k}={v}"));
+    }
     append_program(&mut command, &executable, args);
     Ok(command)
 }
@@ -597,7 +601,9 @@ pub(super) fn prepare_agent_command(
         AgentLaunch::Uvx { package, args, env } => {
             prepare_uvx_command(&candidate, package, args, env)
         }
-        AgentLaunch::Command { command, args } => prepare_custom_command(&candidate, command, args),
+        AgentLaunch::Command { command, args, env } => {
+            prepare_custom_command(&candidate, command, args, env)
+        }
     }
 }
 

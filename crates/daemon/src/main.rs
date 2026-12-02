@@ -501,6 +501,8 @@ mod tests {
             "--profile",
             "--arg",
             "acp",
+            "--env",
+            "API_KEY=secret",
         ])
         .unwrap();
         let Some(Commands::Agent {
@@ -510,6 +512,7 @@ mod tests {
                     name,
                     command,
                     args,
+                    env,
                 }),
         }) = cli.command
         else {
@@ -519,6 +522,7 @@ mod tests {
         assert_eq!(name.as_deref(), Some("DeepSeek Harness"));
         assert_eq!(command.as_deref(), Some("dsh"));
         assert_eq!(args, ["--profile", "acp"]);
+        assert_eq!(env, ["API_KEY=secret"]);
         assert!(matches!(
             Cli::try_parse_from(["agentdeckd", "agent", "remove", "dsh"])
                 .unwrap()
