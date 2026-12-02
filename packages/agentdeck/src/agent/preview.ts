@@ -1,6 +1,7 @@
 import { connect } from '@mantou/gem';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
+import { getMimeType } from 'src/lib/file-preview';
 import { serve } from 'src/lib/js-protocol';
 import { escapeHtml } from 'src/lib/markdown';
 import { PREVIEW_SCHEME, previewSupported, resolvePreviewPath } from 'src/lib/preview';
@@ -65,7 +66,7 @@ export const startPreviewServer = async () => {
       if (!path) throw new Error(url);
       const { data, size } = await readHostFile(path, range && [range.offset, range.length]);
       const body = safeArea && !range && /\.html?$/i.test(path) ? injectSafeArea(data) : data;
-      return { body, size };
+      return { body, size, contentType: getMimeType(path) || undefined };
     } catch (error) {
       console.warn('Preview request failed:', url, agentdeckStore.connection, error);
       const detail = error instanceof Error ? error.message : String(error);

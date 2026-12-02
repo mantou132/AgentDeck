@@ -3,12 +3,31 @@ import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
-import { getCodeLang, isSmallTextFile } from 'src/lib/file-preview';
+import { getCodeLang, getMediaKind, getMimeType, isSmallTextFile, type MediaKind } from 'src/lib/file-preview';
 import { fileViewerMarkdownStyle, unfoldedMarkdownExtensions } from 'src/lib/markdown';
 import { getBaseName, getDirName } from 'src/lib/path';
+import { previewSupported, toPreviewUrl } from 'src/lib/preview';
 import { openFileBrowser, openMessageLink, shareHostFile } from 'src/navigation';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
+
+type LoadedMedia = {
+  kind: MediaKind;
+  path: string;
+  url: string;
+};
+
+const mediaErrorMessage = (error: MediaError) => {
+  if (error.message) return error.message;
+  switch (error.code) {
+    case error.MEDIA_ERR_NETWORK:
+      return 'Network error';
+    case error.MEDIA_ERR_DECODE:
+      return 'Unable to decode media';
+    default:
+      return 'Unsupported media format';
+  }
+};
 
 const style = css`
   mark {
@@ -28,6 +47,7 @@ export class DeckFileViewerElement extends GemElement {
 
   #state = createState({
     file: undefined as RemoteFile | undefined,
+    media: undefined as LoadedMedia | undefined,
     imageUrl: '',
     loading: true,
     error: '',
@@ -37,6 +57,7 @@ export class DeckFileViewerElement extends GemElement {
   });
   #lineRef = createRef<HTMLElement>();
   #codeBlockRef = createRef<TapCodeBlockElement>();
+  #mediaRef = createRef<HTMLMediaElement>();
 
   // Relative images resolve against the host file's directory.
   get #markdownExtensions() {
@@ -46,23 +67,46 @@ export class DeckFileViewerElement extends GemElement {
   @effect((i) => [i.path, i.cwd, i.#state.revision])
   #read = () => {
     let active = true;
-    let imageUrl = '';
-    this.#state({ file: undefined, imageUrl, loading: true, error: '', source: Boolean(this.line) });
-    agentApi.readFile(this.path, this.cwd).then(
-      (file) => {
+    let objectUrl = '';
+    const mediaKind = getMediaKind(this.path);
+    this.#state({
+      file: undefined,
+      media: undefined,
+      imageUrl: '',
+      loading: true,
+      error: '',
+      source: Boolean(this.line),
+    });
+    const onError = (error: unknown) => {
+      if (!active) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.#state({ loading: false, error: message });
+    };
+    if (mediaKind) {
+      // A 1-byte range validates the file and resolves its canonical host path without hitting the 8 MiB whole-file cap;
+      // the preview protocol then streams chunks by HTTP Range. Without that protocol, fall back to a Blob URL.
+      agentApi.readRawFile(this.path, previewSupported ? [0, 1] : undefined, this.cwd).then((raw) => {
         if (!active) return;
-        if (file.type === 'image') imageUrl = URL.createObjectURL(new Blob([file.data], { type: file.mimeType }));
-        this.#state({ file, imageUrl, loading: false });
-      },
-      (error) => {
+        let url: string;
+        if (previewSupported) {
+          url = toPreviewUrl(raw.path);
+        } else {
+          objectUrl = URL.createObjectURL(new Blob([raw.data], { type: getMimeType(raw.path) }));
+          url = objectUrl;
+        }
+        this.#state({ media: { kind: mediaKind, path: raw.path, url }, loading: false });
+      }, onError);
+    } else {
+      agentApi.readFile(this.path, this.cwd).then((file) => {
         if (!active) return;
-        const message = error instanceof Error ? error.message : String(error);
-        this.#state({ loading: false, error: message });
-      },
-    );
+        if (file.type === 'image') objectUrl = URL.createObjectURL(new Blob([file.data], { type: file.mimeType }));
+        this.#state({ file, imageUrl: objectUrl, loading: false });
+      }, onError);
+    }
     return () => {
       active = false;
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      this.#mediaRef.value?.pause();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   };
 
@@ -87,6 +131,12 @@ export class DeckFileViewerElement extends GemElement {
   /** Hands the file to the system share sheet, where it can be saved to Files or the device; works for binaries like PDFs that the viewer can't show. */
   #share = (path: string) => shareHostFile(path, this.cwd);
 
+  #onMediaError = (event: Event) => {
+    const mediaError = (event.currentTarget as HTMLMediaElement | null)?.error;
+    if (!mediaError || mediaError.code === mediaError.MEDIA_ERR_ABORTED) return;
+    this.#state({ error: mediaErrorMessage(mediaError) });
+  };
+
   #renderText = (text: string) => {
     if (!this.line || this.line < 1) return text;
     let start = 0;
@@ -105,8 +155,8 @@ export class DeckFileViewerElement extends GemElement {
 
   @template()
   #render = () => {
-    const { file, loading, error, source, entered } = this.#state;
-    const path = file?.path || this.path;
+    const { file, media, loading, error, source, entered } = this.#state;
+    const path = file?.path || media?.path || this.path;
     const name = getBaseName(path);
     const markdown = file?.type === 'text' && /\.(md|markdown)$/i.test(path);
     const isText = file?.type === 'text';
@@ -157,6 +207,34 @@ export class DeckFileViewerElement extends GemElement {
           ></deck-error>
           <div v-else-if=${file?.type === 'image'} class="grid min-h-60 place-items-center p-4">
             <img class="max-w-full rounded-xl object-contain" src=${this.#state.imageUrl} alt=${name} />
+          </div>
+          <div v-else-if=${Boolean(media)} class="grid flex-1 place-items-center p-4">
+            ${
+              media?.kind === 'video'
+                ? html`
+                    <video
+                      ${this.#mediaRef}
+                      class="max-h-[75dvh] max-w-full rounded-xl bg-black"
+                      src=${media.url}
+                      controls
+                      playsinline
+                      preload="none"
+                      @error=${this.#onMediaError}
+                    ></video>
+                  `
+                : media?.kind === 'audio'
+                  ? html`
+                      <audio
+                        ${this.#mediaRef}
+                        class="w-full max-w-md"
+                        src=${media.url}
+                        controls
+                        preload="none"
+                        @error=${this.#onMediaError}
+                      ></audio>
+                    `
+                  : null
+            }
           </div>
           <gem-bind-marked
             v-else-if=${markdown && !source}
