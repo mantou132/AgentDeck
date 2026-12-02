@@ -1,3 +1,4 @@
+import type { Emitter } from '@mantou/gem/lib/decorators';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
@@ -37,6 +38,8 @@ const style = css`
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 export class DeckConnectionPickerElement extends GemElement {
+  @emitter pick: Emitter;
+
   /** Snapshot for this sheet's lifetime: connecting moves the picked host to the front of `pairingHistory`, which must not make the list jump under the finger. */
   #hosts = agentdeckStore.pairingHistory;
 
@@ -44,6 +47,7 @@ export class DeckConnectionPickerElement extends GemElement {
     hapticSelection();
     try {
       saveSettings({ relayId, agent, relayUrl });
+      this.pick();
     } catch (error) {
       Toast.open('error', error instanceof Error ? error.message : i18n.get('settings.saveFailed'));
     }
@@ -113,10 +117,12 @@ export class DeckConnectionPickerElement extends GemElement {
   };
 }
 
-export const openConnectionPicker = () =>
-  Sheet.open({
+export const openConnectionPicker = () => {
+  const result = Sheet.open({
     maskClosable: true,
     hasStack: true,
     snap: !isSplitView(),
-    body: html`<deck-connection-picker></deck-connection-picker>`,
+    body: html`<deck-connection-picker @pick=${() => result.sheet.close(null)}></deck-connection-picker>`,
   });
+  return result;
+};
