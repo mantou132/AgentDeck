@@ -99,6 +99,26 @@ export const isRelayUrl = (value: string) => {
   }
 };
 
+export type ConnectLink = {
+  relayId: string;
+  relayUrl: string;
+};
+
+/** Parses `agentdeck://connect?pairingId=...&relayUrl=...` (used by QR scan and deep links). */
+export const parseConnectLink = (raw: string): ConnectLink | undefined => {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'agentdeck:') return undefined;
+    if (url.hostname && url.hostname !== 'connect') return undefined;
+    const pairingId = url.searchParams.get('pairingId')?.trim();
+    const relayUrl = url.searchParams.get('relayUrl')?.trim() || '';
+    if (!pairingId || (relayUrl && !isRelayUrl(relayUrl))) return undefined;
+    return { relayId: pairingId, relayUrl };
+  } catch {
+    return undefined;
+  }
+};
+
 /** Saved per agent: the chosen config options and the latest slash commands. */
 export type AgentDefaults = SessionOptions & { commands?: AvailableCommand[] };
 

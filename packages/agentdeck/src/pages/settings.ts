@@ -5,7 +5,7 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { FEEDBACK_URL, isRelayUrl, type PairingRecord, RELAY_GUIDE_SEEN_KEY } from 'src/config';
+import { FEEDBACK_URL, type PairingRecord, parseConnectLink, RELAY_GUIDE_SEEN_KEY } from 'src/config';
 import type { DeckQrScannerError } from 'src/elements/qr-scanner';
 import { i18n } from 'src/i18n';
 import { hardResetApp, removePairing, saveSettings } from 'src/state/app';
@@ -37,9 +37,19 @@ export class AgentDeckSettingsPageElement extends GemElement {
     relayId: agentdeckStore.settings.relayId,
     relayUrl: agentdeckStore.settings.relayUrl,
     agent: agentdeckStore.settings.agent,
-    relayGuideOpen: !agentdeckStore.settings.relayId && !localStorage.getItem(RELAY_GUIDE_SEEN_KEY),
+    relayGuideOpen:
+      !agentdeckStore.settings.relayId && !agentdeckStore.pendingConnect && !localStorage.getItem(RELAY_GUIDE_SEEN_KEY),
     showRelayId: false,
   });
+
+  @effect(() => [agentdeckStore.pendingConnect])
+  #applyPendingConnect = () => {
+    const link = agentdeckStore.pendingConnect;
+    if (!link) return;
+    agentdeckStore({ pendingConnect: undefined });
+    this.#state({ relayId: link.relayId, relayUrl: link.relayUrl, relayGuideOpen: false });
+    Toast.open('success', i18n.get('settings.relayIdUpdated'));
+  };
 
   @effect((i) => [i.#state.relayGuideOpen])
   #rememberRelayGuide = () => {
@@ -65,15 +75,11 @@ export class AgentDeckSettingsPageElement extends GemElement {
 
   #handleScanResult = async (event: CustomEvent<string>) => {
     Stack.pop();
-    try {
-      const url = new URL(event.detail);
-      if (url.protocol !== 'agentdeck:') throw new Error();
-      const pairingId = url.searchParams.get('pairingId');
-      const relayUrl = url.searchParams.get('relayUrl') || '';
-      if (!pairingId || (relayUrl && !isRelayUrl(relayUrl))) throw new Error();
-      this.#state({ relayId: pairingId, relayUrl });
+    const link = parseConnectLink(event.detail);
+    if (link) {
+      this.#state({ relayId: link.relayId, relayUrl: link.relayUrl });
       Toast.open('success', i18n.get('settings.relayIdUpdated'));
-    } catch {
+    } else {
       Toast.open('error', i18n.get('settings.scanFailed'));
     }
   };

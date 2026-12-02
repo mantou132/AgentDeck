@@ -1,6 +1,7 @@
 import type { AgentStatus, PermissionRequest } from 'src/agent/api';
 import type { ConnectionState } from 'src/agent/transport';
 import {
+  type ConnectLink,
   defaultAgents,
   readLanguage,
   readPairingHistory,
@@ -31,6 +32,8 @@ export const agentdeckStore = createStore({
   hostVersion: '',
   /** Latest slash commands of each agent, also saved with its config defaults. */
   commandsByAgent: readSavedCommands(),
+  /** Pending `agentdeck://connect` deep link waiting to be prefilled in Settings. */
+  pendingConnect: undefined as ConnectLink | undefined,
 });
 
 export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'failed';

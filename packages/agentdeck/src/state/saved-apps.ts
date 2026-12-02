@@ -1,10 +1,7 @@
-import { Toast } from '@mantou/tap-ui/elements/toast';
 import { arrayBufferToBase64 } from '@mantou/tap-ui/lib/encode';
 import { createBitmapFromSvg } from '@mantou/tap-ui/lib/image';
 import { invoke } from '@tauri-apps/api/core';
-import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { agentApi } from 'src/agent/transport';
-import { LAUNCH_LINK_TAKEN_KEY } from 'src/config';
 import { protocolUrl } from 'src/lib/js-protocol';
 import { getDirName } from 'src/lib/path';
 import { isMobileApp } from 'src/lib/platform';
@@ -83,45 +80,7 @@ export const pinSavedApp = ({ id, name }: AppManifest) => invoke('saved_app_pin'
 /** Leaves AgentDeck for the saved app, which takes over the window until it exits. */
 export const openSavedApp = (id: string) => invoke('saved_app_open', { id });
 
-/** Id in an `agentdeck://app/<id>` link, which home screen entries open. */
-const linkedAppId = (url: string) => /^agentdeck:\/\/app\/([a-z][a-z0-9]*)$/.exec(url)?.[1];
-
-const showError = (error: unknown) => Toast.open('error', error instanceof Error ? error.message : String(error));
-
-/**
- * Opens the saved app whose home screen entry started the App, before AgentDeck renders, so AgentDeck doesn't flash
- * in between. The link stays current in the plugin for the whole launch, and AgentDeck reloads each time an app
- * exits, so it is taken once per launch. Resolves whether an app is opening.
- */
-export const openLaunchedApp = async () => {
-  if (!isMobileApp || sessionStorage.getItem(LAUNCH_LINK_TAKEN_KEY)) return false;
-  sessionStorage.setItem(LAUNCH_LINK_TAKEN_KEY, '1');
-  const id = (await getCurrent())?.map(linkedAppId).find(Boolean);
-  if (!id) return false;
-  try {
-    await openSavedApp(id);
-    return true;
-  } catch (error) {
-    // AgentDeck boots instead and shows why.
-    setTimeout(() => showError(error));
-    return false;
-  }
-};
-
-/**
- * Loads the saved apps, and opens the one a home screen entry links to while AgentDeck shows; while an app shows,
- * Rust handles links.
- */
 export const startSavedApps = async () => {
   if (!isMobileApp) return;
   await loadSavedApps();
-  await onOpenUrl(async (urls) => {
-    const id = urls.map(linkedAppId).find(Boolean);
-    if (!id) return;
-    try {
-      await openSavedApp(id);
-    } catch (error) {
-      showError(error);
-    }
-  });
 };
