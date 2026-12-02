@@ -426,10 +426,11 @@ body {
 #cw-toolbar {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: calc(100vw - 24px);
   padding: 6px;
   border-radius: 14px;
   background: rgba(29, 35, 42, 0.72);
@@ -437,7 +438,13 @@ body {
   font: 15px / 1 var(--font);
   z-index: 1000;
   opacity: 0.25;
+  overflow-x: auto;
+  scrollbar-width: none;
   transition: opacity 0.3s;
+}
+
+#cw-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 #cw-toolbar:hover,
@@ -446,6 +453,7 @@ body {
 }
 
 #cw-toolbar button {
+  flex-shrink: 0;
   font: inherit;
   color: inherit;
   background: transparent;
@@ -454,6 +462,7 @@ body {
   min-width: 44px;
   height: 44px;
   padding: 0 10px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -463,9 +472,35 @@ body {
 }
 
 #cw-toolbar .cw-page {
+  flex-shrink: 0;
   min-width: 64px;
   text-align: center;
+  white-space: nowrap;
   font-family: var(--num);
+}
+
+@media (max-width: 640px) {
+  #cw-toolbar {
+    left: 12px;
+    right: 12px;
+    width: fit-content;
+    margin-inline: auto;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+
+  #cw-toolbar button {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 8px;
+    border-radius: 8px;
+  }
+
+  #cw-toolbar .cw-page {
+    min-width: 46px;
+  }
 }
 
 #cw-toolbar .cw-pen-colors {
