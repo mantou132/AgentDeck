@@ -51,6 +51,7 @@ pub(super) async fn run_session_actor(
     subscriber: Option<SessionSubscriber>,
     epoch: String,
     idle_timeout: Duration,
+    retention: IdleRetention,
     observer: Option<Arc<dyn SessionObserver>>,
     meta: Arc<SessionMetaStore>,
     runtime: AcpRuntime,
@@ -119,7 +120,9 @@ pub(super) async fn run_session_actor(
         auto_approve,
         task_push,
         idle_timeout,
+        retention,
         idle_since: None,
+        idle_retained: false,
         ready: false,
         status,
         turn: None,
@@ -247,7 +250,9 @@ struct SessionActor {
     /// See `SessionContext::task_push`.
     task_push: Option<TaskInputPush>,
     idle_timeout: Duration,
+    retention: IdleRetention,
     idle_since: Option<tokio::time::Instant>,
+    idle_retained: bool,
     ready: bool,
     status: watch::Sender<SessionStatus>,
     turn: Option<Turn>,
@@ -313,7 +318,13 @@ impl SessionActor {
                 .as_ref()
                 .filter(|turn| !turn.timed_out && self.pending_inputs.is_empty())
                 .map(|turn| turn.deadline);
-            let session_idle_deadline = self.idle_since.map(|since| since + self.idle_timeout);
+            let session_idle_deadline = self.idle_since.map(|since| {
+                if self.idle_retained {
+                    since + self.retention.retained_timeout
+                } else {
+                    since + self.idle_timeout
+                }
+            });
             let expires = self
                 .pending_inputs
                 .iter()
@@ -346,6 +357,7 @@ impl SessionActor {
                     if expires.is_some() => Input::RequestExpired,
                 _ = tokio::time::sleep_until(session_idle_deadline.unwrap_or_else(tokio::time::Instant::now)),
                     if session_idle_deadline.is_some() => Input::SessionIdle,
+                _ = self.retention.notify.notified(), if self.idle_retained => Input::SessionIdle,
             };
             match input {
                 Input::Update(SessionMessage::SessionMessage(dispatch)) => {
@@ -423,7 +435,18 @@ impl SessionActor {
                     });
                     self.emit_state(false, false, Some(message), None);
                 }
-                Input::SessionIdle => return Ok(ServeExit::Idle),
+                Input::SessionIdle => {
+                    if let Some(since) = self.idle_since
+                        && self
+                            .retention
+                            .should_retain(&self.agent, &self.session_id, since)
+                            .await
+                    {
+                        self.idle_retained = true;
+                    } else {
+                        return Ok(ServeExit::Idle);
+                    }
+                }
                 Input::RequestExpired => self.refuse_expired_inputs(),
                 Input::Command(command) => self.on_command(session, command),
             }
@@ -1056,9 +1079,17 @@ impl SessionActor {
             || !self.control_tasks.is_empty()
             || !self.subscribers.is_empty();
         if active {
-            self.idle_since = None;
+            if self.idle_since.take().is_some() {
+                self.idle_retained = false;
+                self.publish();
+            }
         } else if self.idle_since.is_none() {
             self.idle_since = Some(tokio::time::Instant::now());
+            self.idle_retained = false;
+            self.publish();
+            if supports_idle_retention(&self.agent) {
+                self.retention.notify_idle_changed();
+            }
         }
     }
 
@@ -1142,6 +1173,7 @@ impl SessionActor {
                 .iter()
                 .map(|pending| pending.input.clone())
                 .collect(),
+            idle_since: self.idle_since,
         });
     }
 }

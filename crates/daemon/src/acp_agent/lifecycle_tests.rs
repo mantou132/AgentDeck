@@ -154,11 +154,38 @@ impl MockAcp {
         }
     }
 
+    async fn with_idle_retention(
+        agent: &str,
+        idle_timeout: Duration,
+        max_retained: usize,
+        retained_timeout: Duration,
+    ) -> Self {
+        let (observer, observer_rx) = TestObserver::new();
+        let manager = AgentSessionManager::new(Some(observer))
+            .with_idle_timeout(idle_timeout)
+            .with_idle_retention(max_retained, retained_timeout);
+        let (peer, connection) = Self::connect_agent(&manager, agent, full_capabilities()).await;
+        Self {
+            manager,
+            observer: observer_rx,
+            peer,
+            connection,
+        }
+    }
+
     async fn connect(
         manager: &AgentSessionManager,
         capabilities: Value,
     ) -> (Channel, JoinHandle<()>) {
-        let runtime = manager.runtime("codex-acp");
+        Self::connect_agent(manager, "codex-acp", capabilities).await
+    }
+
+    async fn connect_agent(
+        manager: &AgentSessionManager,
+        agent: &str,
+        capabilities: Value,
+    ) -> (Channel, JoinHandle<()>) {
+        let runtime = manager.runtime(agent);
         let generation = {
             let mut state = runtime.state.lock().await;
             state.generation += 1;
@@ -235,10 +262,15 @@ impl MockAcp {
     }
 
     async fn create(&mut self, id: &str) -> SessionReady {
+        self.create_for("codex-acp", id).await
+    }
+
+    async fn create_for(&mut self, agent: &str, id: &str) -> SessionReady {
         let manager = self.manager.clone();
+        let agent = agent.to_string();
         let call = tokio::spawn(async move {
             manager
-                .create_session("codex-acp", None, Default::default(), None)
+                .create_session(&agent, None, Default::default(), None)
                 .await
         });
         let request = self.next("session/new").await;
@@ -781,6 +813,62 @@ async fn idle_session_reclaims_silently_without_ending_notification_and_running_
     // Re-opening loads cleanly from ACP.
     let reopened = mock.open_fresh("session").await;
     assert!(reopened.fresh_load);
+}
+
+#[tokio::test]
+async fn retained_idle_sessions_survive_idle_timeout_and_evict_lru() {
+    assert!(!supports_idle_retention("codex-acp"));
+    assert!(supports_idle_retention("claude-acp"));
+
+    let mut mock = MockAcp::with_idle_retention(
+        "claude-acp",
+        Duration::from_millis(60),
+        1,
+        Duration::from_millis(400),
+    )
+    .await;
+    mock.create_for("claude-acp", "s1").await;
+
+    // Past idle_timeout, s1 is still retained (within max_retained = 1).
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(
+        mock.manager
+            .sessions
+            .lock()
+            .await
+            .contains_key(&AgentSessionKey::new("claude-acp", "s1"))
+    );
+
+    // Creating s2 (which becomes idle more recently) evicts retained s1.
+    mock.create_for("claude-acp", "s2").await;
+    let close_s1 = mock.next("session/close").await;
+    assert_eq!(close_s1["params"]["sessionId"], "s1");
+    mock.respond(&close_s1, json!({}));
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while mock
+            .manager
+            .sessions
+            .lock()
+            .await
+            .contains_key(&AgentSessionKey::new("claude-acp", "s1"))
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        mock.manager
+            .sessions
+            .lock()
+            .await
+            .contains_key(&AgentSessionKey::new("claude-acp", "s2"))
+    );
+
+    // Once retained_timeout elapses, s2 is reclaimed too.
+    let close_s2 = mock.next("session/close").await;
+    assert_eq!(close_s2["params"]["sessionId"], "s2");
+    mock.respond(&close_s2, json!({}));
 }
 
 #[tokio::test]

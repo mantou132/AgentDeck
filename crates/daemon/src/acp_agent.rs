@@ -351,6 +351,64 @@ type SessionMap = Arc<Mutex<HashMap<AgentSessionKey, AgentSession>>>;
 const SHUTDOWN_SESSIONS_TIMEOUT: Duration = Duration::from_secs(2);
 const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const DEFAULT_RETAINED_IDLE_SESSIONS: usize = 3;
+const DEFAULT_RETAINED_IDLE_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// `codex-acp` holds a cross-process writer lock on an open thread, so it is
+/// excluded from extended idle retention to avoid blocking desktop access.
+pub(super) fn supports_idle_retention(agent: &str) -> bool {
+    agent != "codex-acp"
+}
+
+/// Shared LRU retention policy for recently active idle sessions.
+#[derive(Clone)]
+pub(super) struct IdleRetention {
+    sessions: SessionMap,
+    max_retained: usize,
+    retained_timeout: Duration,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+impl IdleRetention {
+    pub(super) fn notify_idle_changed(&self) {
+        self.notify.notify_waiters();
+    }
+
+    pub(super) async fn should_retain(
+        &self,
+        agent: &str,
+        session_id: &str,
+        idle_since: tokio::time::Instant,
+    ) -> bool {
+        if self.max_retained == 0
+            || !supports_idle_retention(agent)
+            || idle_since.elapsed() >= self.retained_timeout
+        {
+            return false;
+        }
+        let sessions = self.sessions.lock().await;
+        let newer_idle = sessions
+            .iter()
+            .filter(|(key, session)| {
+                if !supports_idle_retention(&key.agent)
+                    || (key.agent == agent && key.session_id == session_id)
+                {
+                    return false;
+                }
+                match session.status.borrow().idle_since {
+                    Some(other_since) => {
+                        other_since > idle_since
+                            || (other_since == idle_since
+                                && (key.agent.as_str(), key.session_id.as_str())
+                                    > (agent, session_id))
+                    }
+                    None => false,
+                }
+            })
+            .count();
+        newer_idle < self.max_retained
+    }
+}
 
 #[derive(Clone)]
 pub struct AgentSessionManager {
@@ -360,6 +418,9 @@ pub struct AgentSessionManager {
     observer: Option<Arc<dyn SessionObserver>>,
     meta: Arc<SessionMetaStore>,
     idle_timeout: Duration,
+    max_retained_idle: usize,
+    retained_idle_timeout: Duration,
+    idle_notify: Arc<tokio::sync::Notify>,
     shutting_down: CancellationToken,
 }
 
@@ -393,6 +454,7 @@ struct SessionStatus {
     /// Unanswered requests, kept so a reloaded or reconnected device can show
     /// them again.
     pending_inputs: Vec<UserInput>,
+    idle_since: Option<tokio::time::Instant>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -484,6 +546,9 @@ impl AgentSessionManager {
             observer,
             meta,
             idle_timeout: DEFAULT_SESSION_IDLE_TIMEOUT,
+            max_retained_idle: DEFAULT_RETAINED_IDLE_SESSIONS,
+            retained_idle_timeout: DEFAULT_RETAINED_IDLE_TIMEOUT,
+            idle_notify: Arc::new(tokio::sync::Notify::new()),
             shutting_down: CancellationToken::new(),
         }
     }
@@ -491,6 +556,18 @@ impl AgentSessionManager {
     #[cfg(test)]
     pub(crate) fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
         self.idle_timeout = idle_timeout;
+        self.retained_idle_timeout = idle_timeout;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_idle_retention(
+        mut self,
+        max_retained: usize,
+        retained_timeout: Duration,
+    ) -> Self {
+        self.max_retained_idle = max_retained;
+        self.retained_idle_timeout = retained_timeout;
         self
     }
 
@@ -660,6 +737,12 @@ impl AgentSessionManager {
         let (ready_tx, ready_rx) = oneshot::channel();
         let runtime = self.runtime(agent);
         let epoch = next_epoch();
+        let retention = IdleRetention {
+            sessions: self.sessions.clone(),
+            max_retained: self.max_retained_idle,
+            retained_timeout: self.retained_idle_timeout,
+            notify: self.idle_notify.clone(),
+        };
         let actor = run_session_actor(
             cwd,
             load,
@@ -667,6 +750,7 @@ impl AgentSessionManager {
             subscriber,
             epoch,
             self.idle_timeout,
+            retention,
             self.observer.clone(),
             self.meta.clone(),
             runtime.clone(),
