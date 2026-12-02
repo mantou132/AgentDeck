@@ -32,3 +32,7 @@ playwright-report/
 # Store screenshots generated output (run `node distribution/screenshots/generate.mjs`)
 distribution/screenshots/raw/
 distribution/screenshots/out/
+
+# Promo video clips generated output (run `node distribution/videos/generate.mjs`)
+distribution/videos/tmp/
+distribution/videos/out/
