@@ -13,8 +13,6 @@
     "stt:default",
     "tts:default",
     "add-to-calendar:default",
-    "vnidrop-share:default",
-    "opener:default",
     "deep-link:default"
   ]
 }

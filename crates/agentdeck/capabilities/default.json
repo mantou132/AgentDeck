@@ -3,5 +3,13 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": ["main"],
-  "permissions": ["core:default", "vnidrop-share:default", "opener:default"]
+  "permissions": [
+    "core:default",
+    "vnidrop-share:default",
+    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "maps://*" }, { "url": "geo:*" }]
+    }
+  ]
 }

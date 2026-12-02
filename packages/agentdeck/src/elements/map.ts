@@ -1,3 +1,4 @@
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { LngLatBoundsLike, Map as MapLibreMap, MapOptions } from 'maplibre-gl';
 import { i18n } from 'src/i18n';
 import { openMap } from 'src/navigation';
@@ -67,6 +68,60 @@ const localizeLabels = (map: MapLibreMap) => {
     if (textField && JSON.stringify(textField).includes('name')) {
       map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:zh'], ['get', 'name']]);
     }
+  }
+};
+
+const buildExternalMapUrls = (data: MapData): { appUrl?: string; webUrl: string } | undefined => {
+  const isApple = /iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  const route = data.routes?.[0];
+  if (route && route.coordinates.length >= 2) {
+    const start = route.coordinates[0];
+    const end = route.coordinates[route.coordinates.length - 1];
+    const appleQuery = `saddr=${start[1]},${start[0]}&daddr=${end[1]},${end[0]}`;
+    if (isApple) {
+      return { appUrl: `maps://?${appleQuery}`, webUrl: `https://maps.apple.com/?${appleQuery}` };
+    }
+    const webUrl = `https://www.google.com/maps/dir/?api=1&origin=${start[1]},${start[0]}&destination=${end[1]},${end[0]}`;
+    if (isAndroid) {
+      return {
+        appUrl: `geo:${end[1]},${end[0]}?q=${end[1]},${end[0]}(${encodeURIComponent(data.title || '')})`,
+        webUrl,
+      };
+    }
+    return { webUrl };
+  }
+  const marker = data.markers?.[0];
+  if (!marker) return;
+  const [lng, lat] = marker.coordinates;
+  const name = encodeURIComponent(marker.name || data.title || '');
+  if (isApple) {
+    return {
+      appUrl: `maps://?ll=${lat},${lng}&q=${name}`,
+      webUrl: `https://maps.apple.com/?ll=${lat},${lng}&q=${name}`,
+    };
+  }
+  const webUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  if (isAndroid) {
+    return { appUrl: `geo:${lat},${lng}?q=${lat},${lng}(${name})`, webUrl };
+  }
+  return { webUrl };
+};
+
+const openExternalMap = async (data?: MapData) => {
+  if (!data) return;
+  const urls = buildExternalMapUrls(data);
+  if (!urls) return;
+  if (urls.appUrl) {
+    try {
+      await openUrl(urls.appUrl);
+      return;
+    } catch {}
+  }
+  try {
+    await openUrl(urls.webUrl);
+  } catch {
+    window.open(urls.webUrl, '_blank');
   }
 };
 
@@ -414,7 +469,16 @@ export class DeckMapPageElement extends GemElement {
     return html`
       <link rel="stylesheet" href=${`${MAPLIBRE_BASE}maplibre-gl.css`} />
       <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
-        <tap-navbar slot="header" title=${mapTitle(this.#data)} back default-back></tap-navbar>
+        <tap-navbar slot="header" title=${mapTitle(this.#data)} back default-back>
+          <tap-use
+            v-if=${!!this.#data}
+            slot="right"
+            role="button"
+            aria-label=${i18n.get('map.open')}
+            .element=${icons.outward}
+            @click=${() => openExternalMap(this.#data)}
+          ></tap-use>
+        </tap-navbar>
         <main class="relative h-full overflow-hidden">
           <div class="map" ${this.#mapRef}></div>
           <deck-loading
