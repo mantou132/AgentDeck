@@ -210,6 +210,7 @@ export type OpenedSession = {
   updatedAt?: string;
   modes?: SessionModes | null;
   configOptions?: SessionConfigOption[] | null;
+  steeringSupported?: boolean;
   running: boolean;
   userInputs: UserInput[];
   suggestion?: string | null;
@@ -283,6 +284,7 @@ export type CreatedSession = {
   updatedAt?: string;
   modes?: SessionModes | null;
   configOptions?: SessionConfigOption[] | null;
+  steeringSupported?: boolean;
 };
 
 export type PanelContext =

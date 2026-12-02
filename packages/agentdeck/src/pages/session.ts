@@ -507,6 +507,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             ?disabled=${!loaded}
             ?ready=${ready}
             ?pending=${pending}
+            ?steerable=${Boolean(runtime.steeringSupported)}
             @cancel=${() => cancelTurn(this.sessionId)}
             @preview=${this.#previewAttachment}
             @draft-change=${() => updateRuntime(this.sessionId, { error: '' })}

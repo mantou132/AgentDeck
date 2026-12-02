@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use agent_client_protocol::{
-    ActiveSession, Agent, SessionMessage,
+    ActiveSession, Agent, SessionMessage, UntypedMessage,
     schema::v1::{
         CancelNotification, CloseSessionRequest, PromptResponse, SessionConfigId,
         SessionConfigValueId, SessionModeId, SessionNotification, SessionUpdate,
@@ -39,6 +39,28 @@ enum ServeExit {
 enum ControlResult {
     Mode(Option<String>),
     Config(Option<serde_json::Value>),
+    Steer {
+        turn: PromptTurn,
+        result: Result<serde_json::Value, String>,
+    },
+}
+
+fn build_prompt_content(
+    prompt: String,
+    attachments: Vec<Attachment>,
+    voice_chat: bool,
+) -> Vec<ContentBlock> {
+    let mut content: Vec<ContentBlock> = Vec::new();
+    if !prompt.is_empty() {
+        content.push(ContentBlock::Text(TextContent::new(prompt)));
+    }
+    content.extend(attachments.into_iter().map(Attachment::into_content_block));
+    if voice_chat {
+        content.push(ContentBlock::Text(TextContent::new(
+            crate::agent_rpc::VOICE_CHAT_MARKER,
+        )));
+    }
+    content
 }
 
 /// Start a session with the agent, report ready, then serve its commands and
@@ -76,6 +98,7 @@ pub(super) async fn run_session_actor(
         mut disconnects,
         generation: connection_generation,
         close_supported,
+        steering_supported,
     } = match started {
         Ok(started) => started,
         Err(err) => {
@@ -111,6 +134,7 @@ pub(super) async fn run_session_actor(
         updated_at: initial_meta.updated_at,
         modes: ready.modes,
         config_options: ready.config_options,
+        steering_supported,
         suggestion: None,
         events: EventLog::default(),
         subscribers: HashMap::new(),
@@ -156,6 +180,7 @@ pub(super) async fn run_session_actor(
                 updated_at: actor.updated_at.clone(),
                 modes: actor.modes.clone(),
                 config_options: actor.config_options.clone(),
+                steering_supported: actor.steering_supported,
             })
         };
         was_ready = ready_tx.send(Ok(outcome)).is_ok();
@@ -236,6 +261,7 @@ struct SessionActor {
     updated_at: Option<String>,
     modes: Option<serde_json::Value>,
     config_options: Option<serde_json::Value>,
+    steering_supported: bool,
     suggestion: Option<String>,
     /// Sequenced events coalesced in place with byte offsets for exact
     /// `since_seq` slicing.
@@ -403,6 +429,9 @@ impl SessionActor {
                                     });
                                 }
                             }
+                            ControlResult::Steer { turn, result } => {
+                                self.finish_steer(session, turn, result);
+                            }
                             _ => {}
                         }
                     }
@@ -568,9 +597,14 @@ impl SessionActor {
 
     fn begin_turn(&mut self, session: &ActiveSession<'_, Agent>, turn: PromptTurn) {
         if self.turn.is_some() {
-            let _ = turn.accepted.send(Err(anyhow::anyhow!(
-                "ACP agent session already has a prompt in progress"
-            )));
+            if self.steering_supported {
+                self.spawn_steer(session, turn);
+                self.refresh_idle();
+            } else {
+                let _ = turn.accepted.send(Err(anyhow::anyhow!(
+                    "ACP agent session already has a prompt in progress"
+                )));
+            }
             return;
         }
         if let Some(sub) = turn.subscriber {
@@ -587,75 +621,14 @@ impl SessionActor {
         // reconnecting clients see the exact prompt.
         let cmid = turn.client_message_id.clone();
         self.push_event(AgentEvent::TurnStarted);
-        let mut emitted_text = false;
-        if !turn.prompt.is_empty() {
-            self.push_event(user_message_chunk(
-                serde_json::json!({ "type": "text", "text": turn.prompt }),
-                cmid.as_deref(),
-            ));
-            emitted_text = true;
-        }
-        for attachment in &turn.attachments {
-            match attachment {
-                Attachment::Text { text } => {
-                    let chunk = if emitted_text {
-                        format!("\n\n{text}")
-                    } else {
-                        text.clone()
-                    };
-                    self.push_event(user_message_chunk(
-                        serde_json::json!({ "type": "text", "text": chunk }),
-                        cmid.as_deref(),
-                    ));
-                    emitted_text = true;
-                }
-                Attachment::Image { data, mime_type } => {
-                    self.push_event(user_message_chunk(
-                        serde_json::json!({
-                            "type": "image",
-                            "data": data,
-                            "mimeType": mime_type,
-                        }),
-                        cmid.as_deref(),
-                    ));
-                }
-                Attachment::Resource {
-                    uri,
-                    name,
-                    mime_type,
-                } => {
-                    let mut content = serde_json::json!({
-                        "type": "resource_link",
-                        "uri": uri,
-                        "name": name,
-                    });
-                    if let Some(mime_type) = mime_type {
-                        content["mimeType"] = mime_type.clone().into();
-                    }
-                    self.push_event(user_message_chunk(content, cmid.as_deref()));
-                }
-            }
-        }
+        self.push_user_message_events(&turn.prompt, &turn.attachments, cmid.as_deref());
 
         // `send_prompt` only takes text, so build the request manually to
         // support image/resource blocks. The final stop reason then arrives as
         // the request response instead of through the update stream. An empty
         // prompt is fine as long as attachments carry the content (callers
         // validate).
-        let mut content: Vec<ContentBlock> = Vec::new();
-        if !turn.prompt.is_empty() {
-            content.push(ContentBlock::Text(TextContent::new(turn.prompt)));
-        }
-        content.extend(
-            turn.attachments
-                .into_iter()
-                .map(Attachment::into_content_block),
-        );
-        if turn.voice_chat {
-            content.push(ContentBlock::Text(TextContent::new(
-                crate::agent_rpc::VOICE_CHAT_MARKER,
-            )));
-        }
+        let content = build_prompt_content(turn.prompt, turn.attachments, turn.voice_chat);
         let stop = session
             .connection()
             .send_request_to(
@@ -677,6 +650,145 @@ impl SessionActor {
         self.publish();
         self.emit_state(true, false, None, None);
         let _ = turn.accepted.send(Ok(()));
+    }
+
+    fn push_user_message_events(
+        &mut self,
+        prompt: &str,
+        attachments: &[Attachment],
+        cmid: Option<&str>,
+    ) {
+        let mut emitted_text = false;
+        if !prompt.is_empty() {
+            self.push_event(user_message_chunk(
+                serde_json::json!({ "type": "text", "text": prompt }),
+                cmid,
+            ));
+            emitted_text = true;
+        }
+        for attachment in attachments {
+            match attachment {
+                Attachment::Text { text } => {
+                    let chunk = if emitted_text {
+                        format!("\n\n{text}")
+                    } else {
+                        text.clone()
+                    };
+                    self.push_event(user_message_chunk(
+                        serde_json::json!({ "type": "text", "text": chunk }),
+                        cmid,
+                    ));
+                    emitted_text = true;
+                }
+                Attachment::Image { data, mime_type } => {
+                    self.push_event(user_message_chunk(
+                        serde_json::json!({
+                            "type": "image",
+                            "data": data,
+                            "mimeType": mime_type,
+                        }),
+                        cmid,
+                    ));
+                }
+                Attachment::Resource {
+                    uri,
+                    name,
+                    mime_type,
+                } => {
+                    let mut content = serde_json::json!({
+                        "type": "resource_link",
+                        "uri": uri,
+                        "name": name,
+                    });
+                    if let Some(mime_type) = mime_type {
+                        content["mimeType"] = mime_type.clone().into();
+                    }
+                    self.push_event(user_message_chunk(content, cmid));
+                }
+            }
+        }
+    }
+
+    /// Inject a mid-turn prompt via the `_session/steering` ACP extension
+    /// without blocking the actor loop.
+    fn spawn_steer(&mut self, session: &ActiveSession<'_, Agent>, mut turn: PromptTurn) {
+        if let Some(sub) = turn.subscriber.take() {
+            self.subscribers.insert(sub.peer_id, sub);
+        }
+        let connection = session.connection().clone();
+        let content = build_prompt_content(
+            turn.prompt.clone(),
+            turn.attachments.clone(),
+            turn.voice_chat,
+        );
+        let params = serde_json::json!({
+            "sessionId": session.session_id().to_string(),
+            "prompt": content,
+            "_meta": {
+                "steering": {
+                    "idleBehavior": "promptRequired",
+                },
+            },
+        });
+        self.control_tasks.spawn(async move {
+            let result = match UntypedMessage::new("_session/steering", params) {
+                Ok(request) => match tokio::time::timeout(
+                    CONTROL_REQUEST_TIMEOUT,
+                    connection.send_request_to(Agent, request).block_task(),
+                )
+                .await
+                {
+                    Ok(Ok(response)) => Ok(response),
+                    Ok(Err(err)) => Err(err.to_string()),
+                    Err(_) => Err(format!(
+                        "Timeout waiting for _session/steering after {}s",
+                        CONTROL_REQUEST_TIMEOUT.as_secs()
+                    )),
+                },
+                Err(err) => Err(err.to_string()),
+            };
+            ControlResult::Steer { turn, result }
+        });
+    }
+
+    fn finish_steer(
+        &mut self,
+        session: &ActiveSession<'_, Agent>,
+        turn: PromptTurn,
+        result: Result<serde_json::Value, String>,
+    ) {
+        match result {
+            Ok(response) => {
+                let outcome = response.get("outcome").and_then(serde_json::Value::as_str);
+                if outcome == Some("promptRequired") {
+                    if self.turn.is_none() {
+                        self.begin_turn(session, turn);
+                    } else {
+                        let _ = turn.accepted.send(Err(anyhow::anyhow!(
+                            "ACP agent session already has a prompt in progress"
+                        )));
+                    }
+                    return;
+                }
+                self.touch_turn_metadata(Some(false));
+                self.push_user_message_events(
+                    &turn.prompt,
+                    &turn.attachments,
+                    turn.client_message_id.as_deref(),
+                );
+                if let Some(active) = &mut self.turn {
+                    active.deadline = tokio::time::Instant::now() + active.idle_timeout;
+                }
+                let _ = turn.accepted.send(Ok(()));
+                let _ = turn.completion.send(PromptCompletion {
+                    result: Ok(String::new()),
+                    cancelled: false,
+                });
+            }
+            Err(err) => {
+                let _ = turn.accepted.send(Err(anyhow::anyhow!(err)));
+            }
+        }
     }
 
     /// Buffer a load-time replay update without notifying subscribers (the
@@ -1060,6 +1172,7 @@ impl SessionActor {
             updated_at: self.updated_at.clone(),
             modes: self.modes.clone(),
             config_options: self.config_options.clone(),
+            steering_supported: self.steering_supported,
             running: self.turn.is_some(),
             user_inputs: self
                 .pending_inputs

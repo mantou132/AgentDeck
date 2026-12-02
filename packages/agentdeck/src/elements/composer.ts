@@ -53,6 +53,7 @@ export class DeckComposerElement extends GemElement {
   @boolattribute disabled: boolean;
   @boolattribute ready: boolean;
   @boolattribute pending: boolean;
+  @boolattribute steerable: boolean;
   @emitter cancel: Emitter;
   @emitter preview: Emitter<Attachment>;
   @emitter draftChange: Emitter;
@@ -129,17 +130,21 @@ export class DeckComposerElement extends GemElement {
     );
   }
 
+  get #hasContent() {
+    return Boolean(
+      this.#state.draft.trim() ||
+        this.#state.quote.trim() ||
+        this.#state.attachments.length ||
+        (!this.pending && this.#activeSuggestion),
+    );
+  }
+
   get #canSend() {
     return (
       this.ready &&
       !this.#state.loadingDraft &&
-      !this.pending &&
-      Boolean(
-        this.#state.draft.trim() ||
-          this.#state.quote.trim() ||
-          this.#state.attachments.length ||
-          this.#activeSuggestion,
-      ) &&
+      (!this.pending || this.steerable) &&
+      this.#hasContent &&
       this.#state.attachments.length <= MAX_ATTACHMENTS &&
       !this.#state.readingAttachments &&
       !this.#state.submitting
@@ -508,7 +513,7 @@ export class DeckComposerElement extends GemElement {
                     <tap-use class="size-5" .element=${this.#state.dictating ? icons.stop : icons.mic}></tap-use>
                   </button>
                   <button
-                    v-if=${this.pending}
+                    v-if=${this.pending && !(this.steerable && this.#hasContent)}
                     class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-transform duration-150 active:scale-[0.92]"
                     aria-label=${i18n.get('composer.stopAria')}
                     @click=${() => {

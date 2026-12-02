@@ -183,6 +183,8 @@ pub struct SessionReady {
     /// Config options the agent supports for this session (for
     /// `set_config_option`).
     pub config_options: Option<serde_json::Value>,
+    /// Whether the agent advertised native mid-turn `_session/steering`.
+    pub steering_supported: bool,
 }
 
 /// Snapshot + coalesced event replay returned by idempotent `open_session`.
@@ -194,6 +196,7 @@ pub struct SessionOpenResult {
     pub updated_at: Option<String>,
     pub modes: Option<serde_json::Value>,
     pub config_options: Option<serde_json::Value>,
+    pub steering_supported: bool,
     pub running: bool,
     pub user_inputs: Vec<UserInput>,
     pub suggestion: Option<String>,

@@ -46,6 +46,8 @@ export type SessionRuntime = {
   loadToken?: number;
   /** Daemon reports a turn is currently running in this session. */
   running?: boolean;
+  /** Whether the agent supports native mid-turn `_session/steering`. */
+  steeringSupported?: boolean;
   /** Pending session creation is in flight (before a remote session id exists). */
   creating?: boolean;
   /** Whether this client is currently subscribed to live `agent_session_event` frames for this session. */

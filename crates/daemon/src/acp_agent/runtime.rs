@@ -44,6 +44,7 @@ struct ClaudeSdkMessage {
 pub(super) struct AgentConnection {
     pub(super) connection: ConnectionTo<Agent>,
     pub(super) capabilities: Arc<AgentCapabilities>,
+    pub(super) steering_supported: bool,
     pub(super) generation: u64,
 }
 
@@ -63,6 +64,7 @@ pub(super) struct StartedSession {
     pub(super) disconnects: watch::Receiver<u64>,
     pub(super) generation: u64,
     pub(super) close_supported: bool,
+    pub(super) steering_supported: bool,
 }
 
 #[derive(Clone)]
@@ -309,9 +311,17 @@ impl AcpRuntime {
                     )));
                 }
                 tracing::info!("ACP agent capabilities: {:?}", response.agent_capabilities);
+                let steering_supported = response
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("steering"))
+                    .and_then(|steering| steering.get("supported"))
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
                 let agent_connection = AgentConnection {
                     connection: connection.clone(),
                     capabilities: Arc::new(response.agent_capabilities),
+                    steering_supported,
                     generation,
                 };
                 runtime.connection_ready(generation, agent_connection).await;
@@ -399,6 +409,7 @@ impl AcpRuntime {
         let AgentConnection {
             connection,
             capabilities,
+            steering_supported,
             generation,
         } = self.connection().await?;
         // Agents ignore `_meta` keys they don't know, so no per-agent check.
@@ -440,6 +451,7 @@ impl AcpRuntime {
                     updated_at,
                     modes: response.modes.as_ref().map(to_json),
                     config_options: response.config_options.as_ref().map(to_json),
+                    steering_supported,
                 };
                 (session, ready)
             }
@@ -461,6 +473,7 @@ impl AcpRuntime {
                     updated_at,
                     modes: session.modes().map(to_json),
                     config_options: session.config_options().map(to_json),
+                    steering_supported,
                 };
                 (session, ready)
             }
@@ -471,6 +484,7 @@ impl AcpRuntime {
             disconnects: self.disconnects.subscribe(),
             generation,
             close_supported: capabilities.session_capabilities.close.is_some(),
+            steering_supported,
         })
     }
 

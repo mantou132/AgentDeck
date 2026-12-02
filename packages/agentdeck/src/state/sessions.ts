@@ -742,6 +742,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       epoch: opened.epoch,
       lastSeq,
       running,
+      steeringSupported: Boolean(opened.steeringSupported),
       suggestion: opened.suggestion ?? '',
       error: lastTurnError,
       options: { ...getRuntime(sessionId).options, ...loadedOptions },
@@ -807,7 +808,12 @@ const recordOptimisticMessage = (sessionId: string, clientMessageId: string) => 
   ids.add(clientMessageId);
 };
 
-const startPromptOnSession = (session: DeckSession, userMessage: TextMessage, onFailed?: () => void) => {
+const startPromptOnSession = (
+  session: DeckSession,
+  userMessage: TextMessage,
+  onFailed?: () => void,
+  steering = false,
+) => {
   const { sessionId } = session;
   const now = new Date().toISOString();
   const activeSession: DeckSession = { ...session, updatedAt: now };
@@ -821,7 +827,10 @@ const startPromptOnSession = (session: DeckSession, userMessage: TextMessage, on
   });
   sendTurnPrompt(session, userMessage).catch((error) => {
     optimisticMessageIds.get(sessionId)?.delete(userMessage.id);
-    updateRuntime(sessionId, { running: false, error: promptErrorMessage(error) });
+    updateRuntime(sessionId, {
+      ...(steering ? {} : { running: false }),
+      error: promptErrorMessage(error),
+    });
     setMessages(
       sessionId,
       getMessages(sessionId).map((message) => (message.id === userMessage.id ? { ...message, failed: true } : message)),
@@ -905,6 +914,7 @@ export const promotePendingSession = async (
     subscribed: true,
     epoch: created.epoch,
     lastSeq: created.seq ?? 0,
+    steeringSupported: Boolean(created.steeringSupported),
     options,
   });
 
@@ -981,6 +991,7 @@ export const sendPrompt = (
   const text = prompt.trim();
   const session = getSession(sessionId);
   const runtime = getRuntime(sessionId);
+  const steering = isTurnRunning(sessionId);
   if (
     (!text && !attachments.length) ||
     !session ||
@@ -988,7 +999,7 @@ export const sendPrompt = (
     agentdeckStore.connection !== 'connected' ||
     runtime.load !== 'loaded' ||
     !runtime.subscribed ||
-    isTurnRunning(sessionId)
+    (steering && !runtime.steeringSupported)
   ) {
     onFailed?.();
     return false;
@@ -997,7 +1008,7 @@ export const sendPrompt = (
   const userMessage: TextMessage = { id: crypto.randomUUID(), role: 'user', text, attachments, voiceChat };
   recordOptimisticMessage(sessionId, userMessage.id);
   setMessages(sessionId, [...messages, userMessage]);
-  startPromptOnSession(session, userMessage, onFailed);
+  startPromptOnSession(session, userMessage, onFailed, steering);
   return true;
 };
 
