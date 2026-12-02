@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@gem-bind/marked@0.0.7':
+    hash: ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e
+    path: patches/@gem-bind__marked@0.0.7.patch
   '@gem-bind/mermaid@0.0.6':
     hash: c5259d3fd19b4ccdce955afc2fd75ea8943e83af14ee3b7c4679c8cceff13223
     path: patches/@gem-bind__mermaid@0.0.6.patch
@@ -54,7 +57,7 @@ importers:
         version: 0.0.3(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/marked':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
+        version: 0.0.7(patch_hash=ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/mermaid':
         specifier: ^0.0.6
         version: 0.0.6(patch_hash=c5259d3fd19b4ccdce955afc2fd75ea8943e83af14ee3b7c4679c8cceff13223)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
@@ -157,7 +160,7 @@ importers:
         version: 0.0.3(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/marked':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
+        version: 0.0.7(patch_hash=ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/mermaid':
         specifier: ^0.0.6
         version: 0.0.6(patch_hash=c5259d3fd19b4ccdce955afc2fd75ea8943e83af14ee3b7c4679c8cceff13223)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
@@ -5480,7 +5483,7 @@ snapshots:
       duoyun-ui: 2.3.2(@mantou/gem@2.3.3)
       katex: 0.18.5
 
-  '@gem-bind/marked@0.0.7(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))':
+  '@gem-bind/marked@0.0.7(patch_hash=ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))':
     dependencies:
       '@mantou/gem': 2.3.3
       '@swc/helpers': 0.5.23
