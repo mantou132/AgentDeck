@@ -126,10 +126,10 @@ export class AgentDeckSettingsPageElement extends GemElement {
   };
 
   #openMoreSettings = () => {
-    Sheet.open({
+    const result = Sheet.open({
       maskClosable: true,
       hasStack: true,
-      body: html`<deck-more-settings></deck-more-settings>`,
+      body: html`<deck-more-settings @close=${() => result.sheet.close(null)}></deck-more-settings>`,
     });
   };
 

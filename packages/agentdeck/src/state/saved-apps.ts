@@ -3,25 +3,34 @@ import { createBitmapFromSvg } from '@mantou/tap-ui/lib/image';
 import { invoke } from '@tauri-apps/api/core';
 import { agentApi } from 'src/agent/transport';
 import { protocolUrl } from 'src/lib/js-protocol';
-import { getDirName } from 'src/lib/path';
+import { getBaseName, getDirName } from 'src/lib/path';
 import { isMobileApp } from 'src/lib/platform';
+import { saveSettings } from 'src/state/app';
+import { createPendingSession } from 'src/state/sessions';
+import { agentdeckStore } from 'src/state/store';
 
 // Apps built with the host's `app` skill, saved on the phone by `crates/agentdeck/src/saved_apps.rs`.
 
 /** `agentdeck.json` next to the built `index.html`. */
 export type AppManifest = { id: string; name: string };
 
-export const savedAppsStore = createStore({ apps: [] as AppManifest[] });
+/** Where a saved app was built, used to open a new session in its project directory for further edits. */
+export type SavedAppSource = { relayId: string; agent: string; cwd: string };
+
+export type SavedApp = AppManifest & { source?: SavedAppSource };
+
+export const savedAppsStore = createStore({ apps: [] as SavedApp[] });
 
 const APP_SCHEME = 'agentdeck-app';
 /** Next to the app's files, under the path AgentDeck reserves (`/__agentdeck/exit` leaves the app). */
 const SAVED_ICON_PATH = '__agentdeck/icon.png';
+const SAVED_SOURCE_PATH = '__agentdeck/source.json';
 
 /** The saved copy's own `icon.svg`. */
 export const savedAppIconUrl = (id: string) => protocolUrl(APP_SCHEME, id, '/icon.svg');
 
 export const loadSavedApps = async () => {
-  savedAppsStore({ apps: await invoke<AppManifest[]>('saved_app_list') });
+  savedAppsStore({ apps: await invoke<SavedApp[]>('saved_app_list') });
 };
 
 const readHostFile = async (path: string) =>
@@ -42,11 +51,21 @@ const listFiles = async (dir: string): Promise<string[]> => {
 const rasterizeIcon = async (svg: Uint8Array<ArrayBuffer>) =>
   new Uint8Array(await (await createBitmapFromSvg(new TextDecoder().decode(svg))).arrayBuffer());
 
+const appProjectDir = (dir: string) => (getBaseName(dir) === 'dist' ? getDirName(dir) : dir);
+
+const currentAppSource = (dir: string, agent?: string): SavedAppSource | undefined => {
+  const { relayId, agent: defaultAgent } = agentdeckStore.settings;
+  const cwd = appProjectDir(dir);
+  if (!relayId || !cwd) return;
+  return { relayId, agent: agent || defaultAgent, cwd };
+};
+
 /** Copies the build that `entry` belongs to onto the phone, replacing an earlier copy. */
-export const saveApp = async (entry: string) => {
+export const saveApp = async (entry: string, agent?: string) => {
   const dir = getDirName(entry);
   const manifest = await readAppManifest(entry);
   const { id } = manifest;
+  const source = currentAppSource(dir, agent);
   const write = (path: string, data: Uint8Array<ArrayBuffer>) =>
     invoke('saved_app_write', { id, path, data: arrayBufferToBase64(data.buffer) });
   await invoke('saved_app_begin', { id });
@@ -56,6 +75,9 @@ export const saveApp = async (entry: string) => {
       const data = await readHostFile(file);
       await write(path, data);
       if (path === 'icon.svg') await write(SAVED_ICON_PATH, await rasterizeIcon(data));
+    }
+    if (source) {
+      await write(SAVED_SOURCE_PATH, new TextEncoder().encode(JSON.stringify(source)));
     }
     await invoke('saved_app_commit', { id });
   } catch (error) {
@@ -67,6 +89,20 @@ export const saveApp = async (entry: string) => {
   }
   await loadSavedApps();
   return manifest;
+};
+
+export const canEditSavedApp = (app: SavedApp): app is SavedApp & { source: SavedAppSource } =>
+  !!app.source && agentdeckStore.pairingHistory.some((item) => item.relayId === app.source?.relayId);
+
+/** Switches to the app's host if needed and creates a pending session in its project directory. */
+export const createSavedAppEditSession = ({ relayId, agent, cwd }: SavedAppSource) => {
+  const pairing = agentdeckStore.pairingHistory.find((item) => item.relayId === relayId);
+  if (!pairing) return;
+  const targetAgent = agent || pairing.agent || agentdeckStore.settings.agent;
+  if (relayId !== agentdeckStore.settings.relayId) {
+    saveSettings({ relayId, agent: targetAgent, relayUrl: pairing.relayUrl ?? '' });
+  }
+  return createPendingSession({ agent: targetAgent, cwd }).sessionId;
 };
 
 export const removeSavedApp = async (id: string) => {

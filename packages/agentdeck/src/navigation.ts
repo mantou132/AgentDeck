@@ -252,13 +252,17 @@ const sessionPage = (sessionId: string, prompt?: string) => html`
 `;
 
 /** `prompt` is sent once the page opens, e.g. a new session started from an `agentdeck-session` card. */
-export const openSession = (sessionId: string, options?: { replace?: boolean; prompt?: string }) => {
-  const method = options?.replace ? Stack.replace : Stack.push;
-  method({
-    animated: true,
+export const openSession = (sessionId: string, options?: { replace?: boolean; keep?: number; prompt?: string }) => {
+  const page = {
+    animated: !(options?.replace && isSplitView()),
     content: sessionPage(sessionId, options?.prompt),
     gesture: true,
-  });
+  };
+  if (options?.replace) {
+    Stack.replace(page, options.keep === undefined ? undefined : { keep: options.keep });
+  } else {
+    Stack.push(page);
+  }
 };
 
 export const replaceSession = (sessionId: string) => {
@@ -277,7 +281,7 @@ export const selectSession = (sessionId: string) => {
     return;
   }
   if (getOpenSessionId() === sessionId) return;
-  Stack.replace({ animated: false, content: sessionPage(sessionId), gesture: true }, { keep: 1 });
+  openSession(sessionId, { replace: true, keep: 1 });
 };
 
 /** A scheduled task: its runs, a run's permission request, and actions. */

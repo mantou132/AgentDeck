@@ -7,7 +7,8 @@ import unpluginGem from 'unplugin-gem/rspack';
 /**
  * `skills/<group>/<skill>/` files keyed by `<skill>/<path>`, with a content hash the host stores each version under,
  * and each skill's group, which hosts offer by name (`agentdeckd --features`). `skills/_shared/` is not a group: it
- * holds files several skills use through symlinks, which are read as the files they point to.
+ * holds files several skills use through symlinks, which are read as the files they point to. A trailing `.tmpl` is
+ * stripped so template files like `AGENTS.md.tmpl` are not read as rules for this repo.
  */
 const readSkills = () => {
   const root = path.resolve(import.meta.dirname, 'skills');
@@ -20,7 +21,8 @@ const readSkills = () => {
         const [group, skill, ...rest] = path.relative(root, file).split(path.sep);
         if (group === '_shared') return [];
         groups[skill] = group;
-        return [[[skill, ...rest].join('/'), readFileSync(file, 'utf8')]];
+        const key = [skill, ...rest].join('/').replace(/\.tmpl$/, '');
+        return [[key, readFileSync(file, 'utf8')]];
       })
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   );

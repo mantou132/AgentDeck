@@ -1,0 +1,34 @@
+# Agent Guide
+
+This is a static mobile web app for AgentDeck: Gem elements, Tap UI, Tailwind CSS, built on Rsbuild.
+
+Gem syntax and best practices, read before writing elements: @node_modules/@mantou/gem/AGENTS.md
+
+## Commands
+
+- `npm run dev`: local dev server with HMR
+- `npm run build`: build static files to `dist/` and update `src/auto-import.d.ts`
+- `npx tsc -p .`: type check (run after `npm run build`)
+
+## Project structure
+
+- `public/agentdeck.json`: app `id` (fixed) and display `name`
+- `public/icon.svg`: square app icon shown on the Home Screen
+- `src/main.ts`: `initApp` entry rendering `<app-home>` into Tap UI `Stack` (keep `onRootClose`)
+- `src/elements/`: `<app-*>` elements, imported automatically when used in templates
+- `src/store.ts`: shared state and persistence (`localStorage` / IndexedDB)
+- `src/sheet.ts`: `openSheet` helper for bottom sheets (use instead of `Sheet.open`)
+- `src/tailwind.css`, `src/theme.ts`: light/dark colors and Tap UI theme
+
+## Rules
+
+- Never change `id` in `public/agentdeck.json`: it names the saved copy on the phone, its Home Screen entry, and its `localStorage` / IndexedDB origin
+- Keep existing `localStorage` / IndexedDB keys compatible (or migrate them) so saved user data is not lost on update
+- Static files only (no backend or server-side routing); prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- Use `openSheet` (`src/sheet.ts`) for bottom sheets and pass only strings to `Dialog.open`
+- After changes, run `npm run build` and `npx tsc -p .`, then reply with an `agentdeck-app` fenced block holding the absolute path of `dist/index.html` so the user can update the saved copy
+- Keep **App Overview** below in sync whenever pages, components, or storage schema change
+
+## App Overview
+
+<!-- Summarize this app's purpose, pages/elements, and localStorage/IndexedDB schema. -->

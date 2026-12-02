@@ -1,3 +1,4 @@
+import type { Emitter } from '@mantou/gem';
 import { ActionSheet } from '@mantou/tap-ui/elements/action-sheet';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
@@ -7,12 +8,15 @@ import { isTauri } from '@tauri-apps/api/core';
 import { DISPLAY_SKILLS, langNames, SKILL_REQUIRES, WORKFLOW_SKILLS } from 'src/config';
 import { i18n, type LocaleKey } from 'src/i18n';
 import { isAndroidApp } from 'src/lib/platform';
+import { openSession } from 'src/navigation';
 import { setSkillEnabled } from 'src/state/app';
 import {
-  type AppManifest,
+  canEditSavedApp,
+  createSavedAppEditSession,
   openSavedApp,
   pinSavedApp,
   removeSavedApp,
+  type SavedApp,
   savedAppIconUrl,
   savedAppsStore,
 } from 'src/state/saved-apps';
@@ -45,6 +49,8 @@ const style = css`
 @connectStore(agentdeckStore)
 @connectStore(savedAppsStore)
 export class DeckMoreSettingsElement extends GemElement {
+  @emitter close: Emitter;
+
   #state = createState({ version: '' });
 
   @mounted()
@@ -58,11 +64,14 @@ export class DeckMoreSettingsElement extends GemElement {
     });
   };
 
-  #manageApp = async ({ id, name }: AppManifest) => {
+  #manageApp = async (app: SavedApp) => {
+    const { id, name } = app;
+    const editable = canEditSavedApp(app);
     const action = await ActionSheet.open({
       title: name,
       actions: [
         { label: i18n.get('app.open'), value: 'open' },
+        ...(editable ? [{ label: i18n.get('app.edit'), value: 'edit' }] : []),
         ...(isAndroidApp ? [{ label: i18n.get('app.pin'), value: 'pin' }] : []),
         { label: i18n.get('app.remove'), value: 'remove', danger: true },
       ],
@@ -70,6 +79,13 @@ export class DeckMoreSettingsElement extends GemElement {
     });
     try {
       if (action?.value === 'open') await openSavedApp(id);
+      if (action?.value === 'edit' && editable) {
+        const sessionId = createSavedAppEditSession(app.source);
+        if (sessionId) {
+          this.close(null);
+          openSession(sessionId, { replace: true, keep: 1 });
+        }
+      }
       if (action?.value === 'pin') await pinSavedApp({ id, name });
       if (action?.value === 'remove') await removeSavedApp(id);
     } catch (error) {

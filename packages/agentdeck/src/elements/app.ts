@@ -4,8 +4,9 @@ import { i18n } from 'src/i18n';
 import { displayPath, getDirName } from 'src/lib/path';
 import { isAndroidApp, isMobileApp } from 'src/lib/platform';
 import { isAbsoluteHostPath, previewSupported, toPreviewUrl } from 'src/lib/preview';
-import { openPreview } from 'src/navigation';
+import { getOpenSessionId, openPreview } from 'src/navigation';
 import { type AppManifest, pinSavedApp, readAppManifest, saveApp, savedAppsStore } from 'src/state/saved-apps';
+import { getSession } from 'src/state/sessions';
 import { hostHome } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme } from 'src/styles/theme';
@@ -127,7 +128,8 @@ export class DeckAppElement extends GemElement {
     this.#state({ saving: true });
     const closeToast = Toast.open({ type: 'loading', content: i18n.get('app.saving'), duration: Infinity });
     try {
-      const manifest = await saveApp(this.#entry);
+      const openSessionId = getOpenSessionId();
+      const manifest = await saveApp(this.#entry, openSessionId ? getSession(openSessionId)?.agent : undefined);
       closeToast();
       if (update) {
         Toast.open('success', i18n.get('app.updated'));

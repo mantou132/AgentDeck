@@ -12,7 +12,7 @@ The user reads your replies in the AgentDeck app, usually on a phone away from t
 1. Copy the whole `template` directory (it includes a `.gitignore`) to a new directory in the working directory named after the app, e.g. `cp -R <this skill>/template ./habit-tracker`. Never edit the template in place: it is rewritten whenever agentdeckd restarts. If the user points at an app made earlier, keep working in that one.
 2. In a new app, fill `public/agentdeck.json`: `id` is 12 random lowercase letters and digits, starting with a letter (e.g. `k3m9q2xv7a1p`), set once and never changed, since it names the copy saved on the phone and its data; `name` is a short app name shown under the home screen icon. Replace `public/icon.svg` with an icon for the app: square, filled to the edges (the phone rounds or crops the corners, so keep the main shape within the center two thirds), no text.
 3. Install dependencies with the package manager available (`pnpm install`, else `npm install`).
-4. Replace the example (`src/store.ts`, `src/elements/*`) with the app, keeping `src/sheet.ts`. Run `npm run build` (it also generates `src/auto-import.d.ts`), then `npx tsc -p .`, and fix every error.
+4. Replace the example (`src/store.ts`, `src/elements/*`) with the app, keeping `src/sheet.ts`, and update `AGENTS.md` with the app's structure and `localStorage` / IndexedDB schema so future sessions opened in this directory can iterate on it directly. Run `npm run build` (it also generates `src/auto-import.d.ts`), then `npx tsc -p .`, and fix every error.
 5. Reply with a short note on what to try and the app block (absolute path). The user can preview it from this machine, or save it on the phone to use without this machine:
 
 ````markdown

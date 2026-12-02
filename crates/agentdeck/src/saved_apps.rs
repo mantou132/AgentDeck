@@ -22,7 +22,9 @@ use tauri::{
 };
 
 pub const SCHEME: &str = "agentdeck-app";
+const RESERVED_PREFIX: &str = "/__agentdeck/";
 const EXIT_PATH: &str = "/__agentdeck/exit";
+const SOURCE_PATH: &str = "__agentdeck/source.json";
 const MAIN_WINDOW: &str = "main";
 
 #[derive(Default)]
@@ -141,10 +143,20 @@ pub fn saved_app_discard<R: Runtime>(app: AppHandle<R>, id: String) -> Result<()
     fs::remove_dir_all(staging(&root(&app)?, &id)).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAppSource {
+    relay_id: String,
+    agent: String,
+    cwd: String,
+}
+
 #[derive(Serialize)]
 pub struct SavedApp {
     id: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<SavedAppSource>,
 }
 
 #[derive(Deserialize)]
@@ -153,7 +165,8 @@ struct Manifest {
 }
 
 /// Saved apps, most recently saved first; names come from each app's
-/// `agentdeck.json`.
+/// `agentdeck.json`, and optional edit source comes from
+/// `__agentdeck/source.json`.
 #[tauri::command]
 pub fn saved_app_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<SavedApp>, String> {
     let Ok(entries) = fs::read_dir(root(&app)?) else {
@@ -166,8 +179,11 @@ pub fn saved_app_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<SavedApp>, St
             check_id(&id).ok()?;
             let manifest = fs::read(entry.path().join("agentdeck.json")).ok()?;
             let Manifest { name } = serde_json::from_slice(&manifest).ok()?;
+            let source = fs::read(entry.path().join(SOURCE_PATH))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<SavedAppSource>(&bytes).ok());
             let saved = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            Some((saved, SavedApp { id, name }))
+            Some((saved, SavedApp { id, name, source }))
         })
         .collect();
     apps.sort_by(|a, b| b.0.cmp(&a.0));
@@ -338,6 +354,9 @@ fn serve<R: Runtime>(app: &AppHandle<R>, request: &Request<Vec<u8>>) -> Response
         // A navigation answered with 204 stays on the page until the webview
         // leaves it.
         return status(StatusCode::NO_CONTENT);
+    }
+    if path.starts_with(RESERVED_PREFIX) {
+        return status(StatusCode::NOT_FOUND);
     }
     let file = match (check_id(id), check_path(path), root(app)) {
         (Ok(()), Ok(file), Ok(root)) if path.ends_with('/') => {
