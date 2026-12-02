@@ -77,3 +77,25 @@ test('agentdeck-widget blocks render as apps once closed and as a placeholder wh
     '<deck-widget pending></deck-widget>',
   );
 });
+
+test('inline LaTeX does not match currency amounts whose closing $ precedes a digit', () => {
+  const inlineLatex = exports.markdownExtensions()[0].extensions.find((ext) => ext.name === 'latexInline');
+  assert.equal(inlineLatex.tokenizer('$0.08/秒 (1080p) → 一条8秒约 **$0.64**'), undefined);
+  assert.equal(inlineLatex.tokenizer('$0.40/秒 (720p/1080p) → 一条8秒约 **$3.20**'), undefined);
+  assert.deepEqual(
+    { ...inlineLatex.tokenizer('$E = mc^2$，其中') },
+    {
+      type: 'latexInline',
+      raw: '$E = mc^2$',
+      text: 'E = mc^2',
+    },
+  );
+  assert.deepEqual(
+    { ...inlineLatex.tokenizer('$1 + 1 = 2$') },
+    {
+      type: 'latexInline',
+      raw: '$1 + 1 = 2$',
+      text: '1 + 1 = 2',
+    },
+  );
+});

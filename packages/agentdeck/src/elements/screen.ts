@@ -446,7 +446,7 @@ export class DeckScreenPageElement extends GemElement {
   @effect((i) => [i.target])
   #checkCache = () => this.#state({ deferFrame: !screenStore.shots[this.target] });
 
-  @effect((i) => [i.target, i.#state.revision, agentdeckStore.connection === 'connected'])
+  @effect((i) => [i.target, i.#state.revision, agentdeckStore.connection])
   #live = () => {
     const target = this.target;
     if (!target || agentdeckStore.connection !== 'connected') return;

@@ -54,10 +54,16 @@ export class DeckTaskPageElement extends GemElement {
 
   #state = createState({ entered: false, error: '', revision: 0 });
 
-  /** Loaded on entry and refreshed when a run starts or ends. */
-  @effect((i) => [i.taskId, i.#state.revision, getTask(i.taskId)?.running, getTask(i.taskId)?.lastRun?.endedAt])
+  /** Loaded on entry and refreshed when connected or a run starts or ends. */
+  @effect((i) => [
+    i.taskId,
+    i.#state.revision,
+    agentdeckStore.connection,
+    getTask(i.taskId)?.running,
+    getTask(i.taskId)?.lastRun?.endedAt,
+  ])
   #loadRuns = () => {
-    if (!this.#state.entered || !getTask(this.taskId)) return;
+    if (!this.#state.entered || !getTask(this.taskId) || agentdeckStore.connection !== 'connected') return;
     this.#state({ error: '' });
     let active = true;
     refreshTaskRuns(this.taskId).then(
@@ -194,7 +200,7 @@ export class DeckTaskPageElement extends GemElement {
             </div>
           </header>
           <deck-error
-            v-if=${entered && !!error}
+            v-if=${entered && !!error && !runs.length}
             heading=${i18n.get('task.runsFailed')}
             error=${error}
             @retry=${() => this.#state({ revision: this.#state.revision + 1 })}
@@ -212,7 +218,7 @@ export class DeckTaskPageElement extends GemElement {
           <div v-else-if=${!runs.length && !task.running} class="p-6 text-center text-sm text-describe">
             ${i18n.get('task.noRuns')}
           </div>
-          <div v-if=${runs.length}>
+          <div v-else-if=${runs.length}>
             ${runs.map((run) => this.#renderRun(run, task.agent, task.cwd))}
           </div>
         </section>

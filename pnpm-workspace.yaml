@@ -2,6 +2,7 @@ packages:
   - packages/*
 
 patchedDependencies:
+  '@gem-bind/latex@0.0.3': patches/@gem-bind__latex@0.0.3.patch
   '@gem-bind/marked@0.0.7': patches/@gem-bind__marked@0.0.7.patch
   '@gem-bind/mermaid@0.0.6': patches/@gem-bind__mermaid@0.0.6.patch
   '@mantou/tap-ui@0.2.3': patches/@mantou__tap-ui@0.2.3.patch

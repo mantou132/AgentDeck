@@ -132,11 +132,7 @@ export class AgentDeckSessionPageElement extends GemElement {
 
   // Also runs once connected: a session opened while reconnecting loads then. A session opened from a push may also
   // wait for the list to have it.
-  @effect((instance) => [
-    instance.sessionId,
-    agentdeckStore.connection === 'connected',
-    !!getSession(instance.sessionId),
-  ])
+  @effect((instance) => [instance.sessionId, agentdeckStore.connection, !!getSession(instance.sessionId)])
   #openSession = () => {
     ensureSessionLoaded(this.sessionId);
     // Remote load may return midway through the enter animation; delay timeline rendering until animation finishes. Existing in-memory sessions render immediately

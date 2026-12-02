@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@gem-bind/latex@0.0.3':
+    hash: fa98f24d15e35a1ea5fb60f1807dfd401976f36fe383c95f728a5e1df23deee3
+    path: patches/@gem-bind__latex@0.0.3.patch
   '@gem-bind/marked@0.0.7':
     hash: ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e
     path: patches/@gem-bind__marked@0.0.7.patch
@@ -54,7 +57,7 @@ importers:
         version: 0.0.2(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/latex':
         specifier: ^0.0.3
-        version: 0.0.3(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
+        version: 0.0.3(patch_hash=fa98f24d15e35a1ea5fb60f1807dfd401976f36fe383c95f728a5e1df23deee3)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/marked':
         specifier: ^0.0.7
         version: 0.0.7(patch_hash=ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
@@ -157,7 +160,7 @@ importers:
         version: 0.0.6(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/latex':
         specifier: ^0.0.3
-        version: 0.0.3(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
+        version: 0.0.3(patch_hash=fa98f24d15e35a1ea5fb60f1807dfd401976f36fe383c95f728a5e1df23deee3)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
       '@gem-bind/marked':
         specifier: ^0.0.7
         version: 0.0.7(patch_hash=ace7baa1a66cccf582acf1719f4051214530b174deeca502b2253f23df47557e)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))
@@ -5476,7 +5479,7 @@ snapshots:
       duoyun-ui: 2.3.2(@mantou/gem@2.3.3)
       echarts: 6.1.0
 
-  '@gem-bind/latex@0.0.3(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))':
+  '@gem-bind/latex@0.0.3(patch_hash=fa98f24d15e35a1ea5fb60f1807dfd401976f36fe383c95f728a5e1df23deee3)(@mantou/gem@2.3.3)(duoyun-ui@2.3.2(@mantou/gem@2.3.3))':
     dependencies:
       '@mantou/gem': 2.3.3
       '@swc/helpers': 0.5.23

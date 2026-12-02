@@ -61,7 +61,7 @@ const inlineLatex = {
   },
   tokenizer(source: string) {
     const match =
-      /^\$(?!\$|\s)((?:\\.|[^$\n])+?)(?<!\s)\$(?!\$)/.exec(source) ||
+      /^\$(?!\$|\s)((?:\\.|[^$\n])+?)(?<!\s)\$(?!\$|\d)/.exec(source) ||
       /^\x5c\((?!\s)([^\n]*?)(?<!\s)\x5c\)/.exec(source);
     if (match?.[1]) return { type: 'latexInline', raw: match[0], text: match[1] };
   },
