@@ -27,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 use crate::render_skills::SkillSelection;
 
 mod catalog;
+mod login;
 mod meta;
 mod provision;
 mod runtime;
@@ -36,6 +37,7 @@ mod session;
 mod lifecycle_tests;
 
 pub use catalog::custom_agent_list;
+pub use login::{login_agent, logout_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
 use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};

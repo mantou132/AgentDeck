@@ -88,6 +88,35 @@ enum Commands {
         #[command(subcommand)]
         command: Option<AgentCommand>,
     },
+    /// Sign in to an ACP agent on this computer using its managed binary
+    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
+    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
+    #[command(arg(
+        clap::Arg::new("features")
+            .long("features")
+            .hide(true)
+            .value_parser(parse_features)
+    ))]
+    Login {
+        /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`)
+        agent: String,
+        /// ACP auth method ID when the agent advertises multiple methods
+        #[arg(long)]
+        method: Option<String>,
+    },
+    /// Sign out of an ACP agent on this computer
+    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
+    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
+    #[command(arg(
+        clap::Arg::new("features")
+            .long("features")
+            .hide(true)
+            .value_parser(parse_features)
+    ))]
+    Logout {
+        /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`)
+        agent: String,
+    },
     /// Configure automatic sleep prevention, or show its current status
     #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
     #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
@@ -374,6 +403,12 @@ async fn main() -> Result<()> {
         Some(Commands::Agent { command }) => {
             custom_agents::run_command(&paths, command)?;
         }
+        Some(Commands::Login { agent, method }) => {
+            acp_agent::login_agent(&agent, method.as_deref()).await?;
+        }
+        Some(Commands::Logout { agent }) => {
+            acp_agent::logout_agent(&agent).await?;
+        }
     }
 
     Ok(())
@@ -591,6 +626,46 @@ mod tests {
         for url in ["https://example.com/ws", "not-a-url", "ws://"] {
             assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", url]).is_err());
         }
+    }
+
+    #[test]
+    fn login_command_parses_and_hides_relay_options() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "login", "claude-acp"])
+                .unwrap()
+                .command,
+            Some(Commands::Login { agent, method: None }) if agent == "claude-acp"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "agentdeckd",
+                "login",
+                "claude-acp",
+                "--method",
+                "claude-ai-login",
+            ])
+            .unwrap()
+            .command,
+            Some(Commands::Login { agent, method: Some(method) })
+                if agent == "claude-acp" && method == "claude-ai-login"
+        ));
+        let help = Cli::try_parse_from(["agentdeckd", "login", "--help"]).unwrap_err();
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(!help.to_string().contains("--relay-url"));
+        assert!(!help.to_string().contains("--pairing-id"));
+        assert!(!help.to_string().contains("--features"));
+
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "logout", "claude-acp"])
+                .unwrap()
+                .command,
+            Some(Commands::Logout { agent }) if agent == "claude-acp"
+        ));
+        let help = Cli::try_parse_from(["agentdeckd", "logout", "--help"]).unwrap_err();
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(!help.to_string().contains("--relay-url"));
+        assert!(!help.to_string().contains("--pairing-id"));
+        assert!(!help.to_string().contains("--features"));
     }
 
     #[test]

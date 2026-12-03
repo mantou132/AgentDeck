@@ -316,17 +316,21 @@ impl AcpRuntime {
                 // (`AskUserQuestion`); `subagents` asks for child sessions in
                 // the ACP Subagent Sessions RFD form. OpenCode ignores the
                 // standard field and only reports child sessions when its own
-                // `_meta` key is set.
+                // `_meta` key is set. `terminal-auth` asks agents such as
+                // Claude and OpenCode to advertise their terminal login args.
                 let capabilities = AcpClientCapabilities::new()
                     .elicitation(
                         ElicitationCapabilities::new().form(ElicitationFormCapabilities::new()),
                     )
                     .subagents(SubagentCapabilities::new())
                     .meta(
-                        [(
-                            "opencode/child-session-updates".to_string(),
-                            serde_json::Value::Bool(true),
-                        )]
+                        [
+                            (
+                                "opencode/child-session-updates".to_string(),
+                                serde_json::Value::Bool(true),
+                            ),
+                            ("terminal-auth".to_string(), serde_json::Value::Bool(true)),
+                        ]
                         .into_iter()
                         .collect::<Meta>(),
                     );
