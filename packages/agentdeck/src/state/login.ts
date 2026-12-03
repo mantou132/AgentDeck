@@ -188,6 +188,17 @@ export const handleLoginState = async (update: LoginStateUpdate) => {
       openScreen(update.target);
       break;
     }
+    case 'url': {
+      if (!update.url) break;
+      activeLogin?.closeSheet?.();
+      activeLogin = { agent: update.agent };
+      try {
+        await openExternalUrl(update.url);
+      } catch {
+        Toast.open('error', i18n.get('login.failed'));
+      }
+      break;
+    }
     case 'device_code': {
       if (!update.url || !update.code) break;
       activeLogin?.closeSheet?.();

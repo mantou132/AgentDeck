@@ -32,7 +32,7 @@ use std::{
     time::Duration,
 };
 
-pub use browser::{browser_has_tab, list_browser_tabs};
+pub use browser::{browser_has_tab, close_browser_tab, list_browser_tabs, open_browser_tab};
 use image::{
     ImageFormat, ImageReader, RgbImage,
     codecs::jpeg::JpegEncoder,

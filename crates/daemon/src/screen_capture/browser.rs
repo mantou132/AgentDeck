@@ -160,6 +160,54 @@ pub async fn browser_has_tab(tab_id: i64, url: &str) -> bool {
         .is_some_and(|tab| tab.get("url").and_then(Value::as_str) == Some(url))
 }
 
+/// Opens `url` in a new tab of the browser running `browser4agent` and returns
+/// its tab id, or `None` when `browser4agent` is unavailable.
+pub async fn open_browser_tab(url: &str) -> Option<i64> {
+    let url = url.to_string();
+    let open = async move {
+        let client = connect_browser4agent().await.ok()?;
+        let result = call_tool(
+            client.peer(),
+            "execute_script_in_background",
+            json!({
+                "func_str": "async (url) => { const tab = await chrome.tabs.create({ url }); return tab.id; }",
+                "args": [url],
+            }),
+        )
+        .await
+        .ok();
+        let _ = client.cancel().await;
+        let result = result?;
+        tool_text(&result)
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+            .and_then(|value| value.get("result")?.as_i64().or_else(|| value.as_i64()))
+    };
+    tokio::time::timeout(Duration::from_secs(5), open)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Best-effort closes a tab in the browser running `browser4agent`.
+pub async fn close_browser_tab(tab_id: i64) {
+    let close = async move {
+        let Ok(client) = connect_browser4agent().await else {
+            return;
+        };
+        let _ = call_tool(
+            client.peer(),
+            "execute_script_in_background",
+            json!({
+                "func_str": "async (id) => { await chrome.tabs.remove(id); }",
+                "args": [tab_id],
+            }),
+        )
+        .await;
+        let _ = client.cancel().await;
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(3), close).await;
+}
+
 fn detect_image_format(mime_type: &str, bytes: &[u8]) -> Result<ImageFormat, String> {
     if let Ok(format) = image::guess_format(bytes) {
         return Ok(format);

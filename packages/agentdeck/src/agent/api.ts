@@ -364,7 +364,7 @@ export type PromptSuggestion = { agent: string; sessionId: string; suggestion: s
 /** Progress update for a remote agent login (`agent_login_start` / `agent_login_state`). */
 export type LoginStateUpdate = {
   agent: string;
-  status: 'pending' | 'browser' | 'device_code' | 'cli' | 'succeeded' | 'failed' | 'cancelled';
+  status: 'pending' | 'browser' | 'url' | 'device_code' | 'cli' | 'succeeded' | 'failed' | 'cancelled';
   target?: string;
   url?: string;
   code?: string;
