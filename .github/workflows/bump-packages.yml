@@ -32,6 +32,7 @@ jobs:
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "mac_arm=$(cat dist/agentdeckd-aarch64-apple-darwin.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
           echo "mac_intel=$(cat dist/agentdeckd-x86_64-apple-darwin.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+          echo "linux_arm=$(cat dist/agentdeckd-aarch64-unknown-linux-gnu.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
           echo "linux_x86=$(cat dist/agentdeckd-x86_64-unknown-linux-gnu.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -49,6 +50,7 @@ jobs:
             -e "s|__VERSION__|${{ steps.vars.outputs.version }}|g" \
             -e "s|__MAC_ARM__|${{ steps.vars.outputs.mac_arm }}|g" \
             -e "s|__MAC_INTEL__|${{ steps.vars.outputs.mac_intel }}|g" \
+            -e "s|__LINUX_ARM__|${{ steps.vars.outputs.linux_arm }}|g" \
             -e "s|__LINUX_X86__|${{ steps.vars.outputs.linux_x86 }}|g" \
             .github/templates/homebrew-formula.rb > tap/Formula/agentdeckd.rb
 
@@ -83,6 +85,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "win_x86=$(cat dist/agentdeckd-x86_64-pc-windows-msvc.zip.sha256)" >> "$GITHUB_OUTPUT"
+          echo "win_arm64=$(cat dist/agentdeckd-aarch64-pc-windows-msvc.zip.sha256)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
         with:
@@ -98,6 +101,7 @@ jobs:
             -e "s|__TAG__|${{ steps.vars.outputs.tag }}|g" \
             -e "s|__VERSION__|${{ steps.vars.outputs.version }}|g" \
             -e "s|__WIN_X86__|${{ steps.vars.outputs.win_x86 }}|g" \
+            -e "s|__WIN_ARM64__|${{ steps.vars.outputs.win_arm64 }}|g" \
             .github/templates/scoop-manifest.json > bucket/bucket/agentdeckd.json
 
       - name: Commit & push

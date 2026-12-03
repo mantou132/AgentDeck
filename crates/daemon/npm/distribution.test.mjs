@@ -39,7 +39,7 @@ if (process.argv[2] === 'wait') {
   }
   execFileSync(process.execPath, [join(import.meta.dirname, 'build.mjs'), '1.2.3-beta.1', artifacts, output]);
   const publication = JSON.parse(readFileSync(join(output, 'publish.json'), 'utf8'));
-  assert.equal(publication.tarballs.length, 5);
+  assert.equal(publication.tarballs.length, platforms.length + 1);
   assert.equal(publication.tarballs.at(-1), 'agentdeckd-1.2.3-beta.1.tgz');
   await withInstallation(output, async (command, root) => {
     const child = spawn(command, ['7', 'with spaces', '中文', '$(literal)']);

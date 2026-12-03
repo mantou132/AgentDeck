@@ -16,6 +16,10 @@ class Agentdeckd < Formula
   end
 
   on_linux do
+    on_arm do
+      url "https://github.com/__REPO__/releases/download/__TAG__/agentdeckd-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "__LINUX_ARM__"
+    end
     on_intel do
       url "https://github.com/__REPO__/releases/download/__TAG__/agentdeckd-x86_64-unknown-linux-gnu.tar.gz"
       sha256 "__LINUX_X86__"

@@ -2,7 +2,7 @@
 
 Run and manage local ACP agents from [AgentDeck](https://github.com/mantou132/AgentDeck) on your phone or browser.
 
-Requires Node.js 22 or newer. Supports macOS arm64/x64, Linux x64 with glibc, and Windows x64. Linux arm64 and Alpine/musl are not included.
+Requires Node.js 22 or newer. Supports macOS arm64/x64, Linux arm64/x64 with glibc, and Windows arm64/x64. Alpine/musl is not included.
 
 ```sh
 npm install -g agentdeckd
