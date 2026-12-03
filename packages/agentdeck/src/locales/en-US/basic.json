@@ -259,6 +259,7 @@
   "error.userInputTimeout": "Submitting timed out",
   "error.sendMessageFailed": "Failed to send message",
   "error.agentAuthRequired": "The agent needs you to sign in on your computer. Sign in with its CLI, then send again.",
+  "error.loginTimeout": "Signing in timed out. Please retry.",
   "error.cannotStopTask": "Host can no longer stop this task. Reset the app in settings and reload the session.",
   "error.relayNotConfigured": "Relay is not configured",
   "error.remoteNotConnectedRetry": "Host is not connected. Please reconnect and retry.",
@@ -402,5 +403,15 @@
   "task.runs": "Runs",
   "task.runsFailed": "Couldn't load runs",
   "task.noRuns": "No runs yet",
-  "task.prompt": "Prompt"
+  "task.prompt": "Prompt",
+  "login.action": "Sign in",
+  "login.starting": "Starting sign-in…",
+  "login.succeeded": "Signed in",
+  "login.failed": "Sign-in failed",
+  "login.chooseMethod": "Sign in to $1",
+  "login.deviceCodeTitle": "Sign in to $1",
+  "login.deviceCodeDesc": "Copy the code below and open the browser to authorize:",
+  "login.openBrowser": "Open Browser",
+  "login.cliTitle": "Sign in to $1 on computer",
+  "login.cliDesc": "Run this command in your computer's terminal to sign in:"
 }

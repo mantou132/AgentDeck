@@ -1,5 +1,12 @@
 import { type OutboundMessage, RelayClient, type RelayConnectionState, type RelayStore } from 'relay-client-ts';
-import { AgentApi, type ClientSkills, type SessionEvent, type SessionStateUpdate, type UserInput } from 'src/agent/api';
+import {
+  AgentApi,
+  type ClientSkills,
+  type LoginStateUpdate,
+  type SessionEvent,
+  type SessionStateUpdate,
+  type UserInput,
+} from 'src/agent/api';
 import { isPairingId } from 'src/agent/encryption';
 import { RelayCodec } from 'src/agent/relay-codec';
 import { clearRelayStore, indexedDbRelayStore } from 'src/agent/relay-store';
@@ -49,7 +56,8 @@ export type TransportMessage =
   | { type: 'session_ended'; sessionId: string }
   | { type: 'session_deleted'; sessionId: string }
   | { type: 'session_unread'; agent: string; sessionId: string; unread: boolean }
-  | { type: 'prompt_suggestion'; sessionId: string; suggestion: string };
+  | { type: 'prompt_suggestion'; sessionId: string; suggestion: string }
+  | { type: 'login_state'; state: LoginStateUpdate };
 
 type MessageHandler = (message: TransportMessage) => void;
 
@@ -646,6 +654,7 @@ export const initTransport = (options: InitTransportOptions) => {
     transport.dispatchMessage({ type: 'session_event', agent, sessionId, epoch, event }),
   );
   agentApi.setSessionStateHandler((state) => transport.dispatchMessage({ type: 'session_state', state }));
+  agentApi.setLoginStateHandler((state) => transport.dispatchMessage({ type: 'login_state', state }));
   if (isPairingId(options.initialRelayId))
     startTransport(options.initialRelayId, {
       ackHead: options.ackHead,

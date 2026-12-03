@@ -259,6 +259,7 @@
   "error.userInputTimeout": "提交超时",
   "error.sendMessageFailed": "发送消息失败",
   "error.agentAuthRequired": "Agent 需要在电脑上登录。用它的 CLI 登录后，再重新发送。",
+  "error.loginTimeout": "登录超时，请重试。",
   "error.cannotStopTask": "远端已无法停止这个任务，请在设置中重置 App 后重新加载会话。",
   "error.relayNotConfigured": "Relay 尚未配置",
   "error.remoteNotConnectedRetry": "远端尚未连接，请重新连接后重试",
@@ -402,5 +403,15 @@
   "task.runs": "运行记录",
   "task.runsFailed": "读取运行记录失败",
   "task.noRuns": "还没有运行过",
-  "task.prompt": "提示词"
+  "task.prompt": "提示词",
+  "login.action": "登录",
+  "login.starting": "正在启动登录…",
+  "login.succeeded": "登录成功",
+  "login.failed": "登录失败",
+  "login.chooseMethod": "选择 $1 登录方式",
+  "login.deviceCodeTitle": "登录 $1",
+  "login.deviceCodeDesc": "复制下方验证码并在浏览器中打开链接完成授权：",
+  "login.openBrowser": "打开浏览器",
+  "login.cliTitle": "在电脑上登录 $1",
+  "login.cliDesc": "未检测到浏览器控制插件，请在电脑终端运行以下命令完成登录："
 }

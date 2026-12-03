@@ -359,6 +359,17 @@ export type UserInputResolvedNotification = {
 
 export type PromptSuggestion = { agent: string; sessionId: string; suggestion: string };
 
+/** Progress update for a remote agent login (`agent_login_start` / `agent_login_state`). */
+export type LoginStateUpdate = {
+  agent: string;
+  status: 'pending' | 'browser' | 'device_code' | 'cli' | 'succeeded' | 'failed' | 'cancelled';
+  target?: string;
+  url?: string;
+  code?: string;
+  command?: string;
+  error?: string;
+};
+
 /** What the host's agent does before a call can run: downloading it, or launching it (`npx` / `uvx` download then). */
 export type AgentStatus = 'installing' | 'starting';
 
@@ -434,6 +445,10 @@ export class AgentApi {
   /** Broadcast session lifecycle updates (turn started/ended, metadata changes). */
   setSessionStateHandler = (handler?: ((params: SessionStateUpdate) => void) | null) =>
     this.#peer.onNotify('agent_session_state', (params) => handler?.(params as SessionStateUpdate));
+
+  /** Broadcast remote login progress updates (`browser`, `device_code`, `cli`, `succeeded`, `failed`). */
+  setLoginStateHandler = (handler?: ((params: LoginStateUpdate) => void) | null) =>
+    this.#peer.onNotify('agent_login_state', (params) => handler?.(params as LoginStateUpdate));
 
   /** The host reports `status` while starting `agent` for a session call; `undefined` once that call settles. */
   setAgentStatusHandler = (handler?: ((agent: string, status?: AgentStatus) => void) | null) => {
@@ -746,6 +761,18 @@ export class AgentApi {
       undefined,
       { timeoutMs: 10_000, timeoutMessage: 'List active sessions timeout' },
     );
+
+  startLogin = (agent: string, methodId?: string) =>
+    this.#peer.call<LoginStateUpdate>('agent_login_start', { agent, ...(methodId ? { methodId } : {}) }, undefined, {
+      timeoutMs: sessionTimeoutSeconds * 1000,
+      timeoutMessage: i18n.get('error.loginTimeout'),
+    });
+
+  cancelLogin = (agent: string) =>
+    this.#peer.call<{ agent: string; cancelled: boolean }>('agent_login_cancel', { agent }, undefined, {
+      timeoutMs: 15_000,
+      timeoutMessage: i18n.get('error.loginTimeout'),
+    });
 
   respondUserInput = (
     { agent, sessionId, requestId }: PermissionRequest | ElicitationRequest,

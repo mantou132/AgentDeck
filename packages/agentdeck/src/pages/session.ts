@@ -19,6 +19,7 @@ import { openAttachment, openChanges, openSession, openSettings, replaceSession 
 import { getConfigLabel, getConfigSelects } from 'src/session/config-options';
 import { hasPendingElicitation } from 'src/session/elicitation';
 import type { DeckSession } from 'src/session/types';
+import { startAgentLogin } from 'src/state/login';
 import {
   cancelTurn,
   closeSession,
@@ -461,7 +462,14 @@ export class AgentDeckSessionPageElement extends GemElement {
             >
               <span class="select-text min-w-0 flex-1">${error}</span>
               <button
-                v-if=${!connected || (!loading && (!loaded || !ready))}
+                v-if=${connected && runtime.authMethods !== undefined}
+                class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative"
+                @click=${() => startAgentLogin(session.agent, runtime.authMethods)}
+              >
+                ${i18n.get('login.action')}
+              </button>
+              <button
+                v-else-if=${!connected || (!loading && (!loaded || !ready))}
                 class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative disabled:cursor-default disabled:opacity-45"
                 @click=${this.#retryLoad}
               >

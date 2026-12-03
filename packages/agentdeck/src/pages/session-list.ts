@@ -7,6 +7,7 @@ import { getConnectionLabel, i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
 import { openSettings, selectSession } from 'src/navigation';
 import { hasPendingElicitation } from 'src/session/elicitation';
+import { startAgentLogin } from 'src/state/login';
 import {
   createPendingSession,
   deleteSession,
@@ -120,12 +121,14 @@ export class AgentDeckSessionListPageElement extends GemElement {
   #render = () => {
     const { sheetOpen, selectedCwd, navigatingCwd } = this.#state;
     const { connection, connectionError, settings } = agentdeckStore;
-    const { sessionGroups, sessionsLoading, sessionsLoaded, sessionsError, runtimes } = sessionsStore;
+    const { sessionGroups, sessionsLoading, sessionsLoaded, sessionsError, sessionsAuthMethods, runtimes } =
+      sessionsStore;
     const selectedAgent = hostAgents().find((agent) => agent.id === settings.agent);
     const isConnected = connection === 'connected';
     const reconnecting = isConnecting();
     // Errors raised while reconnecting (e.g. timers firing on resume) are not actionable
     const errorMessage = reconnecting ? '' : connectionError || sessionsError;
+    const authMethods = !reconnecting && !connectionError && isConnected ? sessionsAuthMethods : undefined;
     const hasError = Boolean(errorMessage);
     const hasGroups = Boolean(sessionGroups.length);
     const showSkeleton = !hasGroups && (sessionsLoading || !sessionsLoaded || reconnecting) && !hasError;
@@ -191,9 +194,10 @@ export class AgentDeckSessionListPageElement extends GemElement {
             </div>
             <button
               class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
-              @click=${() => refreshSessions()}
+              @click=${() =>
+                authMethods !== undefined ? startAgentLogin(settings.agent, authMethods) : refreshSessions()}
             >
-              ${isConnected ? i18n.get('global.reload') : i18n.get('global.reconnect')}
+              ${authMethods !== undefined ? i18n.get('login.action') : isConnected ? i18n.get('global.reload') : i18n.get('global.reconnect')}
             </button>
           </div>
 
@@ -260,6 +264,14 @@ export class AgentDeckSessionListPageElement extends GemElement {
             </p>
             <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
+                v-if=${authMethods !== undefined}
+                class="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-semibold text-white shadow-primary transition-transform active:scale-95"
+                @click=${() => startAgentLogin(settings.agent, authMethods)}
+              >
+                ${i18n.get('login.action')}
+              </button>
+              <button
+                v-else
                 class="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-semibold text-white shadow-primary transition-transform active:scale-95"
                 @click=${() => refreshSessions()}
               >

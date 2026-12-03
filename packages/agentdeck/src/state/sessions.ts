@@ -1,6 +1,7 @@
 import { TapSwipeoutElement } from '@mantou/tap-ui/elements/swipeout';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import {
+  type AuthMethodInfo,
   type CreatedSession,
   REMOTE_APP_PANEL_CONTEXT,
   type SessionEvent,
@@ -54,9 +55,17 @@ import {
 const formatAgentError = (message: string, code?: string) =>
   code === 'auth_required' ? i18n.get('error.agentAuthRequired') : message;
 
-const rpcErrorMessage = (error: unknown, fallback: string) => {
-  if (error instanceof RpcError) return formatAgentError(error.message, error.code);
-  return error instanceof Error ? error.message : fallback;
+const extractAuthMethods = (data: unknown): AuthMethodInfo[] => {
+  if (!data || typeof data !== 'object' || !('authMethods' in data)) return [];
+  const raw = (data as { authMethods?: unknown }).authMethods;
+  return Array.isArray(raw) ? (raw as AuthMethodInfo[]) : [];
+};
+
+const rpcErrorPatch = (error: unknown, fallback: string) => {
+  if (error instanceof RpcError && error.code === 'auth_required') {
+    return { error: i18n.get('error.agentAuthRequired'), authMethods: extractAuthMethods(error.data) };
+  }
+  return { error: error instanceof Error ? error.message : fallback, authMethods: undefined };
 };
 
 const sendTurnPrompt = (
@@ -165,7 +174,14 @@ export const handleSessionEvent = (sessionId: string, epoch: string, event: Sess
 
   if (event.event === 'turn_started') {
     applyReducedEvent(sessionId, event, true);
-    updateRuntime(sessionId, { epoch, lastSeq: event.seq, running: true, error: '', suggestion: '' });
+    updateRuntime(sessionId, {
+      epoch,
+      lastSeq: event.seq,
+      running: true,
+      error: '',
+      authMethods: undefined,
+      suggestion: '',
+    });
     return;
   }
   if (event.event === 'turn_ended') {
@@ -176,7 +192,12 @@ export const handleSessionEvent = (sessionId: string, epoch: string, event: Sess
       epoch,
       lastSeq: event.seq,
       running: false,
-      ...(event.error ? { error: formatAgentError(event.error, event.code) } : {}),
+      ...(event.error
+        ? {
+            error: formatAgentError(event.error, event.code),
+            authMethods: event.code === 'auth_required' ? (event.authMethods ?? []) : undefined,
+          }
+        : {}),
       ...(completed ? { unread: true } : {}),
     });
     return;
@@ -227,9 +248,12 @@ export const handleSessionState = (state: SessionStateUpdate) => {
     running: state.running,
     ...(state.completed ? { unread: true } : {}),
     ...(state.error
-      ? { error: formatAgentError(state.error, state.code) }
+      ? {
+          error: formatAgentError(state.error, state.code),
+          authMethods: state.code === 'auth_required' ? (state.authMethods ?? []) : undefined,
+        }
       : state.running
-        ? { error: '', suggestion: '' }
+        ? { error: '', authMethods: undefined, suggestion: '' }
         : {}),
   });
 };
@@ -293,6 +317,7 @@ export const resetRemoteState = () => {
     sessionsLoading: false,
     sessionsLoaded: false,
     sessionsError: '',
+    sessionsAuthMethods: undefined,
     runtimes: {},
   });
   messagesStore({ bySession: {} });
@@ -301,7 +326,13 @@ export const resetRemoteState = () => {
 /** Switching agents on the same host only swaps the list; runtimes keep tracking turns still running. */
 export const resetSessionList = () => {
   sessionsRequest += 1;
-  sessionsStore({ ...cachedSessionList(), sessionsLoading: false, sessionsLoaded: false, sessionsError: '' });
+  sessionsStore({
+    ...cachedSessionList(),
+    sessionsLoading: false,
+    sessionsLoaded: false,
+    sessionsError: '',
+    sessionsAuthMethods: undefined,
+  });
 };
 
 const persistSessionList = (sessions: DeckSession[]) => {
@@ -368,7 +399,7 @@ export const refreshSessions = async () => {
   }
   const request = ++sessionsRequest;
   const agent = agentdeckStore.settings.agent;
-  sessionsStore({ sessionsLoading: true, sessionsError: '' });
+  sessionsStore({ sessionsLoading: true, sessionsError: '', sessionsAuthMethods: undefined });
   try {
     const sessions = await agentApi.listSessions(agent);
     if (request !== sessionsRequest || agent !== agentdeckStore.settings.agent) return;
@@ -394,6 +425,7 @@ export const refreshSessions = async () => {
       sessionGroups: getSortedSessionGroups(merged, prevGroups),
       sessionsLoaded: true,
       sessionsLoading: false,
+      sessionsAuthMethods: undefined,
       ...(runtimesChanged ? { runtimes } : {}),
     });
     persistSessionList(merged);
@@ -406,12 +438,14 @@ export const refreshSessions = async () => {
       fallbackSessions = running;
       fallbackGroups = getSortedSessionGroups(fallbackSessions, []);
     }
+    const patch = rpcErrorPatch(error, i18n.get('error.fetchSessionsFailed'));
     sessionsStore({
       sessions: fallbackSessions,
       sessionGroups: fallbackGroups,
       sessionsLoading: false,
       sessionsLoaded: true,
-      sessionsError: rpcErrorMessage(error, i18n.get('error.fetchSessionsFailed')),
+      sessionsError: patch.error,
+      sessionsAuthMethods: patch.authMethods,
     });
   }
 };
@@ -782,7 +816,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     updateRuntime(sessionId, {
       load: hadLoaded ? 'loaded' : 'failed',
       subscribed: false,
-      error: rpcErrorMessage(error, i18n.get('error.loadSessionFailed')),
+      ...rpcErrorPatch(error, i18n.get('error.loadSessionFailed')),
     });
   }
 };
@@ -794,9 +828,31 @@ export const retrySessionLoad = (sessionId: string) => {
   }
   const runtime = getRuntime(sessionId);
   if (runtime.load === 'failed') {
-    updateRuntime(sessionId, { load: 'idle', error: '' });
+    updateRuntime(sessionId, { load: 'idle', error: '', authMethods: undefined });
   }
   return ensureSessionLoaded(sessionId, { force: true });
+};
+
+/** Clears auth errors for `agent` after a successful remote login and reloads active views. */
+export const handleAgentLoggedIn = (agent: string) => {
+  const runtimes = { ...sessionsStore.runtimes };
+  let changed = false;
+  for (const [sessionId, runtime] of Object.entries(runtimes)) {
+    const session = getSession(sessionId);
+    if ((session?.agent ?? agentdeckStore.settings.agent) !== agent || !runtime.authMethods) continue;
+    runtimes[sessionId] = { ...runtime, error: '', authMethods: undefined };
+    changed = true;
+  }
+  if (changed) sessionsStore({ runtimes });
+  if (agent === agentdeckStore.settings.agent) {
+    sessionsStore({ sessionsError: '', sessionsAuthMethods: undefined });
+    refreshSessions();
+  }
+  for (const sessionId of openPages.keys()) {
+    const session = getSession(sessionId);
+    const runtime = getRuntime(sessionId);
+    if (session?.agent === agent && runtime.load === 'failed') retrySessionLoad(sessionId);
+  }
 };
 
 const recordOptimisticMessage = (sessionId: string, clientMessageId: string) => {
@@ -823,13 +879,14 @@ const startPromptOnSession = (
     running: true,
     unread: false,
     error: '',
+    authMethods: undefined,
     suggestion: '',
   });
   sendTurnPrompt(session, userMessage).catch((error) => {
     optimisticMessageIds.get(sessionId)?.delete(userMessage.id);
     updateRuntime(sessionId, {
       ...(steering ? {} : { running: false }),
-      error: rpcErrorMessage(error, i18n.get('error.sendMessageFailed')),
+      ...rpcErrorPatch(error, i18n.get('error.sendMessageFailed')),
     });
     setMessages(
       sessionId,
@@ -865,7 +922,7 @@ export const promotePendingSession = async (
     if (pendingId in sessionsStore.runtimes) setMessages(pendingId, []);
   };
   setMessages(pendingId, [userMessage]);
-  updateRuntime(pendingId, { creating: true, error: '' });
+  updateRuntime(pendingId, { creating: true, error: '', authMethods: undefined });
 
   let created: CreatedSession;
   try {
@@ -883,7 +940,7 @@ export const promotePendingSession = async (
       setMessages(pendingId, []);
       updateRuntime(pendingId, {
         creating: false,
-        error: rpcErrorMessage(error, i18n.get('error.createSessionFailed')),
+        ...rpcErrorPatch(error, i18n.get('error.createSessionFailed')),
       });
     }
     onFailed?.();

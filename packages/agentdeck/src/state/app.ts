@@ -26,6 +26,7 @@ import {
 import { i18n } from 'src/i18n';
 import { loadSkills, skillGroups, skillsHash } from 'src/skills';
 import { clearListCache, removeHostListCache } from 'src/state/cache';
+import { handleLoginState } from 'src/state/login';
 import {
   endSession,
   handleSessionDeleted,
@@ -147,6 +148,10 @@ const handleTransportMessage = (message: TransportMessage) => {
     case 'prompt_suggestion': {
       // Suggestions arriving after turn completion are not needed by any newly started turn
       if (!isTurnRunning(message.sessionId)) updateRuntime(message.sessionId, { suggestion: message.suggestion });
+      break;
+    }
+    case 'login_state': {
+      handleLoginState(message.state).catch(console.error);
       break;
     }
   }

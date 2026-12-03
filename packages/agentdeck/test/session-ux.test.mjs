@@ -277,6 +277,12 @@ test('auth_required on list and create shows the sign-in hint', async () => {
     f.app.getRuntime(pending.sessionId).error,
     'The agent needs you to sign in on your computer. Sign in with its CLI, then send again.',
   );
+
+  // Remote login succeeding clears auth errors and refreshes the active agent's list.
+  f.deliver({ method: 'agent_login_state', params: { agent: 'cursor', status: 'succeeded' } });
+  await tick();
+  assert.equal(f.app.getRuntime(pending.sessionId).error, '');
+  assert.equal(f.app.getRuntime(pending.sessionId).authMethods, undefined);
 });
 
 test('startApp removes legacy agentdeck.meta.v1 from localStorage', async () => {

@@ -1,4 +1,4 @@
-import type { AgentStatus, PermissionRequest } from 'src/agent/api';
+import type { AgentStatus, AuthMethodInfo, PermissionRequest } from 'src/agent/api';
 import type { ConnectionState } from 'src/agent/transport';
 import {
   type ConnectLink,
@@ -59,6 +59,8 @@ export type SessionRuntime = {
   unread?: boolean;
   deleting?: boolean;
   error?: string;
+  /** Present when the last session error was `auth_required`; holds advertised `authMethods`. */
+  authMethods?: AuthMethodInfo[];
   options?: SessionOptions;
   permission?: PermissionRequest;
   /** Form elicitations of this session's turns, kept read-only once answered; memory only. */
@@ -76,6 +78,8 @@ export const sessionsStore = createStore({
   sessionsLoading: false,
   sessionsLoaded: false,
   sessionsError: '',
+  /** Present when `listSessions` failed with `auth_required`; holds advertised `authMethods`. */
+  sessionsAuthMethods: undefined as AuthMethodInfo[] | undefined,
   /** Agents the host is installing or starting for a session call. */
   agentStatus: {} as Record<string, AgentStatus>,
   runtimes: {} as Record<string, SessionRuntime>,
