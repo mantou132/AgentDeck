@@ -81,6 +81,7 @@ pub type LoginNotifier = Arc<dyn Fn(LoginStateUpdate) + Send + Sync>;
 
 enum RemotePlan {
     Authenticate(String),
+    ApiKey { method_id: String, meta: Meta },
     Terminal(LoginCommand),
     CliOnly,
 }
@@ -143,6 +144,7 @@ impl RemoteLoginManager {
         sessions: Arc<AgentSessionManager>,
         agent: &str,
         method_id: Option<&str>,
+        api_key: Option<&str>,
         allow_browser: bool,
         notify: LoginNotifier,
     ) -> Result<LoginStateUpdate> {
@@ -171,12 +173,30 @@ impl RemoteLoginManager {
             let selected = find_auth_method(&methods, method_id)?;
             if let Some(cmd) = resolve_terminal_login(&prepared, selected) {
                 RemotePlan::Terminal(cmd)
+            } else if needs_api_key(selected) {
+                let key = api_key
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .context("This auth method requires an API key")?;
+                let meta = api_key_auth_meta(selected, key)
+                    .context("failed to build api-key auth metadata")?;
+                RemotePlan::ApiKey {
+                    method_id: selected.id().0.to_string(),
+                    meta,
+                }
             } else if let AuthMethod::Agent(a) = selected {
                 RemotePlan::Authenticate(a.id.0.to_string())
             } else {
                 RemotePlan::CliOnly
             }
         };
+
+        if let RemotePlan::ApiKey { method_id, meta } = plan {
+            sessions.authenticate(agent, &method_id, Some(meta)).await?;
+            return Ok(LoginStateUpdate::Succeeded {
+                agent: agent.to_string(),
+            });
+        }
 
         let before_tabs = if allow_browser {
             list_browser_tabs()
@@ -188,6 +208,7 @@ impl RemoteLoginManager {
 
         match plan {
             RemotePlan::CliOnly => Ok(LoginStateUpdate::cli(agent)),
+            RemotePlan::ApiKey { .. } => unreachable!("handled above"),
             RemotePlan::Authenticate(method) => {
                 let Some(before_tabs) = before_tabs else {
                     return Ok(LoginStateUpdate::cli(agent));
@@ -339,7 +360,7 @@ async fn run_remote_authenticate(
     );
     let outcome = tokio::select! {
         _ = cancel.cancelled() => LoginStateUpdate::Cancelled { agent: agent.to_string() },
-        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, sessions.authenticate(agent, method_id)) => match result {
+        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, sessions.authenticate(agent, method_id, None)) => match result {
             Ok(Ok(())) => LoginStateUpdate::Succeeded { agent: agent.to_string() },
             Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
             Err(_) => LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() },
@@ -600,9 +621,18 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
                         .data("Unsupported ACP auth method"));
                 }
             };
+            let mut auth_req = AuthenticateRequest::new(id);
+            if needs_api_key(selected) {
+                let key = prompt_api_key(name).map_err(|err| {
+                    agent_client_protocol::Error::internal_error().data(err.to_string())
+                })?;
+                if let Some(meta) = api_key_auth_meta(selected, &key) {
+                    auth_req = auth_req.meta(meta);
+                }
+            }
             println!("Signing in to {agent_name} via {name}...");
             connection
-                .send_request_to(Agent, AuthenticateRequest::new(id))
+                .send_request_to(Agent, auth_req)
                 .block_task()
                 .await?;
             Ok(ProbeOutcome::Authenticated)
@@ -874,6 +904,46 @@ fn select_auth_method<'a>(
         .get(choice.saturating_sub(1))
         .filter(|_| choice >= 1)
         .with_context(|| format!("selection out of range: {choice}"))
+}
+
+fn needs_api_key(method: &AuthMethod) -> bool {
+    method
+        .meta()
+        .is_some_and(|meta| meta.contains_key("api-key"))
+}
+
+/// Builds `_meta` for an ACP `authenticate` call when the auth method
+/// advertises `_meta["api-key"]`, preserving any existing fields (such as
+/// `provider`) and attaching `apiKey`.
+fn api_key_auth_meta(method: &AuthMethod, api_key: &str) -> Option<Meta> {
+    let existing = method.meta()?.get("api-key")?;
+    let mut obj = existing.as_object().cloned().unwrap_or_default();
+    obj.insert(
+        "apiKey".to_string(),
+        serde_json::Value::String(api_key.to_string()),
+    );
+    Some(
+        [("api-key".to_string(), serde_json::Value::Object(obj))]
+            .into_iter()
+            .collect(),
+    )
+}
+
+fn prompt_api_key(label: &str) -> Result<String> {
+    if !io::stdin().is_terminal() {
+        anyhow::bail!("Cannot prompt for {label}: stdin is not a terminal");
+    }
+    print!("Enter {label}: ");
+    io::stdout().flush().ok();
+    let mut line = String::new();
+    io::stdin()
+        .read_line(&mut line)
+        .context("failed to read API key")?;
+    let key = line.trim().to_string();
+    if key.is_empty() {
+        anyhow::bail!("API key cannot be empty");
+    }
+    Ok(key)
 }
 
 fn parse_meta_terminal_auth(
@@ -1277,5 +1347,23 @@ mod tests {
 
         let local_only = "Visit http://localhost:1455/auth/callback with code ABCD-1234";
         assert_eq!(extract_device_code(local_only), None);
+    }
+
+    #[test]
+    fn builds_api_key_auth_meta_preserving_provider() {
+        let method: AuthMethod = serde_json::from_value(serde_json::json!({
+            "id": "api-key:deepseek-official",
+            "name": "DeepSeek API key",
+            "_meta": {
+                "api-key": { "provider": "deepseek-official" }
+            }
+        }))
+        .unwrap();
+        assert!(needs_api_key(&method));
+        let meta = api_key_auth_meta(&method, "sk-test-123").unwrap();
+        assert_eq!(
+            meta["api-key"],
+            serde_json::json!({ "provider": "deepseek-official", "apiKey": "sk-test-123" })
+        );
     }
 }

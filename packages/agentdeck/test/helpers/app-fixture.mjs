@@ -233,6 +233,7 @@ export function documentFixture(previous, options = {}) {
           };
         }
         if (name === '@tauri-apps/api/core') return { isTauri: () => false };
+        if (name === '@tauri-apps/plugin-opener') return { openUrl: async () => {} };
         if (name === '@mantou/tap-ui/lib/encode') {
           return load(path.join(root, 'node_modules/@mantou/tap-ui/lib/encode.js'));
         }
@@ -256,8 +257,20 @@ export function documentFixture(previous, options = {}) {
         if (name === '@mantou/tap-ui/elements/toast') {
           return { Toast: { open: () => {} } };
         }
+        if (name === '@mantou/tap-ui/elements/action-sheet') {
+          return { ActionSheet: { open: async () => undefined } };
+        }
+        if (name === '@mantou/tap-ui/elements/sheet') {
+          return { Sheet: { open: () => Object.assign(Promise.resolve(), { sheet: { close: () => {} } }) } };
+        }
+        if (name === '@mantou/tap-ui/elements/stack') {
+          return { Stack: { instance: undefined } };
+        }
         if (name === '@mantou/tap-ui/elements/swipeout') {
           return { TapSwipeoutElement: { activeSwipeout: undefined } };
+        }
+        if (name === 'src/navigation') {
+          return { openScreen: () => {} };
         }
         if (name === '@mantou/tap-ui/lib/cache') {
           const { Cache } = require('@mantou/tap-ui/lib/cache');

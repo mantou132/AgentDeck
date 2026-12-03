@@ -441,6 +441,7 @@ async fn auth_required_keeps_its_code_for_the_app() {
             name: "Log in with Claude".to_string(),
             description: Some("Sign in via browser".to_string()),
             command: Some("claude auth login".to_string()),
+            input: None,
         }]
     );
 

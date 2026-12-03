@@ -93,6 +93,10 @@ pub struct AuthMethodInfo {
     /// `terminal-auth` metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Optional client input required before calling `authenticate` (e.g.
+    /// `"api_key"` when ACP `_meta["api-key"]` is advertised).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 /// Session-level state change broadcast to all connected peers (running status,
@@ -652,9 +656,14 @@ impl AgentSessionManager {
     }
 
     /// Run ACP `authenticate(method_id)` on `agent`'s active connection.
-    pub async fn authenticate(&self, agent: &str, method_id: &str) -> Result<()> {
+    pub async fn authenticate(
+        &self,
+        agent: &str,
+        method_id: &str,
+        meta: Option<agent_client_protocol::schema::v1::Meta>,
+    ) -> Result<()> {
         self.runtime(agent)
-            .authenticate(method_id.to_string())
+            .authenticate(method_id.to_string(), meta)
             .await
     }
 

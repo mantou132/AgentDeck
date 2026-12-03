@@ -412,6 +412,8 @@
   "login.deviceCodeTitle": "Sign in to $1",
   "login.deviceCodeDesc": "Copy the code below and open the browser to authorize:",
   "login.openBrowser": "Open Browser",
+  "login.apiKeyDesc": "Enter your API key for $1:",
+  "login.apiKeyPlaceholder": "sk-...",
   "login.cliTitle": "Sign in to $1 on computer",
   "login.cliDesc": "Run this command in your computer's terminal to sign in:"
 }

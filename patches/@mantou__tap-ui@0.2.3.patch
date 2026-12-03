@@ -10,7 +10,25 @@ index 948d8631eac8590f96ea6ab47f95462db456daa6..b2750066ce8953ca4a9913d7be83702f
  import { styleMap } from '@mantou/gem/lib/utils';
  import { easeOutCubic } from '../lib/easing';
  import { setBodyInert } from '../lib/element';
-@@ -270,15 +271,19 @@ let TapSheetElement = (() => {
+@@ -89,6 +90,17 @@ const style = css `
+     outline: none;
+     padding: 0 1.2em calc(1.2em + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+     overflow: hidden;
+   }
++  /* Keep the sheet background extending behind the keyboard so body/html never peeks through */
++  .sheet::after {
++    content: '';
++    flex-shrink: 0;
++    height: max(0px, calc(var(--keyboard-height, 0px) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
++  }
++  @supports (-webkit-touch-callout: none) {
++    .sheet::after {
++      transition: height 0.25s cubic-bezier(0.2, 0, 0, 1);
++    }
++  }
+   :host([paddingless]) .sheet {
+     padding: 0;
+@@ -270,15 +282,19 @@ let TapSheetElement = (() => {
              const sheet = new this({
                  ...options,
                  paddingless: options.paddingless ?? options.hasStack,
@@ -207,3 +225,50 @@ diff --git a/elements/page.js b/elements/page.js
 +            })}
              .element=${icons.refresh}
            ></tap-use>
+diff --git a/elements/action-sheet.js b/elements/action-sheet.js
+--- a/elements/action-sheet.js
++++ b/elements/action-sheet.js
+@@ -301,12 +301,13 @@
+             return DyPromise.new((resolve) => {
+                 let settled = false;
+-                const finish = (action) => {
++                const finish = async (action) => {
+                     if (settled)
+                         return;
+                     settled = true;
+-                    resolve(action);
+                     sheetPromise.sheet.close(null);
++                    await sheetPromise;
++                    resolve(action);
+                 };
+                 actionSheet.addEventListener('select', (evt) => finish(evt.detail));
+                 actionSheet.addEventListener('cancel', () => finish());
+                 sheetPromise.then(() => finish());
+diff --git a/elements/dialog.js b/elements/dialog.js
+--- a/elements/dialog.js
++++ b/elements/dialog.js
+@@ -48,13 +48,24 @@ const style = css `
+   :host {
+     view-transition-name: tap-dialog;
+     position: fixed;
++    box-sizing: border-box;
+     z-index: ${theme.popupZIndex};
+     top: var(--titlebar-area-height, env(titlebar-area-height, 0px));
+     left: 0;
+     width: 100%;
+     height: calc(100% - var(--titlebar-area-height, env(titlebar-area-height, 0px)));
++    /* Center the dialog above the keyboard while keeping the mask full-height */
++    padding-bottom: max(
++      0px,
++      calc(var(--keyboard-height, 0px) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
++    );
+     display: none;
+     align-items: center;
+     justify-content: center;
+   }
++  @supports (-webkit-touch-callout: none) {
++    :host {
++      transition: padding-bottom 0.25s cubic-bezier(0.2, 0, 0, 1);
++    }
++  }
+   :host(:not([hidden]):where([open], :state(closing))) {

@@ -184,10 +184,14 @@ impl AcpRuntime {
             .unwrap_or_default()
     }
 
-    pub(super) async fn authenticate(&self, method_id: String) -> Result<()> {
+    pub(super) async fn authenticate(&self, method_id: String, meta: Option<Meta>) -> Result<()> {
         let AgentConnection { connection, .. } = self.connection().await?;
+        let mut request = AuthenticateRequest::new(method_id);
+        if let Some(meta) = meta {
+            request = request.meta(meta);
+        }
         connection
-            .send_request_to(Agent, AuthenticateRequest::new(method_id))
+            .send_request_to(Agent, request)
             .block_task()
             .await?;
         Ok(())
@@ -700,6 +704,10 @@ fn terminal_auth_command(meta: Option<&Meta>) -> Option<String> {
     Some(parts.join(" "))
 }
 
+fn auth_method_input(meta: Option<&Meta>) -> Option<String> {
+    meta?.get("api-key").map(|_| "api_key".to_string())
+}
+
 fn parse_auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
     methods
         .iter()
@@ -714,6 +722,7 @@ fn parse_auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
                 command: terminal_auth_command(agent.meta.as_ref()),
+                input: auth_method_input(agent.meta.as_ref()),
             }),
             AuthMethod::Terminal(terminal) => Some(AuthMethodInfo {
                 id: terminal.id.0.to_string(),
@@ -725,6 +734,7 @@ fn parse_auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
                 command: terminal_auth_command(terminal.meta.as_ref()),
+                input: auth_method_input(terminal.meta.as_ref()),
             }),
             _ => None,
         })

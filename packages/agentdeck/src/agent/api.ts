@@ -182,6 +182,8 @@ export type AuthMethodInfo = {
   description?: string;
   /** Suggested host shell command when advertised via ACP `terminal-auth`. */
   command?: string;
+  /** Extra input required before invoking `agent_login_start` (e.g. ACP `_meta["api-key"]`). */
+  input?: 'api_key';
 };
 
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
@@ -762,11 +764,16 @@ export class AgentApi {
       { timeoutMs: 10_000, timeoutMessage: 'List active sessions timeout' },
     );
 
-  startLogin = (agent: string, methodId?: string) =>
-    this.#peer.call<LoginStateUpdate>('agent_login_start', { agent, ...(methodId ? { methodId } : {}) }, undefined, {
-      timeoutMs: sessionTimeoutSeconds * 1000,
-      timeoutMessage: i18n.get('error.loginTimeout'),
-    });
+  startLogin = (agent: string, methodId?: string, apiKey?: string) =>
+    this.#peer.call<LoginStateUpdate>(
+      'agent_login_start',
+      { agent, ...(methodId ? { methodId } : {}), ...(apiKey ? { apiKey } : {}) },
+      undefined,
+      {
+        timeoutMs: sessionTimeoutSeconds * 1000,
+        timeoutMessage: i18n.get('error.loginTimeout'),
+      },
+    );
 
   cancelLogin = (agent: string) =>
     this.#peer.call<{ agent: string; cancelled: boolean }>('agent_login_cancel', { agent }, undefined, {

@@ -412,6 +412,8 @@
   "login.deviceCodeTitle": "登录 $1",
   "login.deviceCodeDesc": "复制下方验证码并在浏览器中打开链接完成授权：",
   "login.openBrowser": "打开浏览器",
+  "login.apiKeyDesc": "输入 $1 的 API Key 完成登录：",
+  "login.apiKeyPlaceholder": "sk-...",
   "login.cliTitle": "在电脑上登录 $1",
   "login.cliDesc": "未检测到浏览器控制插件，请在电脑终端运行以下命令完成登录："
 }

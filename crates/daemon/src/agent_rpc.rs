@@ -844,6 +844,7 @@ impl AgentService {
             async move {
                 let agent = required_agent(&params, "agent_login_start")?;
                 let method_id = non_empty_str(&params, "methodId").map(str::to_string);
+                let api_key = non_empty_str(&params, "apiKey").map(str::to_string);
                 let allow_browser = render_skills::restricted_features(&HashMap::from([(
                     "live-screen".to_string(),
                     "desktop".to_string(),
@@ -862,7 +863,14 @@ impl AgentService {
                     }
                 });
                 let state = logins
-                    .start(sessions, agent, method_id.as_deref(), allow_browser, notify)
+                    .start(
+                        sessions,
+                        agent,
+                        method_id.as_deref(),
+                        api_key.as_deref(),
+                        allow_browser,
+                        notify,
+                    )
                     .await
                     .map_err(|err| err.to_string())?;
                 serde_json::to_value(state).map_err(|err| err.to_string())
