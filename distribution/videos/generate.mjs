@@ -345,16 +345,16 @@ const CLIPS = [
       const textarea = page.locator('deck-composer textarea').first();
       const sendBtn = page.locator('deck-composer button[aria-label]').last();
 
-      await tapWithFeedback(page, textarea, { touch, waitAfter: 180 });
-      await textarea.pressSequentially(mock.scripts.dispatchPrompt, { delay: 32 });
-      await page.waitForTimeout(220);
-      await tapWithFeedback(page, sendBtn, { touch, waitAfter: 900 });
+      await tapWithFeedback(page, textarea, { touch, waitAfter: 160 });
+      await textarea.pressSequentially(mock.scripts.dispatchPrompt, { delay: 18 });
+      await page.waitForTimeout(180);
+      await tapWithFeedback(page, sendBtn, { touch, waitAfter: 650 });
 
       // Mid-turn steering while agent is still running
-      await tapWithFeedback(page, textarea, { touch, waitAfter: 180 });
-      await textarea.pressSequentially(mock.scripts.steerPrompt, { delay: 34 });
-      await page.waitForTimeout(200);
-      await tapWithFeedback(page, sendBtn, { touch, waitAfter: 300 });
+      await tapWithFeedback(page, textarea, { touch, waitAfter: 160 });
+      await textarea.pressSequentially(mock.scripts.steerPrompt, { delay: 18 });
+      await page.waitForTimeout(180);
+      await tapWithFeedback(page, sendBtn, { touch, waitAfter: 250 });
 
       // Wait for post-steer completion text
       await page.getByText('15_000 ms', { exact: false }).first().waitFor({ state: 'visible', timeout: 12_000 });

@@ -251,7 +251,7 @@ export function attachInteractiveMockRelay(page, mock) {
               update: {
                 sessionUpdate: 'user_message_chunk',
                 content: { type: 'text', text: params.prompt || '' },
-                _meta: params.clientMessageId ? { clientMessageId: params.clientMessageId } : undefined,
+                clientMessageId: params.clientMessageId,
               },
             });
             runningTurn.resolveSteer?.();
