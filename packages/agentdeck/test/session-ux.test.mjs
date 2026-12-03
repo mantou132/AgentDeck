@@ -245,6 +245,40 @@ test('an expired agent login shows a sign-in hint instead of the agent error', a
   assert.equal(f.app.getRuntime('s1').error, 'Agent stopped');
 });
 
+test('auth_required on list and create shows the sign-in hint', async () => {
+  const f = documentFixture();
+  await f.connect();
+
+  f.heldMethods.add('agent_session_list');
+  const listing = f.app.refreshSessions();
+  await tick();
+  const listReq = f.requests.findLast((r) => r.payload.method === 'agent_session_list');
+  f.deliver({ id: listReq.payload.id, error: 'Authentication required', code: 'auth_required' });
+  await listing;
+  assert.equal(
+    f.app.sessionsStore.sessionsError,
+    'The agent needs you to sign in on your computer. Sign in with its CLI, then send again.',
+  );
+
+  f.heldMethods.delete('agent_session_list');
+  const retry = f.app.refreshSessions();
+  await f.settleHost();
+  await retry;
+  assert.equal(f.app.sessionsStore.sessionsError, '');
+
+  const pending = f.app.createPendingSession({ agent: 'cursor', cwd: '/repo' });
+  f.heldMethods.add('agent_session_create');
+  const creating = f.app.promotePendingSession(pending, 'Hello');
+  await tick();
+  const createReq = f.requests.findLast((r) => r.payload.method === 'agent_session_create');
+  f.deliver({ id: createReq.payload.id, error: 'Authentication required', code: 'auth_required' });
+  assert.equal(await creating, null);
+  assert.equal(
+    f.app.getRuntime(pending.sessionId).error,
+    'The agent needs you to sign in on your computer. Sign in with its CLI, then send again.',
+  );
+});
+
 test('startApp removes legacy agentdeck.meta.v1 from localStorage', async () => {
   const seed = documentFixture();
   seed.localStorage.setItem('agentdeck.meta.v1', JSON.stringify(['s1']));

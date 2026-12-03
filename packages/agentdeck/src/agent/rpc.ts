@@ -15,6 +15,8 @@ export type RpcMessage = {
   error?: string;
   /** Set next to `error` for failures the host classified, e.g. `auth_required`. */
   code?: string;
+  /** Optional structured details paired with `code`, e.g. `{ authMethods }`. */
+  data?: unknown;
   event?: unknown;
   /** Skip Relay storage; the host answers this request the same way. */
   ephemeral?: boolean;
@@ -31,13 +33,15 @@ type PendingCall = {
 
 type Handler = (params: unknown) => unknown | Promise<unknown>;
 
-/** A failed call; `code` comes from the host's reply. */
+/** A failed call; `code` and `data` come from the host's reply. */
 export class RpcError extends Error {
   code?: string;
+  data?: unknown;
 
-  constructor(message: string, code?: string) {
+  constructor(message: string, code?: string, data?: unknown) {
     super(message);
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -142,7 +146,7 @@ export class RpcPeer {
         return;
       }
       this.#takePending(id);
-      if (typeof message.error === 'string') pending.reject(new RpcError(message.error, message.code));
+      if (typeof message.error === 'string') pending.reject(new RpcError(message.error, message.code, message.data));
       else pending.resolve(message.result);
       return;
     }

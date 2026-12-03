@@ -50,13 +50,13 @@ import {
   showPermission,
 } from 'src/state/user-input';
 
-/** Banner text for a failed prompt; an agent whose login expired gets a sign-in hint. */
-const formatTurnError = (message: string, code?: string) =>
+/** Banner text for a failed agent call; an agent whose login expired gets a sign-in hint. */
+const formatAgentError = (message: string, code?: string) =>
   code === 'auth_required' ? i18n.get('error.agentAuthRequired') : message;
 
-const promptErrorMessage = (error: unknown) => {
-  if (error instanceof RpcError) return formatTurnError(error.message, error.code);
-  return error instanceof Error ? error.message : i18n.get('error.sendMessageFailed');
+const rpcErrorMessage = (error: unknown, fallback: string) => {
+  if (error instanceof RpcError) return formatAgentError(error.message, error.code);
+  return error instanceof Error ? error.message : fallback;
 };
 
 const sendTurnPrompt = (
@@ -176,7 +176,7 @@ export const handleSessionEvent = (sessionId: string, epoch: string, event: Sess
       epoch,
       lastSeq: event.seq,
       running: false,
-      ...(event.error ? { error: formatTurnError(event.error, event.code) } : {}),
+      ...(event.error ? { error: formatAgentError(event.error, event.code) } : {}),
       ...(completed ? { unread: true } : {}),
     });
     return;
@@ -227,7 +227,7 @@ export const handleSessionState = (state: SessionStateUpdate) => {
     running: state.running,
     ...(state.completed ? { unread: true } : {}),
     ...(state.error
-      ? { error: formatTurnError(state.error, state.code) }
+      ? { error: formatAgentError(state.error, state.code) }
       : state.running
         ? { error: '', suggestion: '' }
         : {}),
@@ -411,7 +411,7 @@ export const refreshSessions = async () => {
       sessionGroups: fallbackGroups,
       sessionsLoading: false,
       sessionsLoaded: true,
-      sessionsError: error instanceof Error ? error.message : i18n.get('error.fetchSessionsFailed'),
+      sessionsError: rpcErrorMessage(error, i18n.get('error.fetchSessionsFailed')),
     });
   }
 };
@@ -705,7 +705,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       applyReducedEvent(sessionId, event, inTurn);
       if (event.event === 'turn_ended') {
         inTurn = false;
-        if (event.error) lastTurnError = formatTurnError(event.error, event.code);
+        if (event.error) lastTurnError = formatAgentError(event.error, event.code);
       }
       lastSeq = event.seq;
     }
@@ -727,7 +727,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       applyReducedEvent(sessionId, event, running);
       if (event.event === 'turn_ended') {
         running = false;
-        if (event.error) lastTurnError = formatTurnError(event.error, event.code);
+        if (event.error) lastTurnError = formatAgentError(event.error, event.code);
       }
       lastSeq = event.seq;
     }
@@ -782,7 +782,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     updateRuntime(sessionId, {
       load: hadLoaded ? 'loaded' : 'failed',
       subscribed: false,
-      error: error instanceof Error ? error.message : i18n.get('error.loadSessionFailed'),
+      error: rpcErrorMessage(error, i18n.get('error.loadSessionFailed')),
     });
   }
 };
@@ -829,7 +829,7 @@ const startPromptOnSession = (
     optimisticMessageIds.get(sessionId)?.delete(userMessage.id);
     updateRuntime(sessionId, {
       ...(steering ? {} : { running: false }),
-      error: promptErrorMessage(error),
+      error: rpcErrorMessage(error, i18n.get('error.sendMessageFailed')),
     });
     setMessages(
       sessionId,
@@ -883,7 +883,7 @@ export const promotePendingSession = async (
       setMessages(pendingId, []);
       updateRuntime(pendingId, {
         creating: false,
-        error: error instanceof Error ? error.message : i18n.get('error.createSessionFailed'),
+        error: rpcErrorMessage(error, i18n.get('error.createSessionFailed')),
       });
     }
     onFailed?.();

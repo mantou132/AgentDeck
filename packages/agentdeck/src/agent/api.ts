@@ -175,11 +175,27 @@ export type TaskInput = Omit<Task, 'id' | 'createdAt'> & { id?: string };
 /** ACP slash command; the prompt `/name args` runs it. */
 export type AvailableCommand = { name: string; description: string; input?: { hint: string } | null };
 
+/** Authentication method advertised by an ACP agent during `initialize`. */
+export type AuthMethodInfo = {
+  id: string;
+  name: string;
+  description?: string;
+  /** Suggested host shell command when advertised via ACP `terminal-auth`. */
+  command?: string;
+};
+
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
 export type SessionEvent =
   | { seq: number; event: 'session_update'; update: Record<string, unknown>; childSessionId?: string }
   | { seq: number; event: 'turn_started' }
-  | { seq: number; event: 'turn_ended'; stopReason?: string; error?: string; code?: string };
+  | {
+      seq: number;
+      event: 'turn_ended';
+      stopReason?: string;
+      error?: string;
+      code?: string;
+      authMethods?: AuthMethodInfo[];
+    };
 
 export type SessionModes = {
   currentModeId: string;
@@ -332,6 +348,7 @@ export type SessionStateUpdate = {
   completed?: boolean;
   error?: string;
   code?: string;
+  authMethods?: AuthMethodInfo[];
 };
 
 export type UserInputResolvedNotification = {
