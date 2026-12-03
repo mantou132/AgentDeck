@@ -36,12 +36,14 @@ type Reply = (Value, Option<Vec<u8>>);
 type Handler =
     Arc<dyn Fn(Value, CallCtx) -> BoxFuture<'static, Result<Reply, RpcError>> + Send + Sync>;
 
-/// A failed request, sent as `{ id, error, code? }`. Every client shows
-/// `error`; `code` lets a client explain known failures in its own words.
+/// A failed request, sent as `{ id, error, code?, data? }`. Every client shows
+/// `error`; `code` lets a client explain known failures in its own words and
+/// `data` carries structured details (such as ACP `authMethods`).
 #[derive(Debug)]
 pub struct RpcError {
     pub message: String,
     pub code: Option<&'static str>,
+    pub data: Option<Value>,
 }
 
 impl From<String> for RpcError {
@@ -49,6 +51,7 @@ impl From<String> for RpcError {
         Self {
             message,
             code: None,
+            data: None,
         }
     }
 }
@@ -287,10 +290,17 @@ impl Peer {
                 Ok((result, bytes)) => {
                     reply_peer.write_with_bytes(json!({ "id": id, "result": result }), bytes, None)
                 }
-                Err(RpcError { message, code }) => {
+                Err(RpcError {
+                    message,
+                    code,
+                    data,
+                }) => {
                     let mut reply = json!({ "id": id, "error": message });
                     if let Some(code) = code {
                         reply["code"] = json!(code);
+                    }
+                    if let Some(data) = data {
+                        reply["data"] = data;
                     }
                     reply_peer.write(reply)
                 }

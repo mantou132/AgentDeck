@@ -38,7 +38,7 @@ mod lifecycle_tests;
 pub use catalog::custom_agent_list;
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
-use runtime::{AcpRuntime, AgentConnection, StartedSession};
+use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};
 use session::{SessionExit, run_session_actor};
 
 fn resolve_cwd(cwd: Option<PathBuf>) -> Result<PathBuf> {
@@ -78,6 +78,21 @@ pub struct SessionSubscriber {
     pub notifier: Notifier,
 }
 
+/// Authentication method advertised by an ACP agent in `initialize`, forwarded
+/// to the client when authentication is required.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthMethodInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Suggested shell command to sign in on the host, if advertised via ACP
+    /// `terminal-auth` metadata.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+}
+
 /// Session-level state change broadcast to all connected peers (running status,
 /// completion, error, updated metadata).
 #[derive(Debug, Clone, Serialize)]
@@ -98,6 +113,8 @@ pub struct SessionStateUpdate {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_methods: Option<Vec<AuthMethodInfo>>,
 }
 
 /// Global observer wired by `AgentService` to broadcast session lifecycle and
@@ -305,6 +322,8 @@ pub enum AgentEvent {
         error: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         code: Option<String>,
+        #[serde(rename = "authMethods", skip_serializing_if = "Option::is_none")]
+        auth_methods: Option<Vec<AuthMethodInfo>>,
     },
 }
 
@@ -599,6 +618,21 @@ impl AgentSessionManager {
         self.runtime(agent).status.subscribe()
     }
 
+    /// Authentication methods advertised by `agent` during `initialize`, if it
+    /// is currently connected.
+    pub async fn auth_methods(&self, agent: &str) -> Vec<AuthMethodInfo> {
+        let runtime = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .get(agent)
+            .cloned();
+        match runtime {
+            Some(runtime) => runtime.auth_methods().await,
+            None => Vec::new(),
+        }
+    }
+
     pub async fn create_session(
         &self,
         agent: &str,
@@ -792,7 +826,7 @@ impl AgentSessionManager {
         // Readiness is bounded by the caller's timeout, not here.
         let outcome = match ready_rx.await {
             Ok(Ok(outcome)) => outcome,
-            Ok(Err(err)) => anyhow::bail!(err),
+            Ok(Err(err)) => return Err(err),
             Err(_) => anyhow::bail!("ACP agent session stopped before it was ready"),
         };
         if creating {

@@ -510,7 +510,7 @@ impl AgentService {
         let create_sessions = sessions.clone();
         let create_skills = skills.clone();
         let create_subscriber = subscriber.clone();
-        peer.handle("agent_session_create", move |params, ctx| {
+        peer.handle_rpc("agent_session_create", move |params, ctx| {
             let sessions = create_sessions.clone();
             let skills = create_skills.clone();
             let subscriber = create_subscriber.clone();
@@ -537,15 +537,15 @@ impl AgentService {
                         "configOptions": created.config_options,
                         "steeringSupported": created.steering_supported,
                     })),
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err("Timeout creating ACP agent session".to_string()),
+                    Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
+                    Err(_) => Err("Timeout creating ACP agent session".to_string().into()),
                 }
             }
         });
 
         let open_sessions = sessions.clone();
         let open_subscriber = subscriber.clone();
-        peer.handle("agent_session_open", move |params, ctx| {
+        peer.handle_rpc("agent_session_open", move |params, ctx| {
             let sessions = open_sessions.clone();
             let skills = skills.clone();
             let subscriber = open_subscriber.clone();
@@ -591,8 +591,8 @@ impl AgentService {
                             "freshLoad": opened.fresh_load,
                         }))
                     }
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err("Timeout opening ACP agent session".to_string()),
+                    Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
+                    Err(_) => Err("Timeout opening ACP agent session".to_string().into()),
                 }
             }
         });
@@ -612,7 +612,7 @@ impl AgentService {
 
         let list_sessions = sessions.clone();
         let list_tasks = self.tasks.clone();
-        peer.handle("agent_session_list", move |params, ctx| {
+        peer.handle_rpc("agent_session_list", move |params, ctx| {
             let sessions = list_sessions.clone();
             let tasks = list_tasks.get().cloned();
             async move {
@@ -639,9 +639,9 @@ impl AgentService {
                         }
                     })
                     .await
-                    .map_err(|err| err.to_string()),
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err("Timeout listing ACP agent sessions".to_string()),
+                    .map_err(|err| err.to_string().into()),
+                    Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
+                    Err(_) => Err("Timeout listing ACP agent sessions".to_string().into()),
                 }
             }
         });
@@ -685,7 +685,7 @@ impl AgentService {
         });
 
         let fork_sessions = sessions.clone();
-        peer.handle("agent_session_fork", move |params, _ctx| {
+        peer.handle_rpc("agent_session_fork", move |params, _ctx| {
             let sessions = fork_sessions.clone();
             async move {
                 let (agent, session_id) = required_agent_session(&params, "agent_session_fork")?;
@@ -704,8 +704,8 @@ impl AgentService {
                         "title": forked.title,
                         "updatedAt": forked.updated_at,
                     })),
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err("Timeout forking ACP agent session".to_string()),
+                    Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
+                    Err(_) => Err("Timeout forking ACP agent session".to_string().into()),
                 }
             }
         });
@@ -793,7 +793,7 @@ impl AgentService {
                 let client_message_id =
                     non_empty_str(&params, "clientMessageId").map(str::to_string);
 
-                let handle = sessions
+                let handle = match sessions
                     .start_prompt(
                         agent,
                         session_id,
@@ -808,7 +808,10 @@ impl AgentService {
                         },
                     )
                     .await
-                    .map_err(agent_error)?;
+                {
+                    Ok(handle) => handle,
+                    Err(err) => return Err(agent_error_for(&sessions, agent, err).await),
+                };
 
                 if let Some(push) = push {
                     let agent = agent.to_string();
@@ -885,7 +888,25 @@ pub(crate) fn agent_error(err: anyhow::Error) -> RpcError {
     RpcError {
         code: acp_agent::anyhow_error_code(&err),
         message: err.to_string(),
+        data: None,
     }
+}
+
+/// Like [`agent_error`], attaching the agent's advertised ACP `authMethods`
+/// when `code` is `auth_required`.
+async fn agent_error_for(
+    sessions: &AgentSessionManager,
+    agent: &str,
+    err: anyhow::Error,
+) -> RpcError {
+    let mut rpc_err = agent_error(err);
+    if rpc_err.code == Some("auth_required") {
+        let auth_methods = sessions.auth_methods(agent).await;
+        if !auth_methods.is_empty() {
+            rpc_err.data = Some(json!({ "authMethods": auth_methods }));
+        }
+    }
+    rpc_err
 }
 
 /// First `agent_status` frame, so agents that start quickly show nothing.
@@ -902,7 +923,7 @@ async fn prepare_agent(
     sessions: &AgentSessionManager,
     agent: &str,
     ctx: &CallCtx,
-) -> Result<(), String> {
+) -> Result<(), RpcError> {
     let status = sessions.agent_status(agent);
     let prepare = tokio::time::timeout(AGENT_PREPARE_TIMEOUT, sessions.prepare(agent));
     tokio::pin!(prepare);
@@ -914,8 +935,9 @@ async fn prepare_agent(
         tokio::select! {
             result = &mut prepare => {
                 return match result {
-                    Ok(result) => result.map_err(|err| err.to_string()),
-                    Err(_) => Err("Timeout starting ACP agent".to_string()),
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(err)) => Err(agent_error_for(sessions, agent, err).await),
+                    Err(_) => Err("Timeout starting ACP agent".to_string().into()),
                 };
             }
             _ = ticks.tick() => {

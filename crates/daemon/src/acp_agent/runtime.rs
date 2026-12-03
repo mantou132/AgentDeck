@@ -1,13 +1,20 @@
 //! Per-agent ACP subprocess runtime and shared connection lifecycle.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use agent_client_protocol::{
     AcpAgent, ActiveSession, Agent, Client, ConnectionTo, Handled, JsonRpcNotification,
     schema::{
         ProtocolVersion,
         v1::{
-            AgentCapabilities, ClientCapabilities as AcpClientCapabilities,
+            AgentCapabilities, AuthMethod, ClientCapabilities as AcpClientCapabilities,
             CreateElicitationRequest, CreateElicitationResponse, ElicitationAction,
             ElicitationCapabilities, ElicitationFormCapabilities, ElicitationScope, Implementation,
             InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, PermissionOptionId,
@@ -23,11 +30,29 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentSession, AgentSessionKey, AgentStatus, ChildUpdate, RUNTIME_SHUTDOWN_TIMEOUT,
-    SessionCommand, SessionContext, SessionMap, SessionReady, UserInput, catalog,
-    prepare_agent_command, to_json,
+    AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate,
+    RUNTIME_SHUTDOWN_TIMEOUT, SessionCommand, SessionContext, SessionMap, SessionReady, UserInput,
+    catalog, prepare_agent_command, to_json,
 };
 use crate::render_skills;
+
+/// Shared `anyhow::Error` wrapper whose `source()` points into the underlying
+/// error chain so callers (e.g. `anyhow_error_code`) can still downcast to
+/// `agent_client_protocol::Error`.
+#[derive(Debug)]
+struct SharedError(Arc<anyhow::Error>);
+
+impl std::fmt::Display for SharedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for SharedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.0.as_ref().as_ref())
+    }
+}
 
 /// Raw Claude Agent SDK message forwarded by claude-agent-acp when the session
 /// opts in through `_meta.claudeCode.emitRawSDKMessages`.
@@ -44,6 +69,7 @@ struct ClaudeSdkMessage {
 pub(super) struct AgentConnection {
     pub(super) connection: ConnectionTo<Agent>,
     pub(super) capabilities: Arc<AgentCapabilities>,
+    pub(super) auth_methods: Arc<Vec<AuthMethodInfo>>,
     pub(super) steering_supported: bool,
     pub(super) generation: u64,
 }
@@ -54,18 +80,18 @@ pub(super) struct RuntimeState {
     pub(super) connection: Option<AgentConnection>,
     connecting: bool,
     pub(super) generation: u64,
-    waiters: Vec<oneshot::Sender<Result<AgentConnection, String>>>,
+    waiters: Vec<oneshot::Sender<Result<AgentConnection, Arc<anyhow::Error>>>>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
-pub(super) struct StartedSession {
-    pub(super) session: ActiveSession<'static, Agent>,
+pub(super) struct StartedSessionMeta {
     pub(super) ready: SessionReady,
     pub(super) disconnects: watch::Receiver<u64>,
     pub(super) generation: u64,
     pub(super) close_supported: bool,
     pub(super) list_supported: bool,
     pub(super) steering_supported: bool,
+    pub(super) auth_methods: Arc<Vec<AuthMethodInfo>>,
 }
 
 #[derive(Clone)]
@@ -131,9 +157,19 @@ impl AcpRuntime {
         }
         match reply_rx.await {
             Ok(Ok(connection)) => Ok(connection),
-            Ok(Err(err)) => anyhow::bail!(err),
+            Ok(Err(err)) => Err(anyhow::Error::new(SharedError(err))),
             Err(_) => anyhow::bail!("ACP runtime stopped while connecting"),
         }
+    }
+
+    pub(super) async fn auth_methods(&self) -> Vec<AuthMethodInfo> {
+        self.state
+            .lock()
+            .await
+            .connection
+            .as_ref()
+            .map(|conn| (*conn.auth_methods).clone())
+            .unwrap_or_default()
     }
 
     fn spawn_connection(&self, generation: u64) -> tokio::task::JoinHandle<()> {
@@ -142,8 +178,7 @@ impl AcpRuntime {
             let result = runtime.serve_connection(generation).await;
             let error = result
                 .err()
-                .map(|err| err.to_string())
-                .unwrap_or_else(|| "ACP agent connection stopped".to_string());
+                .unwrap_or_else(|| anyhow::anyhow!("ACP agent connection stopped"));
             if !runtime.shutdown.is_cancelled() && !runtime.manager_shutting_down.is_cancelled() {
                 tracing::warn!("{error}");
             }
@@ -311,7 +346,12 @@ impl AcpRuntime {
                         response.protocol_version
                     )));
                 }
-                tracing::info!("ACP agent capabilities: {:?}", response.agent_capabilities);
+                let auth_methods = parse_auth_methods(&response.auth_methods);
+                tracing::info!(
+                    "ACP agent capabilities: {:?}, auth_methods: {:?}",
+                    response.agent_capabilities,
+                    auth_methods
+                );
                 let steering_supported = response
                     .meta
                     .as_ref()
@@ -322,6 +362,7 @@ impl AcpRuntime {
                 let agent_connection = AgentConnection {
                     connection: connection.clone(),
                     capabilities: Arc::new(response.agent_capabilities),
+                    auth_methods: Arc::new(auth_methods),
                     steering_supported,
                     generation,
                 };
@@ -356,7 +397,7 @@ impl AcpRuntime {
         }
     }
 
-    pub(super) async fn connection_stopped(&self, generation: u64, error: String) {
+    pub(super) async fn connection_stopped(&self, generation: u64, error: anyhow::Error) {
         let waiters = {
             let mut state = self.state.lock().await;
             if state.generation != generation {
@@ -368,6 +409,7 @@ impl AcpRuntime {
             self.status.send_replace(None);
             std::mem::take(&mut state.waiters)
         };
+        let error = Arc::new(error);
         for waiter in waiters {
             let _ = waiter.send(Err(error.clone()));
         }
@@ -383,8 +425,9 @@ impl AcpRuntime {
             self.status.send_replace(None);
             (std::mem::take(&mut state.waiters), state.task.take())
         };
+        let error = Arc::new(anyhow::anyhow!("ACP runtime is shutting down"));
         for waiter in waiters {
-            let _ = waiter.send(Err("ACP runtime is shutting down".to_string()));
+            let _ = waiter.send(Err(error.clone()));
         }
         if let Some(mut task) = task {
             if tokio::time::timeout(RUNTIME_SHUTDOWN_TIMEOUT, &mut task)
@@ -401,18 +444,33 @@ impl AcpRuntime {
         }
     }
 
-    pub(super) async fn start_session(
+    /// Start or load an ACP session and run `serve` with the active handle.
+    /// Using `run_until` for `session/new` preserves the raw ACP error (e.g.
+    /// `AuthRequired`) instead of `start_session()`'s internal error wrapper.
+    /// `closing` cancels waiting for the session to open; once `serve` begins,
+    /// `serve` handles `closing` itself so graceful shutdown runs.
+    pub(super) async fn run_session<T, F>(
         &self,
         cwd: PathBuf,
         load: Option<SessionId>,
         context: SessionContext,
-    ) -> Result<StartedSession> {
+        closing: CancellationToken,
+        serve: F,
+    ) -> Result<Option<T>>
+    where
+        T: Send,
+        F: for<'runner> AsyncFnOnce(ActiveSession<'runner, Agent>, StartedSessionMeta) -> T + Send,
+    {
         let AgentConnection {
             connection,
             capabilities,
+            auth_methods,
             steering_supported,
             generation,
-        } = self.connection().await?;
+        } = tokio::select! {
+            result = self.connection() => result?,
+            _ = closing.cancelled() => return Ok(None),
+        };
         // Agents ignore `_meta` keys they don't know, so no per-agent check.
         let mut meta = context
             .system_prompt
@@ -429,7 +487,10 @@ impl AcpRuntime {
         } else {
             Vec::new()
         };
-        let (session, ready): (ActiveSession<'static, Agent>, SessionReady) = match load {
+        let close_supported = capabilities.session_capabilities.close.is_some();
+        let list_supported = capabilities.session_capabilities.list.is_some();
+        let disconnects = self.disconnects.subscribe();
+        match load {
             Some(session_id) => {
                 if !capabilities.load_session {
                     anyhow::bail!("{} does not support loading sessions", self.agent);
@@ -437,57 +498,76 @@ impl AcpRuntime {
                 let request = LoadSessionRequest::new(session_id.clone(), cwd)
                     .additional_directories(directories)
                     .meta(meta);
-                let (session, response) = connection
-                    .load_session_from(request)
-                    .block_task()
-                    .start_session()
-                    .await?
-                    .into_parts();
-                let (title, updated_at) = session_metadata_from_meta(response.meta.as_ref());
-                let ready = SessionReady {
-                    session_id: session_id.to_string(),
-                    epoch: String::new(),
-                    seq: 0,
-                    title,
-                    updated_at,
-                    modes: response.modes.as_ref().map(to_json),
-                    config_options: response.config_options.as_ref().map(to_json),
-                    steering_supported,
+                let restored = tokio::select! {
+                    result = connection.load_session_from(request).block_task().start_session() => result?,
+                    _ = closing.cancelled() => return Ok(None),
                 };
-                (session, ready)
+                let (session, response) = restored.into_parts();
+                let (title, updated_at) = session_metadata_from_meta(response.meta.as_ref());
+                let started = StartedSessionMeta {
+                    ready: SessionReady {
+                        session_id: session_id.to_string(),
+                        epoch: String::new(),
+                        seq: 0,
+                        title,
+                        updated_at,
+                        modes: response.modes.as_ref().map(to_json),
+                        config_options: response.config_options.as_ref().map(to_json),
+                        steering_supported,
+                    },
+                    disconnects,
+                    generation,
+                    close_supported,
+                    list_supported,
+                    steering_supported,
+                    auth_methods,
+                };
+                Ok(Some(serve(session, started).await))
             }
             None => {
                 let request = NewSessionRequest::new(cwd)
                     .additional_directories(directories)
                     .meta(meta);
-                let session = connection
+                let entered = Arc::new(AtomicBool::new(false));
+                let entered_in_op = entered.clone();
+                let run = connection
                     .build_session_from(request)
                     .block_task()
-                    .start_session()
-                    .await?;
-                let (title, updated_at) = session_metadata_from_meta(session.meta());
-                let ready = SessionReady {
-                    session_id: session.session_id().to_string(),
-                    epoch: String::new(),
-                    seq: 0,
-                    title,
-                    updated_at,
-                    modes: session.modes().map(to_json),
-                    config_options: session.config_options().map(to_json),
-                    steering_supported,
+                    .run_until(async move |session| {
+                        entered_in_op.store(true, Ordering::Release);
+                        let (title, updated_at) = session_metadata_from_meta(session.meta());
+                        let started = StartedSessionMeta {
+                            ready: SessionReady {
+                                session_id: session.session_id().to_string(),
+                                epoch: String::new(),
+                                seq: 0,
+                                title,
+                                updated_at,
+                                modes: session.modes().map(to_json),
+                                config_options: session.config_options().map(to_json),
+                                steering_supported,
+                            },
+                            disconnects,
+                            generation,
+                            close_supported,
+                            list_supported,
+                            steering_supported,
+                            auth_methods,
+                        };
+                        Ok(serve(session, started).await)
+                    });
+                let cancel_before_start = async {
+                    closing.cancelled().await;
+                    if entered.load(Ordering::Acquire) {
+                        std::future::pending::<()>().await;
+                    }
                 };
-                (session, ready)
+                tokio::select! {
+                    result = run => Ok(Some(result?)),
+                    _ = cancel_before_start => Ok(None),
+                }
             }
-        };
-        Ok(StartedSession {
-            session,
-            ready,
-            disconnects: self.disconnects.subscribe(),
-            generation,
-            close_supported: capabilities.session_capabilities.close.is_some(),
-            list_supported: capabilities.session_capabilities.list.is_some(),
-            steering_supported,
-        })
+        }
     }
 
     async fn session(&self, session_id: &str) -> Option<AgentSession> {
@@ -569,6 +649,59 @@ impl AcpRuntime {
             .ok()?;
         answer_rx.await.ok()
     }
+}
+
+fn terminal_auth_command(meta: Option<&Meta>) -> Option<String> {
+    let terminal = meta?.get("terminal-auth")?;
+    let command = terminal
+        .get("command")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    let mut parts = vec![command.to_string()];
+    if let Some(args) = terminal.get("args").and_then(serde_json::Value::as_array) {
+        for arg in args {
+            if let Some(arg) = arg
+                .as_str()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                parts.push(arg.to_string());
+            }
+        }
+    }
+    Some(parts.join(" "))
+}
+
+fn parse_auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
+    methods
+        .iter()
+        .filter_map(|method| match method {
+            AuthMethod::Agent(agent) => Some(AuthMethodInfo {
+                id: agent.id.0.to_string(),
+                name: agent.name.clone(),
+                description: agent
+                    .description
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                command: terminal_auth_command(agent.meta.as_ref()),
+            }),
+            AuthMethod::Terminal(terminal) => Some(AuthMethodInfo {
+                id: terminal.id.0.to_string(),
+                name: terminal.name.clone(),
+                description: terminal
+                    .description
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                command: terminal_auth_command(terminal.meta.as_ref()),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(super) fn session_metadata_from_meta(

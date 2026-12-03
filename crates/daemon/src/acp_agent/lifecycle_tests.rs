@@ -173,6 +173,19 @@ impl MockAcp {
         }
     }
 
+    async fn with_capabilities_and_auth(capabilities: Value, auth_methods: Value) -> Self {
+        let (observer, observer_rx) = TestObserver::new();
+        let manager = AgentSessionManager::new(Some(observer));
+        let (peer, connection) =
+            Self::connect_agent_with_auth(&manager, "codex-acp", capabilities, auth_methods).await;
+        Self {
+            manager,
+            observer: observer_rx,
+            peer,
+            connection,
+        }
+    }
+
     async fn connect(
         manager: &AgentSessionManager,
         capabilities: Value,
@@ -185,6 +198,15 @@ impl MockAcp {
         agent: &str,
         capabilities: Value,
     ) -> (Channel, JoinHandle<()>) {
+        Self::connect_agent_with_auth(manager, agent, capabilities, json!([])).await
+    }
+
+    async fn connect_agent_with_auth(
+        manager: &AgentSessionManager,
+        agent: &str,
+        capabilities: Value,
+        auth_methods: Value,
+    ) -> (Channel, JoinHandle<()>) {
         let runtime = manager.runtime(agent);
         let generation = {
             let mut state = runtime.state.lock().await;
@@ -196,7 +218,7 @@ impl MockAcp {
         let connection = tokio::spawn(async move {
             let _ = connected_runtime.connect_agent(generation, transport).await;
             connected_runtime
-                .connection_stopped(generation, "mock ACP disconnected".into())
+                .connection_stopped(generation, anyhow::anyhow!("mock ACP disconnected"))
                 .await;
         });
         let request = frame_json(peer.rx.next().await.unwrap());
@@ -212,7 +234,9 @@ impl MockAcp {
         peer.tx
             .unbounded_send(frame(json!({
                 "jsonrpc": "2.0", "id": request["id"], "result": {
-                    "protocolVersion": 1, "agentCapabilities": capabilities
+                    "protocolVersion": 1,
+                    "agentCapabilities": capabilities,
+                    "authMethods": auth_methods,
                 }
             })))
             .unwrap();
@@ -386,14 +410,82 @@ async fn active_sessions_lists_only_sessions_with_an_unfinished_prompt() {
     assert!(mock.manager.active_sessions().await.is_empty());
 }
 
-/// Claude reports an expired login as `AuthRequired` on the prompt.
+/// Agents report an unauthenticated state as `AuthRequired` across list, new,
+/// load, and prompt; `initialize.authMethods` are preserved alongside it.
 #[tokio::test]
 async fn auth_required_keeps_its_code_for_the_app() {
     let auth_required = || json!({"code": -32000, "message": "Authentication required"});
     let is_auth_required =
         |err: anyhow::Error| crate::agent_rpc::agent_error(err).code == Some("auth_required");
-    let mut mock = MockAcp::new().await;
+    let mut mock = MockAcp::with_capabilities_and_auth(
+        json!({"loadSession": true, "sessionCapabilities": {"list": {}, "close": {}}}),
+        json!([{
+            "id": "claude-login",
+            "name": "Log in with Claude",
+            "description": "Sign in via browser",
+            "_meta": {
+                "terminal-auth": {
+                    "command": "claude",
+                    "args": ["auth", "login"]
+                }
+            }
+        }]),
+    )
+    .await;
 
+    let methods = mock.manager.auth_methods("codex-acp").await;
+    assert_eq!(
+        methods,
+        vec![AuthMethodInfo {
+            id: "claude-login".to_string(),
+            name: "Log in with Claude".to_string(),
+            description: Some("Sign in via browser".to_string()),
+            command: Some("claude auth login".to_string()),
+        }]
+    );
+
+    // session/list
+    let manager = mock.manager.clone();
+    let list = tokio::spawn(async move { manager.list_sessions("codex-acp", None, None).await });
+    let request = mock.next("session/list").await;
+    mock.respond_error(&request, auth_required());
+    assert!(is_auth_required(list.await.unwrap().unwrap_err()));
+
+    // session/new
+    let manager = mock.manager.clone();
+    let create = tokio::spawn(async move {
+        manager
+            .create_session("codex-acp", None, SessionContext::default(), None)
+            .await
+    });
+    let request = mock.next("session/new").await;
+    mock.respond_error(&request, auth_required());
+    assert!(is_auth_required(
+        create.await.unwrap().err().expect("expected error")
+    ));
+
+    // session/load
+    let manager = mock.manager.clone();
+    let open = tokio::spawn(async move {
+        manager
+            .open_session(
+                "codex-acp",
+                "s-auth",
+                None,
+                SessionContext::default(),
+                None,
+                None,
+                0,
+            )
+            .await
+    });
+    let request = mock.next("session/load").await;
+    mock.respond_error(&request, auth_required());
+    assert!(is_auth_required(
+        open.await.unwrap().err().expect("expected error")
+    ));
+
+    // session/prompt
     mock.create("session").await;
     let prompt = mock.prompt("session");
     let request = mock.next("session/prompt").await;
@@ -1654,7 +1746,7 @@ async fn session_exits_when_disconnect_already_recorded_before_subscribe() {
 
     // Stop the connection before `start_session` subscribes to `disconnects`.
     runtime
-        .connection_stopped(generation, "disconnected".into())
+        .connection_stopped(generation, anyhow::anyhow!("disconnected"))
         .await;
     mock.respond(&request, json!({"sessionId": "s-race"}));
 

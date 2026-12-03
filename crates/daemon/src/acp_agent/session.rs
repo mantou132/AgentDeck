@@ -77,10 +77,10 @@ pub(super) async fn run_session_actor(
     observer: Option<Arc<dyn SessionObserver>>,
     meta: Arc<SessionMetaStore>,
     runtime: AcpRuntime,
-    mut rx: mpsc::Receiver<SessionCommand>,
-    mut child_rx: mpsc::UnboundedReceiver<ChildUpdate>,
+    rx: mpsc::Receiver<SessionCommand>,
+    child_rx: mpsc::UnboundedReceiver<ChildUpdate>,
     status: watch::Sender<SessionStatus>,
-    ready_tx: oneshot::Sender<Result<StartOutcome, String>>,
+    ready_tx: oneshot::Sender<Result<StartOutcome, anyhow::Error>>,
     closing: CancellationToken,
 ) -> SessionExit {
     let loading = load.is_some();
@@ -88,29 +88,89 @@ pub(super) async fn run_session_actor(
     let auto_approve = context.auto_approve;
     let task_push = context.task_push.clone();
     let cwd_str = cwd.to_string_lossy().into_owned();
-    let started = tokio::select! {
-        result = runtime.start_session(cwd, load, context) => result,
-        _ = closing.cancelled() => return SessionExit::NotReady,
-    };
-    let StartedSession {
-        mut session,
+    let agent_name = runtime.agent.clone();
+    let ready_tx = Arc::new(std::sync::Mutex::new(Some(ready_tx)));
+    let ready_tx_in_serve = ready_tx.clone();
+    let closing_in_serve = closing.clone();
+    let outcome = runtime
+        .run_session(
+            cwd,
+            load,
+            context,
+            closing,
+            async move |session, started| {
+                serve_started_session(
+                    session,
+                    started,
+                    loading,
+                    agent_name,
+                    cwd_str,
+                    subscriber,
+                    epoch,
+                    input_timeout,
+                    auto_approve,
+                    task_push,
+                    idle_timeout,
+                    retention,
+                    observer,
+                    meta,
+                    rx,
+                    child_rx,
+                    status,
+                    ready_tx_in_serve,
+                    closing_in_serve,
+                )
+                .await
+            },
+        )
+        .await;
+    match outcome {
+        Ok(Some(exit)) => exit,
+        Ok(None) => SessionExit::NotReady,
+        Err(err) => {
+            tracing::info!("ACP session failed to start: {err}");
+            if let Some(tx) = ready_tx.lock().expect("ready_tx lock poisoned").take() {
+                let _ = tx.send(Err(err));
+            }
+            SessionExit::NotReady
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_started_session(
+    mut session: ActiveSession<'_, Agent>,
+    started: StartedSessionMeta,
+    loading: bool,
+    agent_name: String,
+    cwd_str: String,
+    subscriber: Option<SessionSubscriber>,
+    epoch: String,
+    input_timeout: Option<Duration>,
+    auto_approve: bool,
+    task_push: Option<TaskInputPush>,
+    idle_timeout: Duration,
+    retention: IdleRetention,
+    observer: Option<Arc<dyn SessionObserver>>,
+    meta: Arc<SessionMetaStore>,
+    mut rx: mpsc::Receiver<SessionCommand>,
+    mut child_rx: mpsc::UnboundedReceiver<ChildUpdate>,
+    status: watch::Sender<SessionStatus>,
+    ready_tx: Arc<std::sync::Mutex<Option<oneshot::Sender<Result<StartOutcome, anyhow::Error>>>>>,
+    closing: CancellationToken,
+) -> SessionExit {
+    let StartedSessionMeta {
         ready,
         mut disconnects,
         generation: connection_generation,
         close_supported,
         list_supported,
         steering_supported,
-    } = match started {
-        Ok(started) => started,
-        Err(err) => {
-            tracing::info!("ACP session failed to start: {err}");
-            let _ = ready_tx.send(Err(err.to_string()));
-            return SessionExit::NotReady;
-        }
-    };
+        auth_methods,
+    } = started;
     let initial_meta = if loading {
         meta.merge_metadata(
-            &runtime.agent,
+            &agent_name,
             &ready.session_id,
             ready.title.as_deref(),
             None,
@@ -120,7 +180,7 @@ pub(super) async fn run_session_actor(
     } else {
         let updated_at = ready.updated_at.unwrap_or_else(meta::now_iso);
         meta.record_created(
-            &runtime.agent,
+            &agent_name,
             &ready.session_id,
             (!list_supported).then_some(cwd_str.as_str()),
             ready.title.as_deref(),
@@ -128,7 +188,7 @@ pub(super) async fn run_session_actor(
         )
     };
     let mut actor = SessionActor {
-        agent: runtime.agent.clone(),
+        agent: agent_name,
         session_id: ready.session_id.clone(),
         epoch,
         cwd: cwd_str,
@@ -137,6 +197,7 @@ pub(super) async fn run_session_actor(
         modes: ready.modes,
         config_options: ready.config_options,
         steering_supported,
+        auth_methods,
         suggestion: None,
         events: EventLog::default(),
         subscribers: HashMap::new(),
@@ -185,7 +246,11 @@ pub(super) async fn run_session_actor(
                 steering_supported: actor.steering_supported,
             })
         };
-        was_ready = ready_tx.send(Ok(outcome)).is_ok();
+        was_ready = ready_tx
+            .lock()
+            .expect("ready_tx lock poisoned")
+            .take()
+            .is_some_and(|tx| tx.send(Ok(outcome)).is_ok());
         if !was_ready {
             return Ok(ServeExit::Closed);
         }
@@ -219,6 +284,7 @@ pub(super) async fn run_session_actor(
                     stop_reason: Some(serde_json::json!("cancelled")),
                     error: None,
                     code: None,
+                    auth_methods: None,
                 });
                 actor.emit_state(false, false, None, None);
             }
@@ -244,6 +310,9 @@ pub(super) async fn run_session_actor(
             tracing::info!("ACP session actor stopped: ACP agent session failed: {err}");
             actor.clear_pending_inputs();
             drop(actor);
+            if let Some(tx) = ready_tx.lock().expect("ready_tx lock poisoned").take() {
+                let _ = tx.send(Err(anyhow::Error::from(err)));
+            }
             if was_ready {
                 SessionExit::Failed
             } else {
@@ -264,6 +333,7 @@ struct SessionActor {
     modes: Option<serde_json::Value>,
     config_options: Option<serde_json::Value>,
     steering_supported: bool,
+    auth_methods: Arc<Vec<AuthMethodInfo>>,
     suggestion: Option<String>,
     /// Sequenced events coalesced in place with byte offsets for exact
     /// `since_seq` slicing.
@@ -463,6 +533,7 @@ impl SessionActor {
                         stop_reason: None,
                         error: Some(message.clone()),
                         code: None,
+                        auth_methods: None,
                     });
                     self.emit_state(false, false, Some(message), None);
                 }
@@ -1026,6 +1097,7 @@ impl SessionActor {
                     stop_reason: Some(stop_reason),
                     error: None,
                     code: None,
+                    auth_methods: None,
                 });
                 self.refresh_idle();
                 self.publish();
@@ -1039,12 +1111,14 @@ impl SessionActor {
             }
             Err(err) => {
                 let code = acp_error_code(&err).map(str::to_string);
+                let auth_methods = self.auth_methods_for_code(code.as_deref());
                 let message = err.to_string();
                 self.touch_updated_at();
                 self.push_event(AgentEvent::TurnEnded {
                     stop_reason: None,
                     error: Some(message.clone()),
                     code: code.clone(),
+                    auth_methods,
                 });
                 self.refresh_idle();
                 self.publish();
@@ -1127,6 +1201,11 @@ impl SessionActor {
         }
     }
 
+    fn auth_methods_for_code(&self, code: Option<&str>) -> Option<Vec<AuthMethodInfo>> {
+        (code == Some("auth_required") && !self.auth_methods.is_empty())
+            .then(|| (*self.auth_methods).clone())
+    }
+
     fn emit_state(
         &self,
         running: bool,
@@ -1135,6 +1214,7 @@ impl SessionActor {
         code: Option<String>,
     ) {
         if let Some(observer) = &self.observer {
+            let auth_methods = self.auth_methods_for_code(code.as_deref());
             observer.on_state(SessionStateUpdate {
                 agent: self.agent.clone(),
                 session_id: self.session_id.clone(),
@@ -1145,6 +1225,7 @@ impl SessionActor {
                 completed,
                 error,
                 code,
+                auth_methods,
             });
         }
     }
