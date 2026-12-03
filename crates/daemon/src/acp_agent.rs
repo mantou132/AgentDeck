@@ -37,7 +37,7 @@ mod session;
 mod lifecycle_tests;
 
 pub use catalog::custom_agent_list;
-pub use login::{login_agent, logout_agent, open_agent};
+pub use login::{LoginNotifier, RemoteLoginManager, login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
 use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};
@@ -632,6 +632,54 @@ impl AgentSessionManager {
         match runtime {
             Some(runtime) => runtime.auth_methods().await,
             None => Vec::new(),
+        }
+    }
+
+    pub(crate) async fn raw_auth_methods(
+        &self,
+        agent: &str,
+    ) -> Vec<agent_client_protocol::schema::v1::AuthMethod> {
+        let runtime = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .get(agent)
+            .cloned();
+        match runtime {
+            Some(runtime) => runtime.raw_auth_methods().await,
+            None => Vec::new(),
+        }
+    }
+
+    /// Run ACP `authenticate(method_id)` on `agent`'s active connection.
+    pub async fn authenticate(&self, agent: &str, method_id: &str) -> Result<()> {
+        self.runtime(agent)
+            .authenticate(method_id.to_string())
+            .await
+    }
+
+    /// Stop `agent`'s persistent subprocess and close its sessions so the next
+    /// call starts fresh (e.g. after a terminal login wrote new credentials).
+    pub async fn restart_runtime(&self, agent: &str) {
+        let matching: Vec<AgentSession> = {
+            let sessions = self.sessions.lock().await;
+            sessions
+                .iter()
+                .filter(|(key, _)| key.agent == agent)
+                .map(|(_, session)| session.clone())
+                .collect()
+        };
+        for session in matching {
+            session.closing.cancel();
+            session.wait_closed().await;
+        }
+        let runtime = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .remove(agent);
+        if let Some(runtime) = runtime {
+            runtime.shutdown().await;
         }
     }
 

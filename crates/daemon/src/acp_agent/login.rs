@@ -3,10 +3,12 @@
 //! following the agent's ACP `authMethods`.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, IsTerminal, Write},
     path::Path,
     process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use agent_client_protocol::{
@@ -20,8 +22,494 @@ use agent_client_protocol::{
     },
 };
 use anyhow::{Context, Result};
+use serde::Serialize;
+use tokio::io::AsyncReadExt;
+use tokio_util::sync::CancellationToken;
 
-use super::{catalog, prepare_agent_command};
+use super::{AgentSessionManager, catalog, prepare_agent_command};
+use crate::screen_capture::list_browser_tabs;
+
+const REMOTE_LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const TAB_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const TAB_POLL_TIMEOUT: Duration = Duration::from_secs(20);
+const NO_BROWSER_DEVICE_CODE_WAIT: Duration = Duration::from_secs(5);
+
+/// Progress update for a remote login initiated from the App, returned by
+/// `agent_login_start` and broadcast via `agent_login_state`.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginStateUpdate {
+    Pending {
+        agent: String,
+    },
+    Browser {
+        agent: String,
+        target: String,
+        url: String,
+    },
+    DeviceCode {
+        agent: String,
+        url: String,
+        code: String,
+    },
+    Cli {
+        agent: String,
+        command: String,
+    },
+    Succeeded {
+        agent: String,
+    },
+    Failed {
+        agent: String,
+        error: String,
+    },
+    Cancelled {
+        agent: String,
+    },
+}
+
+impl LoginStateUpdate {
+    fn cli(agent: &str) -> Self {
+        Self::Cli {
+            agent: agent.to_string(),
+            command: format!("agentdeckd login {agent}"),
+        }
+    }
+}
+
+pub type LoginNotifier = Arc<dyn Fn(LoginStateUpdate) + Send + Sync>;
+
+enum RemotePlan {
+    Authenticate(String),
+    Terminal(LoginCommand),
+    CliOnly,
+}
+
+/// Manages at most one in-flight remote login per agent so devices can sign in
+/// via Device Code (in-app), `browser4agent` live-screen, or fall back to
+/// `agentdeckd login <agent>`.
+#[derive(Clone, Default)]
+pub struct RemoteLoginManager {
+    active: Arc<Mutex<HashMap<String, (u64, CancellationToken)>>>,
+    next_id: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl RemoteLoginManager {
+    pub fn cancel(&self, agent: &str) -> bool {
+        let Some((_, token)) = self.active.lock().expect("lock poisoned").remove(agent) else {
+            return false;
+        };
+        token.cancel();
+        true
+    }
+
+    pub fn cancel_all(&self) {
+        let tokens: Vec<CancellationToken> = self
+            .active
+            .lock()
+            .expect("lock poisoned")
+            .drain()
+            .map(|(_, (_, token))| token)
+            .collect();
+        tokens.iter().for_each(CancellationToken::cancel);
+    }
+
+    fn register(&self, agent: &str) -> (u64, CancellationToken) {
+        let id = self
+            .next_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let token = CancellationToken::new();
+        if let Some((_, prev)) = self
+            .active
+            .lock()
+            .expect("lock poisoned")
+            .insert(agent.to_string(), (id, token.clone()))
+        {
+            prev.cancel();
+        }
+        (id, token)
+    }
+
+    fn finish(&self, agent: &str, id: u64) {
+        let mut active = self.active.lock().expect("lock poisoned");
+        if active.get(agent).is_some_and(|(cur_id, _)| *cur_id == id) {
+            active.remove(agent);
+        }
+    }
+
+    pub async fn start(
+        &self,
+        sessions: Arc<AgentSessionManager>,
+        agent: &str,
+        method_id: Option<&str>,
+        allow_browser: bool,
+        notify: LoginNotifier,
+    ) -> Result<LoginStateUpdate> {
+        if agent == "free" {
+            return Ok(LoginStateUpdate::Succeeded {
+                agent: agent.to_string(),
+            });
+        }
+        sessions.prepare(agent).await?;
+        let methods = sessions.raw_auth_methods(agent).await;
+
+        let agent_id = agent.to_string();
+        let command = tokio::task::spawn_blocking(move || {
+            prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {})
+        })
+        .await
+        .context("agent preparation task failed")??;
+        let prepared = split_prepared_command(&command)?;
+
+        let plan = if methods.is_empty() {
+            (agent == "cursor")
+                .then(|| fallback_cli_login(agent, &prepared))
+                .flatten()
+                .map_or(RemotePlan::CliOnly, RemotePlan::Terminal)
+        } else {
+            let selected = find_auth_method(&methods, method_id)?;
+            if let Some(cmd) = resolve_terminal_login(&prepared, selected) {
+                RemotePlan::Terminal(cmd)
+            } else if let AuthMethod::Agent(a) = selected {
+                RemotePlan::Authenticate(a.id.0.to_string())
+            } else {
+                RemotePlan::CliOnly
+            }
+        };
+
+        let before_tabs = if allow_browser {
+            list_browser_tabs()
+                .await
+                .map(|tabs| tabs.into_iter().map(|tab| tab.id).collect::<HashSet<i64>>())
+        } else {
+            None
+        };
+
+        match plan {
+            RemotePlan::CliOnly => Ok(LoginStateUpdate::cli(agent)),
+            RemotePlan::Authenticate(method) => {
+                let Some(before_tabs) = before_tabs else {
+                    return Ok(LoginStateUpdate::cli(agent));
+                };
+                self.spawn(agent, move |agent, token| async move {
+                    run_remote_authenticate(sessions, &agent, &method, before_tabs, token, notify)
+                        .await;
+                });
+                Ok(LoginStateUpdate::Pending {
+                    agent: agent.to_string(),
+                })
+            }
+            RemotePlan::Terminal(cmd) => {
+                self.spawn(agent, move |agent, token| async move {
+                    run_remote_terminal(sessions, &agent, cmd, before_tabs, token, notify).await;
+                });
+                Ok(LoginStateUpdate::Pending {
+                    agent: agent.to_string(),
+                })
+            }
+        }
+    }
+
+    fn spawn<F, Fut>(&self, agent: &str, work: F)
+    where
+        F: FnOnce(String, CancellationToken) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let (id, token) = self.register(agent);
+        let mgr = self.clone();
+        let agent = agent.to_string();
+        tokio::spawn(async move {
+            work(agent.clone(), token).await;
+            mgr.finish(&agent, id);
+        });
+    }
+}
+
+fn find_auth_method<'a>(
+    methods: &'a [AuthMethod],
+    requested: Option<&str>,
+) -> Result<&'a AuthMethod> {
+    if let Some(requested) = requested {
+        return methods
+            .iter()
+            .find(|method| auth_method_id(method) == Some(requested))
+            .with_context(|| {
+                let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
+                format!(
+                    "Unknown auth method `{requested}`. Available: {}",
+                    available.join(", ")
+                )
+            });
+    }
+    if methods.len() == 1 {
+        return Ok(&methods[0]);
+    }
+    let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
+    anyhow::bail!(
+        "Multiple auth methods available ({}); specify `methodId`",
+        available.join(", ")
+    );
+}
+
+fn spawn_tab_watcher(
+    agent: &str,
+    before_tabs: HashSet<i64>,
+    cancel: CancellationToken,
+    guided: Arc<std::sync::atomic::AtomicBool>,
+    notify: LoginNotifier,
+) -> tokio::task::JoinHandle<()> {
+    let agent = agent.to_string();
+    tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + TAB_POLL_TIMEOUT;
+        while tokio::time::Instant::now() < deadline {
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                _ = tokio::time::sleep(TAB_POLL_INTERVAL) => {}
+            }
+            if let Some(tabs) = list_browser_tabs().await
+                && let Some(tab) = tabs.into_iter().find(|tab| {
+                    !before_tabs.contains(&tab.id)
+                        && (tab.url.starts_with("http://") || tab.url.starts_with("https://"))
+                })
+            {
+                if !guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                    notify(LoginStateUpdate::Browser {
+                        agent,
+                        target: format!("browser:{}", tab.id),
+                        url: tab.url,
+                    });
+                }
+                return;
+            }
+        }
+    })
+}
+
+fn spawn_pipe_watcher<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
+    mut reader: R,
+    agent: &str,
+    guided: Arc<std::sync::atomic::AtomicBool>,
+    output_buf: Arc<Mutex<String>>,
+    notify: LoginNotifier,
+) -> tokio::task::JoinHandle<()> {
+    let agent = agent.to_string();
+    tokio::spawn(async move {
+        let mut chunk = [0u8; 2048];
+        while let Ok(n) = reader.read(&mut chunk).await {
+            if n == 0 {
+                break;
+            }
+            let snapshot = {
+                let mut buf = output_buf.lock().expect("lock poisoned");
+                if buf.len() < 16 * 1024 {
+                    buf.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                }
+                buf.clone()
+            };
+            if !guided.load(std::sync::atomic::Ordering::Acquire)
+                && let Some((url, code)) = extract_device_code(&snapshot)
+                && !guided.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                notify(LoginStateUpdate::DeviceCode {
+                    agent: agent.clone(),
+                    url,
+                    code,
+                });
+            }
+        }
+    })
+}
+
+async fn run_remote_authenticate(
+    sessions: Arc<AgentSessionManager>,
+    agent: &str,
+    method_id: &str,
+    before_tabs: HashSet<i64>,
+    cancel: CancellationToken,
+    notify: LoginNotifier,
+) {
+    let guided = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tab_task = spawn_tab_watcher(
+        agent,
+        before_tabs,
+        cancel.child_token(),
+        guided,
+        notify.clone(),
+    );
+    let outcome = tokio::select! {
+        _ = cancel.cancelled() => LoginStateUpdate::Cancelled { agent: agent.to_string() },
+        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, sessions.authenticate(agent, method_id)) => match result {
+            Ok(Ok(())) => LoginStateUpdate::Succeeded { agent: agent.to_string() },
+            Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
+            Err(_) => LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() },
+        }
+    };
+    tab_task.abort();
+    notify(outcome);
+}
+
+async fn run_remote_terminal(
+    sessions: Arc<AgentSessionManager>,
+    agent: &str,
+    cmd: LoginCommand,
+    before_tabs: Option<HashSet<i64>>,
+    cancel: CancellationToken,
+    notify: LoginNotifier,
+) {
+    let mut command = tokio::process::Command::new(&cmd.program);
+    command
+        .args(&cmd.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    for (key, value) in &cmd.env {
+        command.env(key, value);
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            notify(LoginStateUpdate::Failed {
+                agent: agent.to_string(),
+                error: format!("Failed to start login command: {err}"),
+            });
+            return;
+        }
+    };
+
+    let guided = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let output_buf = Arc::new(Mutex::new(String::new()));
+    let mut watchers = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        watchers.push(spawn_pipe_watcher(
+            stdout,
+            agent,
+            guided.clone(),
+            output_buf.clone(),
+            notify.clone(),
+        ));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        watchers.push(spawn_pipe_watcher(
+            stderr,
+            agent,
+            guided.clone(),
+            output_buf.clone(),
+            notify.clone(),
+        ));
+    }
+    if let Some(before_tabs) = before_tabs.clone() {
+        watchers.push(spawn_tab_watcher(
+            agent,
+            before_tabs,
+            cancel.child_token(),
+            guided.clone(),
+            notify.clone(),
+        ));
+    }
+
+    let no_browser_fallback = async {
+        if before_tabs.is_some() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(NO_BROWSER_DEVICE_CODE_WAIT).await;
+        if guided.load(std::sync::atomic::Ordering::Acquire) {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    let outcome = tokio::select! {
+        _ = cancel.cancelled() => {
+            let _ = child.kill().await;
+            LoginStateUpdate::Cancelled { agent: agent.to_string() }
+        }
+        _ = no_browser_fallback => {
+            let _ = child.kill().await;
+            LoginStateUpdate::cli(agent)
+        }
+        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, child.wait()) => match result {
+            Ok(Ok(status)) if status.success() => {
+                sessions.restart_runtime(agent).await;
+                LoginStateUpdate::Succeeded { agent: agent.to_string() }
+            }
+            Ok(Ok(status)) => {
+                let error = output_buf
+                    .lock()
+                    .expect("lock poisoned")
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("Login exited with status {status}"));
+                LoginStateUpdate::Failed { agent: agent.to_string(), error }
+            }
+            Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
+            Err(_) => {
+                let _ = child.kill().await;
+                LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() }
+            }
+        }
+    };
+
+    for task in watchers {
+        task.abort();
+    }
+    notify(outcome);
+}
+
+/// Extracts a non-localhost Device Code verification `(url, code)` pair from
+/// CLI output (e.g. `https://github.com/login/device` + `ABCD-1234`), so the
+/// user can complete login directly in their phone's browser.
+fn extract_device_code(text: &str) -> Option<(String, String)> {
+    let url = text
+        .split_whitespace()
+        .map(|token| {
+            token.trim_matches(|ch: char| {
+                matches!(
+                    ch,
+                    '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';'
+                )
+            })
+        })
+        .find(|token| {
+            (token.starts_with("https://") || token.starts_with("http://"))
+                && !token.contains("://localhost")
+                && !token.contains("://127.0.0.1")
+                && !token.contains("://[::1]")
+        })?
+        .to_string();
+
+    let code = text
+        .split_whitespace()
+        .map(|token| {
+            token.trim_matches(|ch: char| {
+                matches!(
+                    ch,
+                    '"' | '\'' | '(' | ')' | '[' | ']' | ':' | ',' | '.' | '`' | '*'
+                )
+            })
+        })
+        .find(|token| is_device_code(token))?
+        .to_string();
+
+    Some((url, code))
+}
+
+fn is_device_code(token: &str) -> bool {
+    let parts: Vec<&str> = token.split('-').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return false;
+    }
+    let has_upper_or_digit = parts.iter().all(|part| {
+        (3..=5).contains(&part.len())
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
+    });
+    has_upper_or_digit && token.chars().any(|ch| ch.is_ascii_uppercase())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PreparedCommand {
@@ -170,6 +658,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
     let acp_agent =
         AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
     let prepared_for_probe = prepared.clone();
+    let agent_for_probe = agent.to_string();
 
     let outcome = Client
         .builder()
@@ -198,7 +687,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
             if let Some(cmd) = derive_terminal_logout(&prepared_for_probe, &response.auth_methods) {
                 return Ok(LogoutOutcome::RunTerminal(cmd));
             }
-            if let Some(cmd) = fallback_cli_logout(&prepared_for_probe) {
+            if let Some(cmd) = fallback_cli_logout(&agent_for_probe, &prepared_for_probe) {
                 return Ok(LogoutOutcome::RunTerminal(cmd));
             }
             Ok(LogoutOutcome::Unsupported)
@@ -353,27 +842,11 @@ fn select_auth_method<'a>(
     methods: &'a [AuthMethod],
     requested: Option<&str>,
 ) -> Result<&'a AuthMethod> {
-    if let Some(requested) = requested {
-        return methods
-            .iter()
-            .find(|method| auth_method_id(method) == Some(requested))
-            .with_context(|| {
-                let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
-                format!(
-                    "Unknown auth method `{requested}`. Available: {}",
-                    available.join(", ")
-                )
-            });
-    }
-    if methods.len() == 1 {
-        return Ok(&methods[0]);
+    if requested.is_some() || methods.len() == 1 {
+        return find_auth_method(methods, requested);
     }
     if !io::stdin().is_terminal() {
-        let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
-        anyhow::bail!(
-            "Multiple auth methods available ({}); pass `--method <id>`",
-            available.join(", ")
-        );
+        return find_auth_method(methods, None);
     }
     println!("Select a login method:");
     for (index, method) in methods.iter().enumerate() {
@@ -565,9 +1038,10 @@ fn derive_terminal_logout(
 }
 
 /// Fallback when an agent advertises neither ACP `logout` nor a terminal login
-/// command: strip the ACP flag from general CLI agents and run `logout`.
-fn fallback_cli_logout(prepared: &PreparedCommand) -> Option<LoginCommand> {
-    if !has_acp_flag(&prepared.acp_args) {
+/// command. Only targets CLIs known to accept a `logout` subcommand — passing
+/// `"logout"` blindly to arbitrary CLIs treats it as an initial chat prompt.
+fn fallback_cli_logout(agent: &str, prepared: &PreparedCommand) -> Option<LoginCommand> {
+    if !has_acp_flag(&prepared.acp_args) || agent != "cursor" {
         return None;
     }
     let mut args = prepared.prefix_args.clone();
@@ -698,7 +1172,7 @@ mod tests {
             acp_args: vec![],
         };
         assert_eq!(fallback_cli_login("antigravity-acp", &pure_acp), None);
-        assert_eq!(fallback_cli_logout(&pure_acp), None);
+        assert_eq!(fallback_cli_logout("antigravity-acp", &pure_acp), None);
     }
 
     #[test]
@@ -732,13 +1206,21 @@ mod tests {
             acp_args: vec!["acp".into()],
         };
         assert_eq!(
-            fallback_cli_logout(&cursor),
+            fallback_cli_logout("cursor", &cursor),
             Some(LoginCommand {
                 env: vec![],
                 program: "/managed/cursor-agent".into(),
                 args: vec!["logout".into()],
             })
         );
+
+        let codebuddy = PreparedCommand {
+            env: vec![],
+            program: "/usr/local/bin/npx".into(),
+            prefix_args: vec!["-y".into(), "@tencent-ai/codebuddy-code@2.187.0".into()],
+            acp_args: vec!["--acp".into()],
+        };
+        assert_eq!(fallback_cli_logout("codebuddy-code", &codebuddy), None);
     }
 
     #[test]
@@ -780,5 +1262,20 @@ mod tests {
             acp_args: vec![],
         };
         assert_eq!(resolve_open_command("codex-acp", &codex, &[]), None);
+    }
+
+    #[test]
+    fn extracts_device_code_and_ignores_localhost_urls() {
+        let output = "Open https://github.com/login/device and enter code ABCD-1234 to continue.";
+        assert_eq!(
+            extract_device_code(output),
+            Some((
+                "https://github.com/login/device".to_string(),
+                "ABCD-1234".to_string()
+            ))
+        );
+
+        let local_only = "Visit http://localhost:1455/auth/callback with code ABCD-1234";
+        assert_eq!(extract_device_code(local_only), None);
     }
 }

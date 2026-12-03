@@ -14,10 +14,11 @@ use agent_client_protocol::{
     schema::{
         ProtocolVersion,
         v1::{
-            AgentCapabilities, AuthMethod, ClientCapabilities as AcpClientCapabilities,
-            CreateElicitationRequest, CreateElicitationResponse, ElicitationAction,
-            ElicitationCapabilities, ElicitationFormCapabilities, ElicitationScope, Implementation,
-            InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, PermissionOptionId,
+            AgentCapabilities, AuthMethod, AuthenticateRequest,
+            ClientCapabilities as AcpClientCapabilities, CreateElicitationRequest,
+            CreateElicitationResponse, ElicitationAction, ElicitationCapabilities,
+            ElicitationFormCapabilities, ElicitationScope, Implementation, InitializeRequest,
+            LoadSessionRequest, Meta, NewSessionRequest, PermissionOptionId,
             RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
             SelectedPermissionOutcome, SessionId, SessionNotification, SessionUpdate,
             SubagentCapabilities,
@@ -70,6 +71,7 @@ pub(super) struct AgentConnection {
     pub(super) connection: ConnectionTo<Agent>,
     pub(super) capabilities: Arc<AgentCapabilities>,
     pub(super) auth_methods: Arc<Vec<AuthMethodInfo>>,
+    pub(super) raw_auth_methods: Arc<Vec<AuthMethod>>,
     pub(super) steering_supported: bool,
     pub(super) generation: u64,
 }
@@ -170,6 +172,25 @@ impl AcpRuntime {
             .as_ref()
             .map(|conn| (*conn.auth_methods).clone())
             .unwrap_or_default()
+    }
+
+    pub(super) async fn raw_auth_methods(&self) -> Vec<AuthMethod> {
+        self.state
+            .lock()
+            .await
+            .connection
+            .as_ref()
+            .map(|conn| (*conn.raw_auth_methods).clone())
+            .unwrap_or_default()
+    }
+
+    pub(super) async fn authenticate(&self, method_id: String) -> Result<()> {
+        let AgentConnection { connection, .. } = self.connection().await?;
+        connection
+            .send_request_to(Agent, AuthenticateRequest::new(method_id))
+            .block_task()
+            .await?;
+        Ok(())
     }
 
     fn spawn_connection(&self, generation: u64) -> tokio::task::JoinHandle<()> {
@@ -367,6 +388,7 @@ impl AcpRuntime {
                     connection: connection.clone(),
                     capabilities: Arc::new(response.agent_capabilities),
                     auth_methods: Arc::new(auth_methods),
+                    raw_auth_methods: Arc::new(response.auth_methods),
                     steering_supported,
                     generation,
                 };
@@ -471,6 +493,7 @@ impl AcpRuntime {
             auth_methods,
             steering_supported,
             generation,
+            ..
         } = tokio::select! {
             result = self.connection() => result?,
             _ = closing.cancelled() => return Ok(None),

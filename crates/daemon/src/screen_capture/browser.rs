@@ -94,17 +94,54 @@ pub(super) async fn connect_browser4agent()
         })
 }
 
-async fn find_tab(peer: &BrowserPeer, tab_id: i64) -> Result<Option<Value>, String> {
+/// Minimal metadata for an open browser tab reported by `browser4agent`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserTab {
+    pub id: i64,
+    pub url: String,
+}
+
+async fn list_tabs(peer: &BrowserPeer) -> Result<Vec<Value>, String> {
     let tabs = call_tool(peer, "list_tabs", json!({})).await?;
     Ok(tool_text(&tabs)
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .and_then(|tabs| {
-            tabs.get("tabs")?
-                .as_array()?
-                .iter()
-                .find(|tab| tab.get("id").and_then(Value::as_i64) == Some(tab_id))
-                .cloned()
-        }))
+        .and_then(|tabs| tabs.get("tabs")?.as_array().cloned())
+        .unwrap_or_default())
+}
+
+async fn find_tab(peer: &BrowserPeer, tab_id: i64) -> Result<Option<Value>, String> {
+    Ok(list_tabs(peer)
+        .await?
+        .into_iter()
+        .find(|tab| tab.get("id").and_then(Value::as_i64) == Some(tab_id)))
+}
+
+/// Lists open tabs from `browser4agent`; returns `None` when `browser4agent`
+/// is not running or unreachable within 2 seconds.
+pub async fn list_browser_tabs() -> Option<Vec<BrowserTab>> {
+    let check = async {
+        let client = connect_browser4agent().await.ok()?;
+        let tabs = list_tabs(client.peer()).await.ok();
+        let _ = client.cancel().await;
+        tabs.map(|items| {
+            items
+                .into_iter()
+                .filter_map(|tab| {
+                    let id = tab.get("id").and_then(Value::as_i64)?;
+                    let url = tab
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    Some(BrowserTab { id, url })
+                })
+                .collect()
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(2), check)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Whether browser4agent on this machine drives the browser holding this tab.

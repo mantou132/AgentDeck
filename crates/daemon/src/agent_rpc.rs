@@ -21,8 +21,9 @@ use self::{
 };
 use crate::{
     acp_agent::{
-        self, AgentSessionManager, PromptOptions, SessionContext, SessionMetaStore,
-        SessionObserver, SessionStateUpdate, SessionSubscriber, TaskInputPush, UserInput,
+        self, AgentSessionManager, PromptOptions, RemoteLoginManager, SessionContext,
+        SessionMetaStore, SessionObserver, SessionStateUpdate, SessionSubscriber, TaskInputPush,
+        UserInput,
     },
     app_data::AppPaths,
     peer::{CallCtx, Peer, RpcError},
@@ -170,6 +171,7 @@ pub struct AgentService {
     /// Scheduled tasks, set once by `init_tasks` when the daemon runs.
     tasks: Arc<OnceLock<Arc<Tasks>>>,
     screen_streams: screen_capture::ScreenStreamManager,
+    logins: RemoteLoginManager,
 }
 
 impl Default for AgentService {
@@ -197,6 +199,7 @@ impl AgentService {
             peers,
             tasks: Arc::default(),
             screen_streams: screen_capture::ScreenStreamManager::default(),
+            logins: RemoteLoginManager::default(),
         }
     }
 
@@ -233,6 +236,7 @@ impl AgentService {
     /// Gracefully close active ACP sessions and terminate managed ACP agent
     /// runtimes.
     pub async fn shutdown(&self) {
+        self.logins.cancel_all();
         self.screen_streams.stop_all();
         if let Some(tasks) = self.tasks.get() {
             tasks.shutdown();
@@ -827,6 +831,51 @@ impl AgentService {
                 }
 
                 Ok(json!({ "ok": true, "agent": agent, "sessionId": session_id }))
+            }
+        });
+
+        let login_sessions = sessions.clone();
+        let login_mgr = self.logins.clone();
+        let login_peers = self.peers.clone();
+        peer.handle("agent_login_start", move |params, _ctx| {
+            let sessions = login_sessions.clone();
+            let logins = login_mgr.clone();
+            let peers = login_peers.clone();
+            async move {
+                let agent = required_agent(&params, "agent_login_start")?;
+                let method_id = non_empty_str(&params, "methodId").map(str::to_string);
+                let allow_browser = render_skills::restricted_features(&HashMap::from([(
+                    "live-screen".to_string(),
+                    "desktop".to_string(),
+                )]))
+                .is_empty();
+                let notify: acp_agent::LoginNotifier = Arc::new(move |update| {
+                    let payload = serde_json::to_value(update).unwrap_or(Value::Null);
+                    let list: Vec<Peer> = peers
+                        .lock()
+                        .expect("lock poisoned")
+                        .values()
+                        .map(|entry| entry.peer.clone())
+                        .collect();
+                    for peer in list {
+                        peer.notify("agent_login_state", payload.clone());
+                    }
+                });
+                let state = logins
+                    .start(sessions, agent, method_id.as_deref(), allow_browser, notify)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                serde_json::to_value(state).map_err(|err| err.to_string())
+            }
+        });
+
+        let cancel_login_mgr = self.logins.clone();
+        peer.handle("agent_login_cancel", move |params, _ctx| {
+            let logins = cancel_login_mgr.clone();
+            async move {
+                let agent = required_agent(&params, "agent_login_cancel")?;
+                let cancelled = logins.cancel(agent);
+                Ok(json!({ "agent": agent, "cancelled": cancelled }))
             }
         });
 
