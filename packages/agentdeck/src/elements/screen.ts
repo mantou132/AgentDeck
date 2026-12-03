@@ -501,12 +501,7 @@ export class DeckScreenPageElement extends GemElement {
       <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
         <tap-navbar slot="header" title=${targetName(this.target, shot)} back default-back></tap-navbar>
         <main class="relative h-full overflow-hidden">
-          <deck-screen-device
-            v-if=${showShot}
-            class=${error ? 'opacity-40' : ''}
-            .shot=${shot}
-            @tap=${this.#onTap}
-          ></deck-screen-device>
+          <deck-screen-device v-if=${showShot && !error} .shot=${shot} @tap=${this.#onTap}></deck-screen-device>
           <deck-loading v-else-if=${!error} label=${i18n.get('screen.loading')}></deck-loading>
           <deck-error
             v-if=${!!error}
