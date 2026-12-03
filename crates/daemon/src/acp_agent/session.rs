@@ -98,6 +98,7 @@ pub(super) async fn run_session_actor(
         mut disconnects,
         generation: connection_generation,
         close_supported,
+        list_supported,
         steering_supported,
     } = match started {
         Ok(started) => started,
@@ -121,6 +122,7 @@ pub(super) async fn run_session_actor(
         meta.record_created(
             &runtime.agent,
             &ready.session_id,
+            (!list_supported).then_some(cwd_str.as_str()),
             ready.title.as_deref(),
             &updated_at,
         )

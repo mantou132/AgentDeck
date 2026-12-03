@@ -64,6 +64,7 @@ pub(super) struct StartedSession {
     pub(super) disconnects: watch::Receiver<u64>,
     pub(super) generation: u64,
     pub(super) close_supported: bool,
+    pub(super) list_supported: bool,
     pub(super) steering_supported: bool,
 }
 
@@ -484,6 +485,7 @@ impl AcpRuntime {
             disconnects: self.disconnects.subscribe(),
             generation,
             close_supported: capabilities.session_capabilities.close.is_some(),
+            list_supported: capabilities.session_capabilities.list.is_some(),
             steering_supported,
         })
     }

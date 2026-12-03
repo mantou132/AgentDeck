@@ -1107,7 +1107,7 @@ impl AgentSessionManager {
             ..
         } = self.runtime(agent).connection().await?;
         if capabilities.session_capabilities.list.is_none() {
-            anyhow::bail!("{agent} does not support listing sessions");
+            return Ok(self.meta.list_sessions(agent, cwd.as_deref()));
         }
         let mut request = ListSessionsRequest::new();
         if let Some(cwd) = cwd {
@@ -1203,9 +1203,11 @@ impl AgentSessionManager {
                 .and_then(|session| session.status.borrow().title.clone());
             live_title.or_else(|| self.meta.get(agent, session_id).title)
         };
+        let resolved_cwd = resolve_cwd(cwd)?;
+        let cwd_str = resolved_cwd.to_string_lossy().into_owned();
         let request = ForkSessionRequest::new(
             SessionId::from(session_id.to_string()),
-            resolve_cwd(cwd)?,
+            resolved_cwd,
         )
         .meta(serde_json::Map::from_iter([(
             // ACP has no fork point yet; claude-agent-acp reads the one
@@ -1220,9 +1222,17 @@ impl AgentSessionManager {
         let forked_id = response.session_id.to_string();
         let title = parent_title.map(|t| format!("{t} (fork)"));
         let updated_at = meta::now_iso();
-        let recorded = self
-            .meta
-            .record_created(agent, &forked_id, title.as_deref(), &updated_at);
+        let recorded = self.meta.record_created(
+            agent,
+            &forked_id,
+            capabilities
+                .session_capabilities
+                .list
+                .is_none()
+                .then_some(cwd_str.as_str()),
+            title.as_deref(),
+            &updated_at,
+        );
         Ok(ForkedSession {
             session_id: forked_id,
             title: recorded.title,

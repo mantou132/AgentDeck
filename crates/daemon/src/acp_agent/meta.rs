@@ -22,6 +22,8 @@ fn is_false(value: &bool) -> bool {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SessionMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
@@ -33,7 +35,11 @@ pub(crate) struct SessionMeta {
 
 impl SessionMeta {
     fn is_empty(&self) -> bool {
-        self.title.is_none() && self.updated_at.is_none() && !self.deleted && !self.unread
+        self.cwd.is_none()
+            && self.title.is_none()
+            && self.updated_at.is_none()
+            && !self.deleted
+            && !self.unread
     }
 }
 
@@ -91,6 +97,7 @@ impl SessionMetaStore {
         &self,
         agent: &str,
         session_id: &str,
+        cwd: Option<&str>,
         title: Option<&str>,
         updated_at: &str,
     ) -> SessionMeta {
@@ -98,6 +105,12 @@ impl SessionMetaStore {
             let mut changed = false;
             if entry.deleted {
                 entry.deleted = false;
+                changed = true;
+            }
+            if let Some(cwd) = cwd.filter(|c| !c.is_empty())
+                && entry.cwd.as_deref() != Some(cwd)
+            {
+                entry.cwd = Some(cwd.to_string());
                 changed = true;
             }
             if let Some(clean) = title.and_then(|t| clean_title(Some(t)))
@@ -172,16 +185,86 @@ impl SessionMetaStore {
     /// underlying ACP agent does not support or honor `session/delete`.
     pub fn mark_deleted(&self, agent: &str, session_id: &str) {
         self.update(agent, session_id, |entry| {
-            if entry.deleted && entry.title.is_none() && entry.updated_at.is_none() && !entry.unread
+            if entry.deleted
+                && entry.cwd.is_none()
+                && entry.title.is_none()
+                && entry.updated_at.is_none()
+                && !entry.unread
             {
                 return false;
             }
             entry.deleted = true;
+            entry.cwd = None;
             entry.title = None;
             entry.updated_at = None;
             entry.unread = false;
             true
         });
+    }
+
+    /// Build a `session/list`-shaped JSON response from daemon-recorded
+    /// sessions for agents that do not support ACP `session/list`.
+    pub fn list_sessions(&self, agent: &str, cwd: Option<&std::path::Path>) -> serde_json::Value {
+        let cwd_filter = cwd.map(|path| path.to_string_lossy());
+        let guard = self.data.lock().expect("session meta lock poisoned");
+        let Some(stored) = guard.get(agent) else {
+            return serde_json::json!({ "sessions": [] });
+        };
+
+        let mut entries: Vec<(&String, &SessionMeta)> = stored
+            .iter()
+            .filter(|(_, meta)| !meta.deleted)
+            .filter(|(_, meta)| match cwd_filter.as_deref() {
+                Some(filter) => meta.cwd.as_deref() == Some(filter),
+                None => true,
+            })
+            .collect();
+
+        entries.sort_by(|(id_a, meta_a), (id_b, meta_b)| {
+            let ts_a = meta_a
+                .updated_at
+                .as_deref()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok());
+            let ts_b = meta_b
+                .updated_at
+                .as_deref()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok());
+            ts_b.cmp(&ts_a)
+                .then_with(|| meta_b.updated_at.cmp(&meta_a.updated_at))
+                .then_with(|| id_a.cmp(id_b))
+        });
+
+        let sessions: Vec<serde_json::Value> = entries
+            .into_iter()
+            .map(|(session_id, meta)| {
+                let mut obj = serde_json::Map::new();
+                obj.insert(
+                    "sessionId".to_string(),
+                    serde_json::Value::String(session_id.clone()),
+                );
+                if let Some(cwd) = &meta.cwd {
+                    obj.insert("cwd".to_string(), serde_json::Value::String(cwd.clone()));
+                }
+                if let Some(title) = &meta.title {
+                    obj.insert(
+                        "title".to_string(),
+                        serde_json::Value::String(title.clone()),
+                    );
+                }
+                if let Some(updated_at) = &meta.updated_at {
+                    obj.insert(
+                        "updatedAt".to_string(),
+                        serde_json::Value::String(updated_at.clone()),
+                    );
+                }
+                if meta.unread {
+                    obj.insert("unread".to_string(), serde_json::Value::Bool(true));
+                }
+                serde_json::Value::Object(obj)
+            })
+            .collect();
+
+        serde_json::json!({ "sessions": sessions })
     }
 
     /// Filter soft-deleted sessions and backfill missing/placeholder titles,
@@ -456,12 +539,14 @@ mod tests {
         store.record_created(
             "antigravity-acp",
             "s1",
+            Some("/repo"),
             Some("支持 DeepSeek harness 吗"),
             "2026-11-27T21:08:10.000Z",
         );
         store.record_created(
             "antigravity-acp",
             "s2",
+            Some("/repo"),
             Some("Old title"),
             "2026-11-26T00:00:00.000Z",
         );
@@ -506,6 +591,7 @@ mod tests {
         store.record_created(
             "antigravity-acp",
             "s1",
+            Some("/repo"),
             Some("Hello"),
             "2026-11-27T10:00:00Z",
         );
@@ -518,6 +604,7 @@ mod tests {
         assert_eq!(
             reloaded.get("antigravity-acp", "s1"),
             SessionMeta {
+                cwd: Some("/repo".to_string()),
                 title: Some("Hello".to_string()),
                 updated_at: Some("2026-11-27T10:00:00Z".to_string()),
                 deleted: false,
@@ -541,5 +628,46 @@ mod tests {
             title_from_user_chunk(&update).as_deref(),
             Some("帮我查一下日志")
         );
+    }
+
+    #[test]
+    fn list_sessions_orders_by_updated_at_filters_cwd_and_skips_deleted() {
+        let store = SessionMetaStore::in_memory();
+        store.record_created(
+            "codebuddy-code",
+            "s1",
+            Some("/repo-a"),
+            Some("First"),
+            "2026-11-27T10:00:00Z",
+        );
+        store.record_created(
+            "codebuddy-code",
+            "s2",
+            Some("/repo-b"),
+            Some("Second"),
+            "2026-11-28T10:00:00Z",
+        );
+        store.record_created(
+            "codebuddy-code",
+            "s3",
+            Some("/repo-a"),
+            Some("Deleted"),
+            "2026-11-29T10:00:00Z",
+        );
+        store.set_unread("codebuddy-code", "s2", true);
+        store.mark_deleted("codebuddy-code", "s3");
+
+        let all = store.list_sessions("codebuddy-code", None);
+        let sessions = all["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0]["sessionId"], "s2");
+        assert_eq!(sessions[0]["cwd"], "/repo-b");
+        assert_eq!(sessions[0]["unread"], true);
+        assert_eq!(sessions[1]["sessionId"], "s1");
+
+        let filtered = store.list_sessions("codebuddy-code", Some(std::path::Path::new("/repo-a")));
+        let filtered_sessions = filtered["sessions"].as_array().unwrap();
+        assert_eq!(filtered_sessions.len(), 1);
+        assert_eq!(filtered_sessions[0]["sessionId"], "s1");
     }
 }
