@@ -1,6 +1,7 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
+import { invalidatePreviewCache, syncPreviewFile } from 'src/agent/preview';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getCodeLang, getMediaKind, getMimeType, isSmallTextFile, type MediaKind } from 'src/lib/file-preview';
@@ -83,12 +84,18 @@ export class DeckFileViewerElement extends GemElement {
       this.#state({ loading: false, error: message });
     };
     if (mediaKind) {
+      const isRetry = this.#state.revision > 0;
       // A 1-byte range validates the file and resolves its canonical host path without hitting the 8 MiB whole-file cap;
       // the preview protocol then streams chunks by HTTP Range. Without that protocol, fall back to a Blob URL.
       agentApi.readRawFile(this.path, previewSupported ? [0, 1] : undefined, this.cwd).then((raw) => {
         if (!active) return;
         let url: string;
         if (previewSupported) {
+          if (isRetry) {
+            invalidatePreviewCache(raw.path);
+          } else {
+            syncPreviewFile(raw.path, raw.size, raw.mtime);
+          }
           url = toPreviewUrl(raw.path);
         } else {
           objectUrl = URL.createObjectURL(new Blob([raw.data], { type: getMimeType(raw.path) }));

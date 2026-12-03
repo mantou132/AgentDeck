@@ -147,7 +147,20 @@ pub(super) fn browse_files(
 const FILE_READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// A regular file under the size limit, or an error naming why it can't be
 /// read.
-fn resolve_file(path: &str, cwd: Option<&Path>, len_limit: bool) -> Result<(PathBuf, u64), String> {
+fn file_mtime_ms(metadata: &std::fs::Metadata) -> Option<u64> {
+    let duration = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(duration.as_millis()).ok()
+}
+
+fn resolve_file(
+    path: &str,
+    cwd: Option<&Path>,
+    len_limit: bool,
+) -> Result<(PathBuf, u64, Option<u64>), String> {
     let base_dir = resolve_base_dir(path, cwd)?;
     let resolved = resolve_directory_path(path.trim(), &base_dir);
     let metadata = std::fs::metadata(&resolved)
@@ -165,18 +178,19 @@ fn resolve_file(path: &str, cwd: Option<&Path>, len_limit: bool) -> Result<(Path
             metadata.len()
         ));
     }
-    Ok((resolved, metadata.len()))
+    Ok((resolved, metadata.len(), file_mtime_ms(&metadata)))
 }
 
 /// Any file's bytes for clients serving files verbatim, like the App's preview
 /// protocol. `range` (offset, length) reads one slice, so large media can be
-/// streamed by HTTP Range requests; the result carries the full `size`.
+/// streamed by HTTP Range requests; the result carries the full `size` and
+/// `mtime`.
 pub(super) fn read_raw_file(
     path: &str,
     cwd: Option<&Path>,
     range: Option<(u64, u64)>,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
-    let (resolved, size) = resolve_file(path, cwd, range.is_none())?;
+    let (resolved, size, mtime) = resolve_file(path, cwd, range.is_none())?;
     let read_err = |err: std::io::Error| format!("Failed to read {}: {err}", resolved.display());
     let bytes = match range {
         None => std::fs::read(&resolved).map_err(read_err)?,
@@ -197,7 +211,7 @@ pub(super) fn read_raw_file(
     };
     let path = resolved.to_string_lossy();
     Ok((
-        json!({ "path": path, "type": "binary", "size": size }),
+        json!({ "path": path, "type": "binary", "size": size, "mtime": mtime }),
         Some(bytes),
     ))
 }
@@ -207,7 +221,7 @@ pub(super) fn read_remote_file(
     path: &str,
     cwd: Option<&Path>,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
-    let (resolved, _) = resolve_file(path, cwd, true)?;
+    let (resolved, _, _) = resolve_file(path, cwd, true)?;
     let bytes = std::fs::read(&resolved)
         .map_err(|err| format!("Failed to read {}: {err}", resolved.display()))?;
     let path = resolved.to_string_lossy().into_owned();

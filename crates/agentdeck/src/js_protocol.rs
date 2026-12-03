@@ -22,7 +22,7 @@ use tauri::{
     Manager, Runtime, State, UriSchemeContext, UriSchemeResponder,
     http::{
         Request, Response, StatusCode,
-        header::{ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, RANGE},
+        header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE},
     },
     ipc::Channel,
 };
@@ -181,6 +181,7 @@ pub fn js_protocol_respond(
             CONTENT_TYPE,
             content_type.unwrap_or_else(|| guess_content_type(&path)),
         )
+        .header(CONTENT_LENGTH, body.len())
         .header(ACCEPT_RANGES, "bytes");
     response = match (offset, size) {
         (Some(offset), Some(size)) if status == 200 && offset >= size => {

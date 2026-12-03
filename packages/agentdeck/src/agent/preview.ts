@@ -5,6 +5,7 @@ import { getMimeType } from 'src/lib/file-preview';
 import { serve } from 'src/lib/js-protocol';
 import { escapeHtml } from 'src/lib/markdown';
 import { PREVIEW_SCHEME, previewSupported, resolvePreviewPath } from 'src/lib/preview';
+import { RangeChunkCache } from 'src/lib/range-cache';
 import { getSafeAreaScript } from 'src/lib/safe-area';
 import { agentdeckStore, isConnecting } from 'src/state/store';
 
@@ -57,14 +58,34 @@ const readHostFile = async (path: string, range?: [number, number]) => {
   }
 };
 
+const rangeCache = new RangeChunkCache({
+  readChunk: (path, offset, length) => readHostFile(path, [offset, length]),
+});
+
+export const syncPreviewFile = (path: string, size: number, mtime?: number) => {
+  rangeCache.syncFile(path, size, mtime);
+};
+
+export const invalidatePreviewCache = (path: string) => {
+  rangeCache.invalidate(path);
+};
+
 /** Answers the `agentdeck-preview` protocol with host files read over Relay. */
 export const startPreviewServer = async () => {
   if (!previewSupported) return;
+  let lastRelayId = agentdeckStore.settings.relayId;
+  connect(agentdeckStore, () => {
+    const relayId = agentdeckStore.settings.relayId;
+    if (relayId !== lastRelayId) {
+      lastRelayId = relayId;
+      rangeCache.clear();
+    }
+  });
   await serve(PREVIEW_SCHEME, async ({ url, host, pathname, range }) => {
     const { path, safeArea } = resolvePreviewPath(host, pathname) || {};
     try {
       if (!path) throw new Error(url);
-      const { data, size } = await readHostFile(path, range && [range.offset, range.length]);
+      const { data, size } = range ? await rangeCache.read(path, range.offset, range.length) : await readHostFile(path);
       const body = safeArea && !range && /\.html?$/i.test(path) ? injectSafeArea(data) : data;
       return { body, size, contentType: getMimeType(path) || undefined };
     } catch (error) {
