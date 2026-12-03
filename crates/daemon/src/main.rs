@@ -117,6 +117,22 @@ enum Commands {
         /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`)
         agent: String,
     },
+    /// Open an ACP agent's interactive CLI using its managed binary
+    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
+    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
+    #[command(arg(
+        clap::Arg::new("features")
+            .long("features")
+            .hide(true)
+            .value_parser(parse_features)
+    ))]
+    Open {
+        /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`, `free`)
+        agent: String,
+        /// Extra arguments forwarded to the agent CLI
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Configure automatic sleep prevention, or show its current status
     #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
     #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
@@ -409,6 +425,9 @@ async fn main() -> Result<()> {
         Some(Commands::Logout { agent }) => {
             acp_agent::logout_agent(&agent).await?;
         }
+        Some(Commands::Open { agent, args }) => {
+            acp_agent::open_agent(&agent, &args).await?;
+        }
     }
 
     Ok(())
@@ -662,6 +681,19 @@ mod tests {
             Some(Commands::Logout { agent }) if agent == "claude-acp"
         ));
         let help = Cli::try_parse_from(["agentdeckd", "logout", "--help"]).unwrap_err();
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(!help.to_string().contains("--relay-url"));
+        assert!(!help.to_string().contains("--pairing-id"));
+        assert!(!help.to_string().contains("--features"));
+
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "open", "claude-acp", "--version"])
+                .unwrap()
+                .command,
+            Some(Commands::Open { agent, args })
+                if agent == "claude-acp" && args == vec!["--version"]
+        ));
+        let help = Cli::try_parse_from(["agentdeckd", "open", "--help"]).unwrap_err();
         assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
         assert!(!help.to_string().contains("--relay-url"));
         assert!(!help.to_string().contains("--pairing-id"));

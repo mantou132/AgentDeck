@@ -221,6 +221,30 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
     }
 }
 
+/// Launch `agent`'s interactive CLI in the current terminal using the daemon's
+/// managed binary / package, forwarding any extra `args`. Fails cleanly for
+/// ACP-only adapters that do not bundle an interactive CLI.
+pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
+    catalog::refresh_registry();
+    let agent_id = agent.to_string();
+    let command = tokio::task::spawn_blocking(move || {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {
+            println!("Installing {agent_id}...");
+        })
+    })
+    .await
+    .context("agent preparation task failed")??;
+
+    let prepared = split_prepared_command(&command)?;
+    let Some(cmd) = resolve_open_command(agent, &prepared, args) else {
+        anyhow::bail!(
+            "{agent} is an ACP-only adapter and does not include an interactive CLI. Use \
+             `agentdeckd login {agent}` to sign in."
+        );
+    };
+    run_foreground(agent, &cmd)
+}
+
 fn run_foreground(agent: &str, cmd: &LoginCommand) -> Result<()> {
     let mut command = Command::new(&cmd.program);
     command
@@ -465,19 +489,48 @@ fn resolve_terminal_login(prepared: &PreparedCommand, method: &AuthMethod) -> Op
     }
 }
 
+fn has_acp_flag(args: &[String]) -> bool {
+    args.iter()
+        .any(|arg| matches!(arg.as_str(), "acp" | "--acp" | "--acp=true"))
+        || args
+            .windows(2)
+            .any(|pair| pair[0] == "agent" && pair[1] == "stdio")
+}
+
+/// Resolves an interactive CLI command for `agentdeckd open <agent> [args...]`.
+fn resolve_open_command(
+    agent: &str,
+    prepared: &PreparedCommand,
+    extra_args: &[String],
+) -> Option<LoginCommand> {
+    if has_acp_flag(&prepared.acp_args) {
+        let mut args = prepared.prefix_args.clone();
+        args.extend(extra_args.iter().cloned());
+        return Some(LoginCommand {
+            env: prepared.env.clone(),
+            program: prepared.program.clone(),
+            args,
+        });
+    }
+    // `claude-agent-acp` bundles the full Claude Code CLI behind `--cli`.
+    if agent == "claude-acp" {
+        let mut args = prepared.prefix_args.clone();
+        args.push("--cli".to_string());
+        args.extend(extra_args.iter().cloned());
+        return Some(LoginCommand {
+            env: prepared.env.clone(),
+            program: prepared.program.clone(),
+            args,
+        });
+    }
+    None
+}
+
 /// Fallback when an agent advertises no `authMethods`: if it is a general CLI
 /// launched with an ACP flag (`acp`, `--acp`, `--acp=true`, `agent stdio`),
 /// strip the ACP flag and launch it interactively.
 fn fallback_cli_login(agent: &str, prepared: &PreparedCommand) -> Option<LoginCommand> {
-    let has_acp_flag = prepared
-        .acp_args
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "acp" | "--acp" | "--acp=true"))
-        || prepared
-            .acp_args
-            .windows(2)
-            .any(|pair| pair[0] == "agent" && pair[1] == "stdio");
-    if !has_acp_flag {
+    if !has_acp_flag(&prepared.acp_args) {
         return None;
     }
     let mut args = prepared.prefix_args.clone();
@@ -514,15 +567,7 @@ fn derive_terminal_logout(
 /// Fallback when an agent advertises neither ACP `logout` nor a terminal login
 /// command: strip the ACP flag from general CLI agents and run `logout`.
 fn fallback_cli_logout(prepared: &PreparedCommand) -> Option<LoginCommand> {
-    let has_acp_flag = prepared
-        .acp_args
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "acp" | "--acp" | "--acp=true"))
-        || prepared
-            .acp_args
-            .windows(2)
-            .any(|pair| pair[0] == "agent" && pair[1] == "stdio");
-    if !has_acp_flag {
+    if !has_acp_flag(&prepared.acp_args) {
         return None;
     }
     let mut args = prepared.prefix_args.clone();
@@ -694,5 +739,46 @@ mod tests {
                 args: vec!["logout".into()],
             })
         );
+    }
+
+    #[test]
+    fn resolves_open_command_for_cli_and_claude_and_rejects_acp_only() {
+        let opencode = PreparedCommand {
+            env: vec![],
+            program: "/managed/opencode".into(),
+            prefix_args: vec![],
+            acp_args: vec!["acp".into()],
+        };
+        assert_eq!(
+            resolve_open_command("opencode", &opencode, &["models".into()]),
+            Some(LoginCommand {
+                env: vec![],
+                program: "/managed/opencode".into(),
+                args: vec!["models".into()],
+            })
+        );
+
+        let claude = PreparedCommand {
+            env: vec![],
+            program: "/managed/claude-agent-acp".into(),
+            prefix_args: vec![],
+            acp_args: vec![],
+        };
+        assert_eq!(
+            resolve_open_command("claude-acp", &claude, &["--version".into()]),
+            Some(LoginCommand {
+                env: vec![],
+                program: "/managed/claude-agent-acp".into(),
+                args: vec!["--cli".into(), "--version".into()],
+            })
+        );
+
+        let codex = PreparedCommand {
+            env: vec![],
+            program: "/usr/local/bin/npx".into(),
+            prefix_args: vec!["-y".into(), "@agentclientprotocol/codex-acp@2.12.1".into()],
+            acp_args: vec![],
+        };
+        assert_eq!(resolve_open_command("codex-acp", &codex, &[]), None);
     }
 }

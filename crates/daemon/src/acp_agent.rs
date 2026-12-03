@@ -37,7 +37,7 @@ mod session;
 mod lifecycle_tests;
 
 pub use catalog::custom_agent_list;
-pub use login::{login_agent, logout_agent};
+pub use login::{login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
 use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};
