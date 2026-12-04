@@ -202,6 +202,20 @@ fn parse_meta_terminal_auth(
     Some((command, args, env))
 }
 
+fn flag_name(arg: &str) -> &str {
+    arg.split('=').next().unwrap_or(arg)
+}
+
+/// Whether `args` set a flag that `launch_args` also set, compared by name
+/// (the part before `=`).
+fn restates_flag(args: &[String], launch_args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        launch_args
+            .iter()
+            .any(|launch| flag_name(arg) == flag_name(launch))
+    })
+}
+
 /// Resolves a terminal login command from either ACP `AuthMethod::Terminal` or
 /// `_meta["terminal-auth"]`, substituting the provisioned binary when the
 /// advertised command is a short name matching it.
@@ -217,6 +231,12 @@ pub(super) fn resolve_terminal_login(
             }
             let mut args = prepared.prefix_args.clone();
             if !terminal.args.is_empty() {
+                // Terminal auth args append to the whole agent invocation
+                // (e.g. `kimi-code acp --login`), unless they restate an ACP
+                // launch flag (junie's `--acp=false`), which then replaces it.
+                if !restates_flag(&terminal.args, &prepared.acp_args) {
+                    args.extend(prepared.acp_args.iter().cloned());
+                }
                 args.extend(terminal.args.iter().cloned());
             } else if let Some((_, meta_args, meta_env)) =
                 parse_meta_terminal_auth(terminal.meta.as_ref())
@@ -418,6 +438,58 @@ mod tests {
                     "login".into(),
                     "--claudeai".into(),
                 ],
+            }
+        );
+
+        // Terminal args follow the whole launch command, ACP args included.
+        let kimi: AuthMethod = serde_json::from_value(serde_json::json!({
+            "id": "login",
+            "name": "Login with Kimi account",
+            "type": "terminal",
+            "args": ["--login"]
+        }))
+        .unwrap();
+        let prepared = PreparedCommand {
+            env: vec![],
+            program: "/usr/local/bin/npx".into(),
+            prefix_args: vec!["-y".into(), "@moonshot-ai/kimi-code@2.8.1".into()],
+            acp_args: vec!["acp".into()],
+        };
+        assert_eq!(
+            resolve_terminal_login(&prepared, &kimi).unwrap(),
+            LoginCommand {
+                env: vec![],
+                program: "/usr/local/bin/npx".into(),
+                args: vec![
+                    "-y".into(),
+                    "@moonshot-ai/kimi-code@2.8.1".into(),
+                    "acp".into(),
+                    "--login".into(),
+                ],
+            }
+        );
+
+        // A restated ACP flag replaces the launch flag instead of following it.
+        let junie: AuthMethod = serde_json::from_value(serde_json::json!({
+            "id": "junie-cli",
+            "name": "Junie CLI (interactive)",
+            "type": "terminal",
+            "args": ["--acp=false"],
+            "env": {"JUNIE_HOME": "/Users/me/.junie"}
+        }))
+        .unwrap();
+        let prepared = PreparedCommand {
+            env: vec![],
+            program: "/managed/junie".into(),
+            prefix_args: vec![],
+            acp_args: vec!["--acp=true".into()],
+        };
+        assert_eq!(
+            resolve_terminal_login(&prepared, &junie).unwrap(),
+            LoginCommand {
+                env: vec![("JUNIE_HOME".into(), "/Users/me/.junie".into())],
+                program: "/managed/junie".into(),
+                args: vec!["--acp=false".into()],
             }
         );
 

@@ -35,8 +35,7 @@ agentdeckd open claude-acp --version        # launch the agent's interactive CLI
 
 `login` and `open` use the daemon's managed binary or package, not whatever is on your `PATH`, so the version you sign in to is the version the app runs. Launcher prefixes such as `npx -y <pkg>`, `uvx <pkg>` and `cmd /D /C <script>` are preserved.
 
-- `login` prefers the ACP `authMethods` the agent advertises. A terminal method is executed with the managed binary; an API-key method prompts on the terminal.
-- If the agent advertises none, `login` falls back to its interactive CLI. Cursor automatically gets a `login` subcommand; other agents are opened as-is so you can finish signing in by hand.
+- `login` prefers the ACP `authMethods` the agent advertises. A terminal method is executed with the managed binary, its arguments appended to the agent's full launch command (for example `kimi-code acp --login`); an API-key method prompts on the terminal.- If the agent advertises none, `login` falls back to its interactive CLI. Cursor automatically gets a `login` subcommand; other agents are opened as-is so you can finish signing in by hand.
 - `logout` uses the ACP `logout` request when advertised. Otherwise it derives a command from the terminal login arguments (`login` becomes `logout`), and only Cursor gets a blind `logout` subcommand.
 - `open` strips the ACP arguments and launches the interactive CLI. ACP-only adapters that do not bundle one report an error and point you to `login`.
 

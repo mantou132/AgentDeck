@@ -28,6 +28,7 @@ use self::command::{
     needs_api_key, resolve_open_command, resolve_terminal_login, split_prepared_command,
 };
 use super::{catalog, prepare_agent_command};
+use crate::ui;
 
 enum ProbeOutcome {
     /// Authenticate inside the already-connected ACP session (`authenticate`).
@@ -121,7 +122,7 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
         .await
         .with_context(|| format!("failed to connect to ACP agent for login ({launch_line})"))?;
 
-    match outcome {
+    let result = match outcome {
         ProbeOutcome::Authenticated => {
             println!("Signed in to {agent}.");
             Ok(())
@@ -137,6 +138,22 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
                 );
             }
         }
+    };
+    if result.is_ok() {
+        print_restart_hint();
+    }
+    result
+}
+
+/// A CLI sign-in runs outside the daemon, whose running agent process keeps
+/// the previous credentials until it restarts.
+fn print_restart_hint() {
+    if crate::daemon::InstanceLock::check_running()
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        ui::note("Run `agentdeckd restart` so the running daemon picks up the new sign-in.");
     }
 }
 
