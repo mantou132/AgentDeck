@@ -7,7 +7,7 @@
 //! notes agents write while using it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Component, Path, PathBuf},
     sync::{Mutex, OnceLock},
@@ -76,9 +76,9 @@ pub struct SkillBundle {
     pub files: HashMap<String, String>,
 }
 
-/// Skill locations agents scan in additional directories: Codex reads
-/// `.agents/skills`, Claude Code reads `.claude/skills`.
-const SKILL_ROOTS: &[&str] = &[".agents/skills", ".claude/skills"];
+/// Skill locations agents scan in additional directories. Aliases point to
+/// the canonical `.agents/skills` root to avoid storing duplicate files.
+const SKILL_ROOTS: &[&str] = &[".agents/skills", ".claude/skills", ".github/skills"];
 
 const LEARNED_PLACEHOLDER: &str = "{{LEARNED_PATH}}";
 
@@ -113,6 +113,76 @@ fn learned_dir(root: &Path, skill: &str) -> PathBuf {
     root.join("learned").join(skill)
 }
 
+/// Relative symlink target from an alias root (`.claude/skills`,
+/// `.github/skills`) to the canonical `.agents/skills` directory beside it.
+const ALIAS_SKILL_ROOT_TARGET: &str = "../.agents/skills";
+
+fn create_skill_root_alias(alias: &Path, canonical: &Path) -> Result<()> {
+    if alias.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    fs::create_dir_all(alias.parent().context("skill alias has no parent")?)?;
+    create_skill_root_alias_impl(alias, canonical)
+}
+
+#[cfg(unix)]
+fn create_skill_root_alias_impl(alias: &Path, _canonical: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(ALIAS_SKILL_ROOT_TARGET, alias)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn create_skill_root_alias_impl(alias: &Path, canonical: &Path) -> Result<()> {
+    // Symlink keeps the portable relative target; the copy fallback must
+    // read `canonical` (absolute), never the relative symlink string.
+    if let Err(symlink_error) = std::os::windows::fs::symlink_dir(ALIAS_SKILL_ROOT_TARGET, alias) {
+        copy_dir(canonical, alias).with_context(|| {
+            format!("failed to create skill alias ({symlink_error}) or copy its files")
+        })?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn copy_dir(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let target_path = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target_path)?;
+        } else {
+            fs::copy(entry.path(), target_path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Creates any missing alias roots under an installed version so upgraded
+/// daemons pick up new roots (e.g. `.github/skills`) without re-downloading.
+fn ensure_skill_root_aliases(version: &Path) -> Result<()> {
+    let entries = match fs::read_dir(version) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let skill_dir = entry.path();
+        if !skill_dir.is_dir() {
+            continue;
+        }
+        let canonical = skill_dir.join(SKILL_ROOTS[0]);
+        if !canonical.is_dir() {
+            continue;
+        }
+        for alias_root in &SKILL_ROOTS[1..] {
+            create_skill_root_alias(&skill_dir.join(alias_root), &canonical)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether the declared version is installed; an installed one becomes the
 /// current version. Drops the enabled skills this host doesn't offer.
 pub fn select(selection: &mut SkillSelection) -> bool {
@@ -123,9 +193,10 @@ pub fn select(selection: &mut SkillSelection) -> bool {
     let Some(hash) = selection.hash.as_deref() else {
         return true;
     };
-    let installed = skills_dir()
-        .and_then(|root| version_dir(&root, hash))
-        .is_ok_and(|dir| dir.is_dir());
+    let installed = match skills_dir().and_then(|root| version_dir(&root, hash)) {
+        Ok(dir) if dir.is_dir() => ensure_skill_root_aliases(&dir).is_ok(),
+        _ => false,
+    };
     if installed {
         *CURRENT.lock().expect("lock poisoned") = Some(hash.to_string());
     }
@@ -136,13 +207,14 @@ fn write_bundle(root: &Path, bundle: &SkillBundle) -> Result<()> {
     let _guard = INSTALL_LOCK.lock().expect("lock poisoned");
     let target = version_dir(root, &bundle.hash)?;
     if target.is_dir() {
-        return Ok(());
+        return ensure_skill_root_aliases(&target);
     }
     let staging = root.join("versions").join(format!(".{}", bundle.hash));
     match fs::remove_dir_all(&staging) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
         _ => {}
     }
+    let mut skills = HashSet::new();
     for (path, contents) in &bundle.files {
         let path = Path::new(path);
         if !path.components().all(|c| matches!(c, Component::Normal(_))) {
@@ -153,6 +225,7 @@ fn write_bundle(root: &Path, bundle: &SkillBundle) -> Result<()> {
             .next()
             .and_then(|c| c.as_os_str().to_str())
             .context("empty skill file path")?;
+        skills.insert(skill.to_string());
         let rest = components.as_path();
         let contents = if contents.contains(LEARNED_PLACEHOLDER) {
             let learned = learned_dir(root, skill);
@@ -164,10 +237,18 @@ fn write_bundle(root: &Path, bundle: &SkillBundle) -> Result<()> {
         } else {
             contents.clone()
         };
-        for skill_root in SKILL_ROOTS {
-            let file = staging.join(skill).join(skill_root).join(skill).join(rest);
-            fs::create_dir_all(file.parent().context("skill file without parent")?)?;
-            fs::write(file, &contents)?;
+        let file = staging
+            .join(skill)
+            .join(SKILL_ROOTS[0])
+            .join(skill)
+            .join(rest);
+        fs::create_dir_all(file.parent().context("skill file without parent")?)?;
+        fs::write(file, &contents)?;
+    }
+    for skill in skills {
+        let canonical = staging.join(&skill).join(SKILL_ROOTS[0]);
+        for alias_root in &SKILL_ROOTS[1..] {
+            create_skill_root_alias(&staging.join(&skill).join(alias_root), &canonical)?;
         }
     }
     fs::rename(&staging, &target)?;
@@ -275,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn installs_versions_for_codex_and_claude() {
+    fn installs_versions_for_supported_agents() {
         let root = std::env::temp_dir().join(format!("agentdeck-skills-{}", std::process::id()));
         let bundle = SkillBundle {
             hash: "abc".to_string(),
@@ -298,6 +379,15 @@ mod tests {
             assert_eq!(fs::read_to_string(chart).unwrap(), "chart");
             let app = version.join("app").join(skill_root).join("app");
             assert!(app.join("template/.gitignore").is_file());
+        }
+        #[cfg(unix)]
+        for alias_root in &SKILL_ROOTS[1..] {
+            assert!(
+                fs::symlink_metadata(version.join("chart").join(alias_root))
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
         }
         let job = fs::read_to_string(version.join("job/.claude/skills/job/SKILL.md")).unwrap();
         let learned = learned_dir(&root, "job");
@@ -357,6 +447,42 @@ mod tests {
         assert!(
             root.join("versions/samehash/skill0/.agents/skills/skill0/SKILL.md")
                 .is_file()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backfills_missing_alias_roots_on_existing_version() {
+        let root =
+            std::env::temp_dir().join(format!("agentdeck-skills-backfill-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let version = root.join("versions/oldhash");
+        let canonical = version.join("chart").join(SKILL_ROOTS[0]).join("chart");
+        fs::create_dir_all(&canonical).unwrap();
+        fs::write(canonical.join("SKILL.md"), "chart").unwrap();
+        // Pre-alias install: only the canonical root exists.
+        assert!(!version.join("chart/.github/skills").exists());
+
+        write_bundle(
+            &root,
+            &SkillBundle {
+                hash: "oldhash".to_string(),
+                files: HashMap::from([("chart/SKILL.md".to_string(), "unused".to_string())]),
+            },
+        )
+        .unwrap();
+
+        for alias_root in &SKILL_ROOTS[1..] {
+            let skill_md = version
+                .join("chart")
+                .join(alias_root)
+                .join("chart/SKILL.md");
+            assert_eq!(fs::read_to_string(skill_md).unwrap(), "chart");
+        }
+        // Existing canonical content is left alone (no re-download).
+        assert_eq!(
+            fs::read_to_string(canonical.join("SKILL.md")).unwrap(),
+            "chart"
         );
         fs::remove_dir_all(root).unwrap();
     }
