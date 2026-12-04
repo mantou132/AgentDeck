@@ -64,6 +64,8 @@
   "privacyDesc": "Privacy policy for AgentDeck app, browser extension and agentdeckd daemon.",
   "cloudSetup": "Cloud Setup",
   "cloudSetupDesc": "Cloud deployment and environment isolation guide for running agentdeckd on remote Linux servers.",
+  "agentLogin": "Agent Login",
+  "agentLoginDesc": "How to sign in to Claude Code, Codex, Cursor and other ACP agents from the app or the command line.",
   "comparison": "Comparison",
   "comparisonDesc": "Feature and architecture comparison between AgentDeck, Happy and Paseo.",
   "audienceTitle": "AgentDeck Live",

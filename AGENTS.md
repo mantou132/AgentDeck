@@ -15,7 +15,7 @@ monorepo（pnpm workspace + Cargo workspace）：
 - `packages/website/`：官网（`https://agentdeck.xianqiao.wang`），Gemkit，中英双语，见 [CLAUDE.md](packages/website/CLAUDE.md)。
 - `crates/daemon/`：后台守护服务 `agentdeckd`（CLI、存储布局、Relay 配置、防睡眠、重置），见 [CLAUDE.md](crates/daemon/CLAUDE.md)。
 - `crates/agentdeck/`：Tauri 2 原生入口、配置和 Android / iOS 原生工程。
-- `docs/`：内部资料，如发布流程 `release.md`、竞品对比 `comparison.md`、云端无头环境部署 `cloud-setup.md`。
+- `docs/`：内部资料，如发布流程 `release.md`、竞品对比 `comparison.md`、云端无头环境部署 `cloud-setup.md`、Agent 登录与认证 `agent-login.md`。
 - `.github/workflows/`：`ci.yml`（push main 与 PR 的全局检查，Rust 跑在 macOS，因 Tauri 需前端产物与系统 WebView）、`release.yml`（Daemon / 扩展发布）、`release-android.yml`、`release-ios.yml`、`bump-packages.yml`。
 - `biome.json`：格式化与 Lint 配置。
 

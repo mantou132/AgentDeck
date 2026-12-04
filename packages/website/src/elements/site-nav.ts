@@ -60,7 +60,7 @@ const style = css`
 @customElement('app-site-nav')
 @adoptedStyle(style)
 export class AppSiteNavElement extends GemElement {
-  /** Empty on the home page; `'cloud-setup' | 'comparison' | 'privacy'` on doc pages. */
+  /** Empty on the home page; `'cloud-setup' | 'agent-login' | 'comparison' | 'privacy'` on doc pages. */
   @attribute current: string;
 
   @template()
@@ -78,6 +78,12 @@ export class AppSiteNavElement extends GemElement {
                     aria-current=${this.current === 'cloud-setup' ? 'page' : 'false'}
                   >
                     ${i18n.get('cloudSetup')}
+                  </a>
+                  <a
+                    href=${localizePath(lang, '/agent-login')}
+                    aria-current=${this.current === 'agent-login' ? 'page' : 'false'}
+                  >
+                    ${i18n.get('agentLogin')}
                   </a>
                   <a
                     href=${localizePath(lang, '/comparison')}

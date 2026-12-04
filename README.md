@@ -18,9 +18,6 @@ npm install -g agentdeckd          # Node.js 22+, macOS / Linux x64 / Windows x6
 brew install mantou132/tap/agentdeckd   # or Homebrew
 ```
 
-> [!NOTE]
-> `1.0.x` is not compatible with `0.9.x`. If your app is `0.9.x`, install the matching daemon with `npm install -g agentdeckd@0.9`.
-
 **2. Start it:**
 
 ```sh
@@ -143,11 +140,11 @@ The daemon reads the file when it starts an agent, so launch changes apply the n
 ## Troubleshooting
 
 - **Cannot connect:** check `agentdeckd status` and make sure the app uses the same Pairing ID and relay. Then try `agentdeckd restart`, and confirm that your network allows WebSocket connections to the relay.
-- **`method unknown` error:** check the daemon version with `agentdeckd --version`; the app and daemon may be incompatible (`1.0.x` and `0.9.x` are not compatible). Upgrade to `1.0.x` on both sides, or install the matching daemon version (for `0.9.x` apps: `agentdeckd stop && npm install -g agentdeckd@0.9 && agentdeckd start`).
+- **`method unknown` error:** the app and daemon may be different versions. Check `agentdeckd --version` and update both to the latest release.
 - **Still stuck:** run `agentdeckd reset`, then tap **Reset App** in the app's Settings and scan the code again.
 - **Connection preempted:** close any other client that shares the same device identity.
 - **Connected, but an agent fails:** check that the agent's CLI works locally, and look at the daemon logs.
-- **Agent says its login expired** (for example Claude Code's `OAuth session expired and could not be refreshed`): agents use their own CLI's sign-in on the computer. Being signed in to a vendor's desktop app doesn't always mean the CLI is signed in too. Sign in again in a terminal (for Claude Code: `claude auth login`, then check with `claude auth status`) and start a new session in the app.
+- **Agent says its login expired** (for example Claude Code's `OAuth session expired and could not be refreshed`): agents use their own CLI's sign-in on the computer. Being signed in to a vendor's desktop app doesn't always mean the CLI is signed in too. Sign in again from the app, or in a terminal (for Claude Code: `claude auth login`, then check with `claude auth status`), and start a new session. See [Agent login and authentication](docs/agent-login.md) for all methods.
 
 | OS | Daemon data directory |
 | --- | --- |
