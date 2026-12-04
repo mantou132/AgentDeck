@@ -45,12 +45,10 @@ const openDeviceCodeSheet = (agent: string, url: string, code: string): CloseHan
   const agentName = hostAgents().find((item) => item.id === agent)?.name || agent;
   const result = Sheet.open({
     maskClosable: true,
+    header: i18n.get('login.deviceCodeTitle', agentName),
     body: html`
       <div class="flex flex-col gap-4">
-        <div>
-          <h3 class="m-0 font-display text-base font-bold text-highlight">${i18n.get('login.deviceCodeTitle', agentName)}</h3>
-          <p class="mt-1 mb-0 text-xs leading-relaxed text-describe">${i18n.get('login.deviceCodeDesc')}</p>
-        </div>
+        <p class="m-0 text-xs leading-relaxed text-describe">${i18n.get('login.deviceCodeDesc')}</p>
         <div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-bg-light px-4 py-3">
           <code class="select-text font-mono text-lg font-bold tracking-widest text-highlight">${code}</code>
           <button
@@ -99,14 +97,12 @@ const openApiKeySheet = (agent: string, method: AuthMethodInfo) => {
     };
     const result = Sheet.open({
       maskClosable: true,
+      header: method.name || agentName,
       body: html`
         <form class="flex flex-col gap-4" @submit=${submit}>
-          <div>
-            <h3 class="m-0 font-display text-base font-bold text-highlight">${method.name || agentName}</h3>
-            <p class="mt-1 mb-0 text-xs leading-relaxed text-describe">
-              ${method.description || i18n.get('login.apiKeyDesc', agentName)}
-            </p>
-          </div>
+          <p class="m-0 text-xs leading-relaxed text-describe">
+            ${method.description || i18n.get('login.apiKeyDesc', agentName)}
+          </p>
           <input
             type="password"
             class="box-border h-11 w-full rounded-xl border border-border-strong bg-bg px-3.5 font-mono text-sm text-highlight outline-none placeholder:text-disabled"
@@ -144,12 +140,10 @@ const openCliFallbackSheet = (agent: string, command: string): CloseHandle => {
   const agentName = hostAgents().find((item) => item.id === agent)?.name || agent;
   const result = Sheet.open({
     maskClosable: true,
+    header: i18n.get('login.cliTitle', agentName),
     body: html`
       <div class="flex flex-col gap-4">
-        <div>
-          <h3 class="m-0 font-display text-base font-bold text-highlight">${i18n.get('login.cliTitle', agentName)}</h3>
-          <p class="mt-1 mb-0 text-xs leading-relaxed text-describe">${i18n.get('login.cliDesc')}</p>
-        </div>
+        <p class="m-0 text-xs leading-relaxed text-describe">${i18n.get('login.cliDesc')}</p>
         <div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-bg-light px-3.5 py-2.5">
           <code class="select-text min-w-0 flex-1 overflow-x-auto font-mono text-xs text-highlight">${command}</code>
           <button

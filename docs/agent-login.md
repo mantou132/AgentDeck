@@ -17,8 +17,10 @@ How each method behaves:
 | API key | A password field. The key travels through the encrypted relay and is passed to the agent only for authentication. |
 | Device code | The verification URL and the code, with buttons to copy them or open the URL. |
 | Browser URL | A button that opens the sign-in page in your phone's browser. |
-| Local browser callback | The sign-in page opens on the computer through `browser4agent`, the tab closes itself once the callback is captured, and the app can show the live browser screen while you complete it. |
+| Local browser callback | The sign-in page opens on the computer through `browser4agent`; the app can show and interact with that browser tab while you complete sign-in, and the tab closes once the callback is captured. |
 | CLI command | `agentdeckd login <agent>` for you to run on the computer, when nothing can be automated safely. |
+
+The live browser view requires [`browser4agent`](https://github.com/mantou132/browser4agent) to be installed, configured, and reachable from the daemon host. Get the [latest release](https://github.com/mantou132/browser4agent/releases/latest); see the [cloud setup guide](cloud-setup.md#3-install-and-configure-browser4agent-b4a) for a Linux example. It shares the sign-in browser tab, not the host's entire desktop. Device-code and non-localhost sign-in links can instead be opened in the phone's browser.
 
 Legacy plaintext Pairing IDs still send this traffic unencrypted, so API keys are only protected on encrypted `adk1_` pairings.
 
