@@ -201,19 +201,39 @@ const supportsTap = (target: string) => {
   return kind === 'android' || kind === 'browser';
 };
 
+/** Landscape browser captures are turned in a portrait page; native screens keep their orientation. */
+const isLandscapeBrowser = (shot: ScreenShot) => shot.frame.kind === 'browser' && shot.width > shot.height;
+
 const deviceStyle = css`
   :host {
     display: block;
     width: 100%;
     height: 100%;
+    position: relative;
     container-type: size;
   }
   .stage {
+    /* Room along the frame's width and height axes; swapped when the frame below is turned. */
+    --avail-w: 100cqw;
+    --avail-h: 100cqh;
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
     height: 100%;
+  }
+  /* A landscape frame in a taller-than-wide page is turned 90° to run along the device's long edge. */
+  @container (orientation: portrait) {
+    .stage.landscape {
+      --avail-w: 100cqh;
+      --avail-h: 100cqw;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100cqh;
+      height: 100cqw;
+      transform: translate(-50%, -50%) rotate(90deg);
+    }
   }
   img {
     display: block;
@@ -226,7 +246,7 @@ const deviceStyle = css`
   .phone {
     --bezel: 0.625rem;
     /* Largest screen width that fits the page with its bezel. */
-    --w: min(calc(100cqw - 2rem - 2 * var(--bezel)), calc((100cqh - 2rem - 2 * var(--bezel)) * ${deviceTheme.ratio}));
+    --w: min(calc(var(--avail-w) - 2rem - 2 * var(--bezel)), calc((var(--avail-h) - 2rem - 2 * var(--bezel)) * ${deviceTheme.ratio}));
     padding: var(--bezel);
     border-radius: max(calc(var(--w) * ${deviceTheme.corner} + var(--bezel)), 1.75rem);
     background: #111;
@@ -268,7 +288,7 @@ const deviceStyle = css`
   }
   .window {
     --bar: 2.25rem;
-    width: min(calc(100cqw - 2rem), calc((100cqh - 2rem - var(--bar)) * ${deviceTheme.ratio}));
+    width: min(calc(var(--avail-w) - 2rem), calc((var(--avail-h) - 2rem - var(--bar)) * ${deviceTheme.ratio}));
     overflow: hidden;
     border: ${agentDeckTheme.borderWidth} solid ${agentDeckTheme.borderColor};
     border-radius: 0.75rem;
@@ -352,8 +372,12 @@ export class DeckScreenDeviceElement extends GemElement {
 
     const rect = gesture.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
+    const px = (event.clientX - rect.left) / rect.width;
+    const py = (event.clientY - rect.top) / rect.height;
+    // Mirrors the `.stage.landscape` rotation: the frame's x axis then runs down the page and its y axis right to left.
+    const turned = !!this.shot && isLandscapeBrowser(this.shot) && this.clientHeight >= this.clientWidth;
+    const x = turned ? py : px;
+    const y = turned ? 1 - px : py;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
 
     this.#showRipple(x, y);
@@ -378,7 +402,7 @@ export class DeckScreenDeviceElement extends GemElement {
     const { frame } = shot;
     if (frame.kind === 'browser' && !frame.mobile) {
       return html`
-        <div class="stage">
+        <div class=${isLandscapeBrowser(shot) ? 'stage landscape' : 'stage'}>
           <div class="window">
             <div class="bar">
               <span class="dots"><i></i><i></i><i></i></span>
@@ -399,7 +423,7 @@ export class DeckScreenDeviceElement extends GemElement {
     }
     const cutouts = frame.kind === 'phone' ? frame.cutouts : undefined;
     return html`
-      <div class="stage">
+      <div class=${isLandscapeBrowser(shot) ? 'stage landscape' : 'stage'}>
         <div class="phone">
           <tap-gesture
             class="screen"
