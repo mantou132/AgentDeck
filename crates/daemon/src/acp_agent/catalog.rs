@@ -26,6 +26,13 @@ const FREE_AGENT_ID: &str = "free";
 const FREE_AGENT_NAME: &str = "Free";
 const FREE_AGENT_BASE: &str = "opencode";
 
+/// Separator of the skill-root list CodeBuddy reads, its host's
+/// `path.delimiter`.
+#[cfg(windows)]
+const SKILL_DIR_LIST_SEPARATOR: &str = ";";
+#[cfg(not(windows))]
+const SKILL_DIR_LIST_SEPARATOR: &str = ":";
+
 #[derive(Clone, Debug)]
 pub(super) enum AgentLaunch {
     Binary {
@@ -277,6 +284,17 @@ fn agentdeck_env(id: &str) -> Result<Vec<(String, String)>> {
             r#"{"plugins":{"visualize@openai-bundled":{"enabled":false}},"thread_unload_delay_secs":0}"#
                 .to_string(),
         )],
+        // CodeBuddy Code doesn't declare `additionalDirectories` and, when
+        // sent, only uses them as access grants. It loads extra skills from
+        // this list of roots instead, configured once per process.
+        "codebuddy-code" => vec![(
+            "CODEBUDDY_SESSION_SKILL_DIRS".to_string(),
+            render_skills::all_skill_paths()
+                .iter()
+                .map(|path| path.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(SKILL_DIR_LIST_SEPARATOR),
+        )],
         // The free agent: its own session database, no user login, only the
         // free OpenCode provider, and every render skill (OpenCode takes
         // `additionalDirectories` only as access grants, not as skill sources).
@@ -406,7 +424,8 @@ pub fn custom_agent_list() -> Vec<AvailableAgent> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentLaunch, agentdeck_env, bundled_registry, candidates_for_platform, managed_binary_agent,
+        AgentLaunch, SKILL_DIR_LIST_SEPARATOR, agentdeck_env, bundled_registry,
+        candidates_for_platform, managed_binary_agent,
     };
 
     #[test]
@@ -482,5 +501,20 @@ mod tests {
             false
         );
         assert_eq!(config["thread_unload_delay_secs"], 0);
+    }
+
+    #[test]
+    fn codebuddy_launch_lists_every_offered_skill_root() {
+        let env = agentdeck_env("codebuddy-code").unwrap();
+        let (_, dirs) = env
+            .iter()
+            .find(|(name, _)| name == "CODEBUDDY_SESSION_SKILL_DIRS")
+            .unwrap();
+        for dir in dirs
+            .split(SKILL_DIR_LIST_SEPARATOR)
+            .filter(|dir| !dir.is_empty())
+        {
+            assert!(dir.ends_with(".agents/skills"), "{dir}");
+        }
     }
 }
