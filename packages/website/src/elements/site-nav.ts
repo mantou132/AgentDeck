@@ -60,7 +60,7 @@ const style = css`
 @customElement('app-site-nav')
 @adoptedStyle(style)
 export class AppSiteNavElement extends GemElement {
-  /** Empty on the home page; `'cloud-setup' | 'agent-login' | 'comparison' | 'privacy'` on doc pages. */
+  /** Empty on the home page; set on doc and error pages. */
   @attribute current: string;
 
   @template()
@@ -86,6 +86,12 @@ export class AppSiteNavElement extends GemElement {
                     ${i18n.get('agentLogin')}
                   </a>
                   <a
+                    href=${localizePath(lang, '/skills')}
+                    aria-current=${this.current === 'skills' ? 'page' : 'false'}
+                  >
+                    ${i18n.get('skills')}
+                  </a>
+                  <a
                     href=${localizePath(lang, '/comparison')}
                     aria-current=${this.current === 'comparison' ? 'page' : 'false'}
                   >
@@ -107,7 +113,10 @@ export class AppSiteNavElement extends GemElement {
           <a class="keep" href=${GITHUB}>GitHub</a>
           ${languages
             .filter((item) => item !== lang)
-            .map((item) => html`<a class="keep" href=${localizePath(item)}>${LANGUAGE_NAMES[item]}</a>`)}
+            .map(
+              (item) =>
+                html`<a class="keep" href=${localizePath(item, this.current === 'error' ? '/' : undefined)}>${LANGUAGE_NAMES[item]}</a>`,
+            )}
         </div>
       </nav>
     `;

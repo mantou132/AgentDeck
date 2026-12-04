@@ -45,6 +45,7 @@ export class AppSiteFooterElement extends GemElement {
           <a href="${GITHUB}/issues">${i18n.get('support')}</a>
           <a href=${localizePath(lang, '/cloud-setup')}>${i18n.get('cloudSetup')}</a>
           <a href=${localizePath(lang, '/agent-login')}>${i18n.get('agentLogin')}</a>
+          <a href=${localizePath(lang, '/skills')}>${i18n.get('skills')}</a>
           <a href=${localizePath(lang, '/comparison')}>${i18n.get('comparison')}</a>
           <a href=${localizePath(lang, '/privacy')}>${i18n.get('privacy')}</a>
         </div>
