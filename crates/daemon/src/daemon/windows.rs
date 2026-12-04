@@ -25,6 +25,8 @@ pub fn install_daemon() -> Result<()> {
         .map_err(|e| anyhow!("planif author error: {e}"))?
         .description("AgentDeck local daemon for ACP agents")
         .map_err(|e| anyhow!("planif description error: {e}"))?
+        .trigger("AgentDeckLogon", true)
+        .map_err(|e| anyhow!("planif trigger error: {e}"))?
         .action(Action::new("agentdeckd", &exe_str, "run", ""))
         .map_err(|e| anyhow!("planif action error: {e}"))?
         .build()
