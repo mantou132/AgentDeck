@@ -68,6 +68,7 @@
   "agentLoginDesc": "在 App 或命令行中登录 Claude Code、Codex、Cursor 等 ACP Agent 的方法。",
   "comparison": "对比",
   "comparisonDesc": "AgentDeck 与 Happy、Paseo 的功能与架构对比。",
+  "machineTranslated": "本页由机器翻译自英文，内容以英文版为准。",
   "audienceTitle": "AgentDeck 互动",
   "audienceConnecting": "正在连接…",
   "audienceWaiting": "已加入，等待主讲人…",

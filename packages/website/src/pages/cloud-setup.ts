@@ -1,6 +1,7 @@
-import content from '../../../../docs/cloud-setup.md';
+import { htmlTemplate } from '../lib/html';
+import type { Doc } from '../lib/markdown.server';
 
-@page({
+@page<{}, Doc>({
   title: () => `${i18n.get('cloudSetup')} · AgentDeck`,
   meta: () => ({
     description: i18n.get('cloudSetupDesc'),
@@ -9,6 +10,9 @@ import content from '../../../../docs/cloud-setup.md';
   }),
 })
 export default class CloudSetupPage extends GemElement {
+  @property data?: Doc;
+
   @template()
-  #render = () => html`<app-doc-page current="cloud-setup" .content=${content}></app-doc-page>`;
+  #render = () =>
+    html`<app-doc-page current="cloud-setup" .content=${htmlTemplate(this.data!.html)} .translated=${this.data!.translated}></app-doc-page>`;
 }

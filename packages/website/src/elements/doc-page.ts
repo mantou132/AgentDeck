@@ -1,7 +1,5 @@
 import type { TemplateResult } from '@mantou/gem';
 
-type MarkdownTemplate = (tag: typeof html) => TemplateResult;
-
 const style = css`
   :scope {
     display: flex;
@@ -20,6 +18,11 @@ const style = css`
     color: var(--text);
     line-height: 1.75;
     word-wrap: break-word;
+  }
+  .translate-notice {
+    margin: 0 0 24px;
+    font-size: 14px;
+    color: var(--muted);
   }
   .prose h1 {
     margin: 0 0 20px;
@@ -137,14 +140,20 @@ const style = css`
 @customElement('app-doc-page')
 @adoptedStyle(style)
 export class AppDocPageElement extends GemElement {
-  @property content?: MarkdownTemplate;
+  /** 渲染后的文档 */
+  @property content?: TemplateResult;
   @attribute current: string;
+
+  @boolattribute translated: boolean;
 
   @template()
   #render = () => html`
     <app-site-nav current=${this.current}></app-site-nav>
     <main>
-      <article class="prose">${this.content?.(html)}</article>
+      <article class="prose">
+        <p v-if=${this.translated} class="translate-notice">${i18n.get('machineTranslated')}</p>
+        ${this.content}
+      </article>
     </main>
     <app-site-footer></app-site-footer>
   `;
