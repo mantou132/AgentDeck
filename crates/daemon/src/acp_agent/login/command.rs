@@ -17,6 +17,18 @@ pub(super) struct PreparedCommand {
     pub acp_args: Vec<String>,
 }
 
+impl PreparedCommand {
+    /// Program and arguments, without leading env overrides that may hold
+    /// secrets.
+    pub(super) fn line(&self) -> String {
+        std::iter::once(self.program.as_str())
+            .chain(self.prefix_args.iter().map(String::as_str))
+            .chain(self.acp_args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct LoginCommand {
     pub env: Vec<(String, String)>,
@@ -106,6 +118,10 @@ pub(super) fn auth_method_label(method: &AuthMethod) -> (&str, Option<&str>) {
     }
 }
 
+pub(super) fn auth_method_ids(methods: &[AuthMethod]) -> Vec<&str> {
+    methods.iter().filter_map(auth_method_id).collect()
+}
+
 pub(super) fn find_auth_method<'a>(
     methods: &'a [AuthMethod],
     requested: Option<&str>,
@@ -115,20 +131,18 @@ pub(super) fn find_auth_method<'a>(
             .iter()
             .find(|method| auth_method_id(method) == Some(requested))
             .with_context(|| {
-                let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
                 format!(
                     "Unknown auth method `{requested}`. Available: {}",
-                    available.join(", ")
+                    auth_method_ids(methods).join(", ")
                 )
             });
     }
     if methods.len() == 1 {
         return Ok(&methods[0]);
     }
-    let available: Vec<&str> = methods.iter().filter_map(auth_method_id).collect();
     anyhow::bail!(
         "Multiple auth methods available ({}); specify `methodId`",
-        available.join(", ")
+        auth_method_ids(methods).join(", ")
     );
 }
 
@@ -371,6 +385,10 @@ mod tests {
                 prefix_args: vec!["-y".into(), "@github/copilot@1.0.117".into()],
                 acp_args: vec!["--acp".into()],
             }
+        );
+        assert_eq!(
+            split_prepared_command(&npx).unwrap().line(),
+            "/usr/local/bin/npx -y @github/copilot@1.0.117 --acp"
         );
     }
 

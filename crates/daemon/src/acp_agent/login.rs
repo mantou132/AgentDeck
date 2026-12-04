@@ -23,9 +23,9 @@ use anyhow::{Context, Result};
 pub use remote::{LoginNotifier, RemoteLoginManager};
 
 use self::command::{
-    LoginCommand, api_key_auth_meta, auth_method_id, auth_method_label, derive_terminal_logout,
-    fallback_cli_login, fallback_cli_logout, find_auth_method, needs_api_key, resolve_open_command,
-    resolve_terminal_login, split_prepared_command,
+    LoginCommand, api_key_auth_meta, auth_method_id, auth_method_ids, auth_method_label,
+    derive_terminal_logout, fallback_cli_login, fallback_cli_logout, find_auth_method,
+    needs_api_key, resolve_open_command, resolve_terminal_login, split_prepared_command,
 };
 use super::{catalog, prepare_agent_command};
 
@@ -56,6 +56,7 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
     .context("agent preparation task failed")??;
 
     let prepared = split_prepared_command(&command)?;
+    let launch_line = prepared.line();
     let acp_agent =
         AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
 
@@ -83,10 +84,11 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
                 return Ok(ProbeOutcome::Fallback);
             }
 
-            let selected = select_auth_method(&response.auth_methods, method_owned.as_deref())
-                .map_err(|err| {
-                    agent_client_protocol::Error::internal_error().data(err.to_string())
-                })?;
+            let selected =
+                select_auth_method(&agent_name, &response.auth_methods, method_owned.as_deref())
+                    .map_err(|err| {
+                        agent_client_protocol::Error::internal_error().data(err.to_string())
+                    })?;
 
             if let Some(cmd) = resolve_terminal_login(&prepared_for_probe, selected) {
                 return Ok(ProbeOutcome::RunTerminal(cmd));
@@ -117,17 +119,17 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
             Ok(ProbeOutcome::Authenticated)
         })
         .await
-        .context("failed to connect to ACP agent for login")?;
+        .with_context(|| format!("failed to connect to ACP agent for login ({launch_line})"))?;
 
     match outcome {
         ProbeOutcome::Authenticated => {
             println!("Signed in to {agent}.");
             Ok(())
         }
-        ProbeOutcome::RunTerminal(cmd) => run_foreground(agent, &cmd),
+        ProbeOutcome::RunTerminal(cmd) => run_foreground("login", agent, &cmd),
         ProbeOutcome::Fallback => {
             if let Some(cmd) = fallback_cli_login(agent, &prepared) {
-                run_foreground(agent, &cmd)
+                run_foreground("login", agent, &cmd)
             } else {
                 anyhow::bail!(
                     "{agent} did not advertise any login method. Please sign in using its own CLI \
@@ -164,6 +166,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
     .context("agent preparation task failed")??;
 
     let prepared = split_prepared_command(&command)?;
+    let launch_line = prepared.line();
     let acp_agent =
         AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
     let prepared_for_probe = prepared.clone();
@@ -202,14 +205,14 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
             Ok(LogoutOutcome::Unsupported)
         })
         .await
-        .context("failed to connect to ACP agent for logout")?;
+        .with_context(|| format!("failed to connect to ACP agent for logout ({launch_line})"))?;
 
     match outcome {
         LogoutOutcome::LoggedOut => {
             println!("Signed out of {agent}.");
             Ok(())
         }
-        LogoutOutcome::RunTerminal(cmd) => run_foreground(agent, &cmd),
+        LogoutOutcome::RunTerminal(cmd) => run_foreground("logout", agent, &cmd),
         LogoutOutcome::Unsupported => {
             anyhow::bail!(
                 "{agent} does not advertise logout support. Please sign out using its own CLI or \
@@ -240,10 +243,11 @@ pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
              `agentdeckd login {agent}` to sign in."
         );
     };
-    run_foreground(agent, &cmd)
+    run_foreground("CLI", agent, &cmd)
 }
 
-fn run_foreground(agent: &str, cmd: &LoginCommand) -> Result<()> {
+/// `action` names the foreground command in errors: `login`, `logout` or `CLI`.
+fn run_foreground(action: &str, agent: &str, cmd: &LoginCommand) -> Result<()> {
     let mut command = Command::new(&cmd.program);
     command
         .args(&cmd.args)
@@ -255,17 +259,18 @@ fn run_foreground(agent: &str, cmd: &LoginCommand) -> Result<()> {
     }
     let status = command.status().with_context(|| {
         format!(
-            "failed to launch login command for {agent}: {}",
+            "failed to launch {action} command for {agent}: {}",
             cmd.program
         )
     })?;
     if !status.success() {
-        anyhow::bail!("{agent} login exited with status {status}");
+        anyhow::bail!("{agent} {action} exited with status {status}");
     }
     Ok(())
 }
 
 fn select_auth_method<'a>(
+    agent: &str,
     methods: &'a [AuthMethod],
     requested: Option<&str>,
 ) -> Result<&'a AuthMethod> {
@@ -273,7 +278,10 @@ fn select_auth_method<'a>(
         return find_auth_method(methods, requested);
     }
     if !io::stdin().is_terminal() {
-        return find_auth_method(methods, None);
+        anyhow::bail!(
+            "Multiple login methods for {agent} ({}); rerun with `--method <id>`",
+            auth_method_ids(methods).join(", ")
+        );
     }
     println!("Select a login method:");
     for (index, method) in methods.iter().enumerate() {

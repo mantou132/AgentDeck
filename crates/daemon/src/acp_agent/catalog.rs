@@ -337,7 +337,12 @@ pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
         candidates_for_platform((*current_registry()).clone(), &registry_platform())
             .into_iter()
             .find(|candidate| candidate.id == id)
-            .with_context(|| format!("Unknown ACP agent: {id}"))?;
+            .with_context(|| {
+                format!(
+                    "Unknown ACP agent: {id}. Available: {}",
+                    available_agent_ids().join(", ")
+                )
+            })?;
     let env = match &mut candidate.launch {
         AgentLaunch::Binary { target, .. } => &mut target.env,
         AgentLaunch::Npx { env, .. } | AgentLaunch::Uvx { env, .. } => env,
@@ -348,6 +353,25 @@ pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
         env.extend(custom.env);
     }
     Ok(candidate)
+}
+
+/// IDs that can be started on this platform: the registry's for this platform
+/// plus custom agents.
+pub(super) fn available_agent_ids() -> Vec<String> {
+    let mut ids: Vec<String> =
+        candidates_for_platform((*current_registry()).clone(), &registry_platform())
+            .into_iter()
+            .map(|candidate| candidate.id)
+            .collect();
+    for id in custom_agents::load_lenient()
+        .into_iter()
+        .map(|custom| custom.id)
+    {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 #[derive(Debug, Clone, Serialize)]
