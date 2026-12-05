@@ -28,6 +28,7 @@ After each change, rebuild and send the block again; a copy saved on the phone c
 - Only static files are served: no dev server, backend or server-side routing. Keep data on the device with `localStorage` or IndexedDB. Network requests go out from the phone, so only public APIs that allow CORS work.
 - External resources (CDN scripts, fonts, images) load from the phone's network; prefer npm packages bundled by the build.
 - Each built file must stay under about 5 MB.
+- If the host is windows ARM64, then unplugin-gem will not be used, so elements and variables should be imported manually, detail: https://github.com/mantou132/gem/issues/263
 
 ## Project layout
 

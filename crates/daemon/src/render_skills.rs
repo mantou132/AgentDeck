@@ -329,9 +329,9 @@ pub fn skill_directories(selection: &SkillSelection) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Directories of every offered skill in the current version, for agents
-/// configured once per process instead of per session.
-fn current_skill_paths(root: &str) -> Vec<PathBuf> {
+/// Paths for every skill offered to the latest attaching client, optionally
+/// joined with a skill root for agents configured once per process.
+pub fn current_skill_paths(root: Option<&str>) -> Vec<PathBuf> {
     let Some(hash) = CURRENT.lock().expect("lock poisoned").clone() else {
         return Vec::new();
     };
@@ -346,7 +346,7 @@ fn current_skill_paths(root: &str) -> Vec<PathBuf> {
     skill_paths_in(&version, root, &groups)
 }
 
-fn skill_paths_in(version: &Path, root: &str, groups: &FeatureGroups) -> Vec<PathBuf> {
+fn skill_paths_in(version: &Path, root: Option<&str>, groups: &FeatureGroups) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(version) else {
         return Vec::new();
     };
@@ -354,18 +354,21 @@ fn skill_paths_in(version: &Path, root: &str, groups: &FeatureGroups) -> Vec<Pat
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_name() != ".DS_Store")
         .filter(|entry| allows(&entry.file_name().to_string_lossy(), groups))
-        .map(|entry| entry.path().join(root))
+        .map(|entry| {
+            let path = entry.path();
+            root.map_or_else(|| path.clone(), |root| path.join(root))
+        })
         .collect()
 }
 
 /// Skill roots for agents that scan a directory for skills.
 pub fn all_skill_paths() -> Vec<PathBuf> {
-    current_skill_paths(SKILL_ROOTS[0])
+    current_skill_paths(Some(SKILL_ROOTS[0]))
 }
 
 /// Plugin roots for agents that load skills through `.agents` plugins.
 pub fn all_plugin_paths() -> Vec<PathBuf> {
-    current_skill_paths(".agents")
+    current_skill_paths(Some(".agents"))
 }
 
 #[cfg(test)]
@@ -380,7 +383,7 @@ mod tests {
         fs::create_dir_all(version.join("chart")).unwrap();
         fs::write(version.join(".DS_Store"), "").unwrap();
 
-        let paths = skill_paths_in(&version, ".agents", &FeatureGroups::default());
+        let paths = skill_paths_in(&version, Some(".agents"), &FeatureGroups::default());
         assert_eq!(paths, vec![version.join("chart/.agents")]);
 
         fs::remove_dir_all(version).unwrap();
