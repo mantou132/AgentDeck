@@ -59,7 +59,10 @@ struct FeatureList(Option<Vec<String>>);
 enum Commands {
     /// Run the daemon directly in the foreground (default when no subcommand is
     /// given)
-    Run,
+    Run {
+        #[arg(long, hide = true)]
+        background: bool,
+    },
     /// Register autostart service and start the daemon if not already running
     Start,
     /// Unregister autostart service and stop any running daemon process
@@ -324,6 +327,30 @@ async fn shutdown_signal() -> Result<()> {
     }
 }
 
+/// Re-launch without a console and exit. Task Scheduler starts a console
+/// subsystem process; hiding the window still flashes. Spawning with
+/// `CREATE_NO_WINDOW` keeps the long-lived daemon invisible.
+#[cfg(windows)]
+fn spawn_background_daemon() -> Result<()> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let exe = std::env::current_exe().context("failed to get current executable path")?;
+    Command::new(exe)
+        .arg("run")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .context("failed to spawn background daemon")?;
+    Ok(())
+}
+
 async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
     // Ensure runtime singleton
     let _instance_lock =
@@ -368,7 +395,17 @@ async fn main() -> Result<()> {
     };
 
     match cli.command {
-        None | Some(Commands::Run) => {
+        None => {
+            run_daemon(&paths, &options).await?;
+        }
+        Some(Commands::Run { background }) => {
+            #[cfg(windows)]
+            if background {
+                spawn_background_daemon()?;
+                return Ok(());
+            }
+            #[cfg(not(windows))]
+            let _ = background;
             run_daemon(&paths, &options).await?;
         }
         Some(Commands::Start) => {
@@ -448,6 +485,23 @@ mod tests {
             "agentdeck://connect?pairingId=adk1_abc&relayUrl=wss%3A%2F%2Frelay.example%2Fws%3Fa%\
              3D1"
         );
+    }
+
+    #[test]
+    fn run_background_flag_is_hidden_but_parses() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "run"]).unwrap().command,
+            Some(Commands::Run { background: false })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "run", "--background"])
+                .unwrap()
+                .command,
+            Some(Commands::Run { background: true })
+        ));
+
+        let help = Cli::try_parse_from(["agentdeckd", "run", "--help"]).unwrap_err();
+        assert!(!help.to_string().contains("--background"));
     }
 
     #[test]

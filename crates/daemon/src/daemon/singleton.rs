@@ -1,7 +1,7 @@
 use std::{
     fmt,
     fs::{self, OpenOptions},
-    io::{Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail};
 use fd_lock::RwLock;
 
 use crate::app_data::AppPaths;
+
+const LOCK_PID_OFFSET: u64 = 1;
+const LOCK_PID_RECORD_LEN: usize = 12;
 
 /// Ensures single instance of the daemon process at runtime using an advisory
 /// file lock.
@@ -47,23 +50,19 @@ impl InstanceLock {
         let rwlock = Box::leak(Box::new(RwLock::new(file)));
         let mut guard = match rwlock.try_write() {
             Ok(g) => g,
-            Err(_) => {
-                let existing_pid = fs::read_to_string(lock_path)
-                    .ok()
-                    .and_then(|s| s.trim().parse::<u32>().ok());
-                if let Some(pid) = existing_pid {
-                    bail!("another instance of agentdeckd is already running (PID: {pid})");
-                } else {
-                    bail!("another instance of agentdeckd is already running");
-                }
-            }
+            Err(_) => bail!("another instance of agentdeckd is already running"),
         };
 
         let pid = std::process::id();
-        let _ = guard.set_len(0);
-        let _ = guard.seek(SeekFrom::Start(0));
-        let _ = guard.write_all(format!("{pid}\n").as_bytes());
-        let _ = guard.flush();
+        guard
+            .seek(SeekFrom::Start(LOCK_PID_OFFSET))
+            .context("failed to seek daemon lock file")?;
+        guard
+            // fd-lock locks byte 0 on Windows; keep the PID outside that range
+            // so another process can read it while this lock is held.
+            .write_all(format!("#{:010}\n", pid).as_bytes())
+            .context("failed to write daemon PID to lock file")?;
+        guard.flush().context("failed to flush daemon lock file")?;
 
         Ok(Self { _guard: guard })
     }
@@ -93,21 +92,39 @@ impl InstanceLock {
                 // holding the lock.
                 Ok(None)
             }
-            Err(_) => {
-                // Lock is held by another process. Read the PID from the file.
-                let pid = fs::read_to_string(lock_path)
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                // The lock itself proves a daemon is running. On Windows the
+                // locked byte cannot be read through a second file handle, so
+                // the PID record starts at byte 1.
+                let mut record = [0; LOCK_PID_RECORD_LEN];
+                let pid = fs::File::open(lock_path)
+                    .and_then(|mut file| {
+                        file.seek(SeekFrom::Start(LOCK_PID_OFFSET))?;
+                        file.read_exact(&mut record)
+                    })
                     .ok()
-                    .and_then(|s| s.trim().parse::<u32>().ok());
-                Ok(pid.or(Some(0)))
+                    .and_then(|_| parse_pid_record(&record));
+                Ok(Some(pid.unwrap_or(0)))
             }
+            Err(error) => Err(error)
+                .with_context(|| format!("failed to check daemon lock at {}", lock_path.display())),
         }
     }
 }
 
+fn parse_pid_record(record: &[u8; LOCK_PID_RECORD_LEN]) -> Option<u32> {
+    let record = std::str::from_utf8(record).ok()?;
+    let pid = record.strip_prefix('#')?.trim();
+    if pid.len() != 10 || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    pid.parse().ok()
+}
+
 /// Attempt to terminate a running daemon process by PID.
-pub fn kill_process(pid: u32) {
+pub fn kill_process(pid: u32) -> Result<()> {
     if pid == 0 {
-        return;
+        return Ok(());
     }
 
     #[cfg(unix)]
@@ -119,7 +136,7 @@ pub fn kill_process(pid: u32) {
         for _ in 0..50 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             if let Ok(None) = InstanceLock::check_running() {
-                return;
+                return Ok(());
             }
         }
         let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
@@ -128,10 +145,26 @@ pub fn kill_process(pid: u32) {
     #[cfg(windows)]
     {
         use std::process::Command;
-        let _ = Command::new("taskkill")
+        let output = Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/F"])
-            .output();
+            .output()
+            .context("failed to execute taskkill")?;
+        if !output.status.success() {
+            let details = String::from_utf8_lossy(&output.stderr);
+            let details = if details.trim().is_empty() {
+                String::from_utf8_lossy(&output.stdout)
+            } else {
+                details
+            };
+            bail!(
+                "taskkill failed to terminate daemon PID {pid} ({}): {}",
+                output.status,
+                details.trim()
+            );
+        }
     }
+
+    Ok(())
 }
 
 pub fn lock_file_path() -> Result<PathBuf> {
@@ -169,5 +202,11 @@ mod tests {
         // Clean up
         let _ = fs::remove_file(lock_path);
         let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn parses_pid_record_outside_locked_byte() {
+        assert_eq!(parse_pid_record(b"#0000012345\n"), Some(12345));
+        assert_eq!(parse_pid_record(b"00000012345\n"), None);
     }
 }

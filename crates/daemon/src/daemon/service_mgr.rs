@@ -114,7 +114,7 @@ pub fn stop_daemon() -> Result<()> {
 
     if let Ok(Some(pid)) = InstanceLock::check_running() {
         if pid > 0 {
-            super::singleton::kill_process(pid);
+            let _ = super::singleton::kill_process(pid);
         }
     }
 
