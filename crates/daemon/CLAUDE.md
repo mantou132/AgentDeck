@@ -54,3 +54,4 @@
 - 主包 `agentdeckd` 通过精确版本的 `optionalDependencies` 引用六个平台包（darwin-arm64/x64、linux-arm64/x64-gnu、windows-arm64/x64）。平台映射在 `npm/platforms.mjs`，新增平台时同步 Release 的 Rust matrix。包里没有 postinstall，安装后不会自动启动服务。
 - 构建与验证：`build.mjs`（校验 SHA-256、生成并 pack）、`verify.mjs`（从本地 registry 安装并执行 `--help`）、`distribution.test.mjs`（完整安装行为测试，需要 zip）。
 - 发布：推送 `v*` tag 后由 `release.yml` 通过 OIDC Trusted Publisher 发布，不使用 `NPM_TOKEN`。先发平台包，最后发主包；预发布版本用 `next` tag，正式版本用 `latest`。新增包需要先由维护者用 `publish.mjs` 初始化，再在 npm 上配置 Trusted Publisher（`mantou132/AgentDeck`，`release.yml`）。
+- Windows MSVC 发布构建启用静态 CRT，避免用户运行 daemon 前另行安装 VC++ Redistributable。

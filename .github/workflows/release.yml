@@ -51,6 +51,9 @@ jobs:
         run: sed -i.bak "s/^version = \".*\"/version = \"${GITHUB_REF_NAME#v}\"/" crates/daemon/Cargo.toml
 
       - name: Build agentdeckd binary
+        env:
+          # Keep Windows releases runnable without a separately installed VC++ runtime.
+          RUSTFLAGS: ${{ contains(matrix.target, 'windows-msvc') && '-C target-feature=+crt-static' || '' }}
         run: cargo build --release --target ${{ matrix.target }} -p agentdeck-daemon
 
       # A stable Developer ID identity keeps macOS privacy grants across upgrades.
