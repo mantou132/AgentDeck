@@ -18,6 +18,7 @@ mod push;
 mod relay;
 mod render_skills;
 mod screen_capture;
+mod startup_hints;
 mod tasks;
 mod ui;
 
@@ -242,11 +243,11 @@ fn build_status_output(
     }
 }
 
-fn print_daemon_status(paths: &AppPaths) -> Result<()> {
+async fn print_daemon_status(paths: &AppPaths) -> Result<()> {
     let status = daemon::daemon_status()?;
     let running_pid = daemon::InstanceLock::check_running_at(&paths.lock_file())?;
     let config = DaemonConfig::load_or_init(paths, &ConfigOptions::default())?;
-    print_daemon_info(&config, Some((status, running_pid)));
+    print_daemon_info(&config, Some((status, running_pid))).await;
     Ok(())
 }
 
@@ -271,7 +272,7 @@ fn pairing_uri(relay_id: &str, relay_url: &str) -> String {
         .into()
 }
 
-fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status, Option<u32>)>) {
+async fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status, Option<u32>)>) {
     println!(
         "{} {}",
         ui::cyan("AgentDeck Daemon"),
@@ -290,6 +291,7 @@ fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status, Opti
         };
         ui::kv("Service", format!("{status_desc}{pid_str}"));
     }
+    ui::kv("Keep awake", config.awake.summary());
     ui::kv("Relay URL", ui::underline(config.relay_url()));
     if let Some(features) = &config.features {
         ui::kv("Features", features.join(", "));
@@ -303,6 +305,9 @@ fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status, Opti
     }
     println!();
     ui::print_security_warning();
+    if let Some(hint) = startup_hints::next(config).await {
+        ui::note(hint);
+    }
 }
 
 async fn shutdown_signal() -> Result<()> {
@@ -373,7 +378,7 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
         .context("failed to start Relay remote peer manager")?;
     tasks.start(remote_manager);
 
-    print_daemon_info(&config, None);
+    print_daemon_info(&config, None).await;
 
     shutdown_signal().await?;
     println!("\n{}", ui::dim("Shutting down AgentDeck daemon..."));
@@ -422,7 +427,7 @@ async fn main() -> Result<()> {
             let config = DaemonConfig::load_or_init(&paths, &options)?;
             daemon::start_daemon()?;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            print_daemon_info(&config, None);
+            print_daemon_info(&config, None).await;
         }
         Some(Commands::Stop) => {
             daemon::stop_daemon()?;
@@ -432,7 +437,7 @@ async fn main() -> Result<()> {
             let config = DaemonConfig::load_or_init(&paths, &options)?;
             daemon::restart_daemon()?;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            print_daemon_info(&config, None);
+            print_daemon_info(&config, None).await;
         }
         Some(Commands::Reset) => {
             let previous_status = daemon::reset_daemon(&paths, &options)?;
@@ -441,7 +446,7 @@ async fn main() -> Result<()> {
                 "Reset complete. Cleared local connection state, logs and temporary downloads.",
             );
             println!("Pair your devices again using the Pairing ID and Relay URL below.\n");
-            print_daemon_status(&paths)?;
+            print_daemon_status(&paths).await?;
         }
         Some(Commands::Awake { command }) => {
             awake::run_command(&paths, command).await?;
@@ -450,7 +455,7 @@ async fn main() -> Result<()> {
             if json {
                 print_daemon_status_json(&paths)?;
             } else {
-                print_daemon_status(&paths)?;
+                print_daemon_status(&paths).await?;
             }
         }
         Some(Commands::Agent { command }) => {

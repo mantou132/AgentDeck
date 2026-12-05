@@ -106,6 +106,16 @@ impl std::fmt::Display for Mode {
         })
     }
 }
+impl Mode {
+    pub(crate) fn summary(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::Plugged => "when plugged in",
+            Self::Active => "for 1 hour after activity",
+            Self::Never => "off; run `agentdeckd awake on` to enable",
+        }
+    }
+}
 #[derive(Default)]
 struct Activity {
     last: Option<Instant>,
