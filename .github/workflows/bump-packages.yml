@@ -112,3 +112,15 @@ jobs:
           git add bucket/agentdeckd.json
           git diff --staged --quiet || git commit -m "agentdeckd ${{ steps.vars.outputs.version }}"
           git push
+
+  winget:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Mantou.AgentDeckd
+          release-tag: ${{ inputs.tag }}
+          installers-regex: '^agentdeckd-(x86_64|aarch64)-pc-windows-msvc\.zip$'
+          token: ${{ secrets.WINGET_TOKEN }}

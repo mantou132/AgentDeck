@@ -526,6 +526,19 @@ const style = css`
     color: #fff;
     font-weight: 700;
   }
+  .step summary {
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .step details[open] summary {
+    margin-bottom: 10px;
+  }
+  .step .platform {
+    margin-top: 10px;
+    font-size: 13px;
+  }
 
   /* Architecture */
   .flow {
@@ -808,7 +821,13 @@ export default class HomePage extends GemElement {
             <h3>${i18n.get('installTitle')}</h3>
             <p>${i18n.get('installDesc')}</p>
             <app-cmd command="npm install -g agentdeckd"></app-cmd>
-            <app-cmd command="brew install mantou132/tap/agentdeckd"></app-cmd>
+            <details>
+              <summary>${i18n.get('otherInstallMethods')}</summary>
+              <p class="platform">${i18n.get('brewPlatform')}</p>
+              <app-cmd command="brew install mantou132/tap/agentdeckd"></app-cmd>
+              <p class="platform">${i18n.get('wingetPlatform')}</p>
+              <app-cmd command="winget install --id Mantou.AgentDeckd"></app-cmd>
+            </details>
           </div>
           <div class="card step">
             <h3>${i18n.get('runTitle')}</h3>
