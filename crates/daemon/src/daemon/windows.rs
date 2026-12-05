@@ -1,10 +1,14 @@
-use std::process::Command;
+use std::{
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, anyhow, bail};
 use planif::{
     com::ComRuntime,
     enums::TaskCreationFlags,
     schedule_builder::{Action, ScheduleBuilder},
+    settings::{LogonType, PrincipalSettings, RunLevel},
 };
 
 use super::{service_program, singleton::InstanceLock, status::Status};
@@ -12,6 +16,11 @@ use super::{service_program, singleton::InstanceLock, status::Status};
 pub const TASK_NAME: &str = "AgentDeck Daemon";
 
 pub fn install_daemon() -> Result<()> {
+    let user = std::env::var("USERNAME").context("failed to get current Windows username")?;
+    let user_id = std::env::var("USERDOMAIN")
+        .ok()
+        .filter(|domain| !domain.is_empty())
+        .map_or_else(|| user.clone(), |domain| format!("{domain}\\{user}"));
     let com =
         ComRuntime::new().map_err(|e| anyhow!("failed to initialize TaskScheduler COM: {e}"))?;
     let sb = ScheduleBuilder::new(&com)
@@ -19,6 +28,10 @@ pub fn install_daemon() -> Result<()> {
 
     let exe = service_program()?;
     let exe_str = exe.to_string_lossy();
+    let working_dir = exe
+        .parent()
+        .context("agentdeckd executable has no parent directory")?
+        .to_string_lossy();
 
     sb.create_logon()
         .author("AgentDeck")
@@ -27,7 +40,18 @@ pub fn install_daemon() -> Result<()> {
         .map_err(|e| anyhow!("planif description error: {e}"))?
         .trigger("AgentDeckLogon", true)
         .map_err(|e| anyhow!("planif trigger error: {e}"))?
-        .action(Action::new("agentdeckd", &exe_str, "run", ""))
+        .user_id(&user_id)
+        .map_err(|e| anyhow!("planif logon user error: {e}"))?
+        .principal(PrincipalSettings {
+            display_name: "AgentDeck Daemon".into(),
+            group_id: None,
+            id: "AgentDeckPrincipal".into(),
+            logon_type: LogonType::InteractiveToken,
+            run_level: RunLevel::LUA,
+            user_id: Some(user_id),
+        })
+        .map_err(|e| anyhow!("planif principal error: {e}"))?
+        .action(Action::new("agentdeckd", &exe_str, &working_dir, "run"))
         .map_err(|e| anyhow!("planif action error: {e}"))?
         .build()
         .map_err(|e| anyhow!("planif build error: {e}"))?
@@ -65,7 +89,7 @@ pub fn start_daemon() -> Result<()> {
     install_daemon()?;
 
     // 2. Check if already running
-    if let Ok(Some(_)) = InstanceLock::check_running() {
+    if InstanceLock::check_running()?.is_some() {
         return Ok(());
     }
 
@@ -80,7 +104,15 @@ pub fn start_daemon() -> Result<()> {
         bail!("schtasks /run failed: {err}");
     }
 
-    Ok(())
+    let started_at = Instant::now();
+    while started_at.elapsed() < Duration::from_secs(5) {
+        if InstanceLock::check_running()?.is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    bail!("scheduled task was triggered, but agentdeckd did not start within 5 seconds")
 }
 
 /// Unregister autostart service and try to terminate the running daemon
