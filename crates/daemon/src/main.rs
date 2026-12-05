@@ -59,7 +59,10 @@ struct FeatureList(Option<Vec<String>>);
 enum Commands {
     /// Run the daemon directly in the foreground (default when no subcommand is
     /// given)
-    Run,
+    Run {
+        #[arg(long, hide = true)]
+        background: bool,
+    },
     /// Register autostart service and start the daemon if not already running
     Start,
     /// Unregister autostart service and stop any running daemon process
@@ -324,6 +327,24 @@ async fn shutdown_signal() -> Result<()> {
     }
 }
 
+#[cfg(windows)]
+fn hide_console_window() {
+    use windows_sys::Win32::{
+        System::Console::GetConsoleWindow,
+        UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
+    };
+
+    unsafe {
+        let window = GetConsoleWindow();
+        if !window.is_null() {
+            ShowWindow(window, SW_HIDE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_console_window() {}
+
 async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
     // Ensure runtime singleton
     let _instance_lock =
@@ -368,7 +389,13 @@ async fn main() -> Result<()> {
     };
 
     match cli.command {
-        None | Some(Commands::Run) => {
+        None => {
+            run_daemon(&paths, &options).await?;
+        }
+        Some(Commands::Run { background }) => {
+            if background {
+                hide_console_window();
+            }
             run_daemon(&paths, &options).await?;
         }
         Some(Commands::Start) => {
@@ -448,6 +475,23 @@ mod tests {
             "agentdeck://connect?pairingId=adk1_abc&relayUrl=wss%3A%2F%2Frelay.example%2Fws%3Fa%\
              3D1"
         );
+    }
+
+    #[test]
+    fn run_background_flag_is_hidden_but_parses() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "run"]).unwrap().command,
+            Some(Commands::Run { background: false })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "run", "--background"])
+                .unwrap()
+                .command,
+            Some(Commands::Run { background: true })
+        ));
+
+        let help = Cli::try_parse_from(["agentdeckd", "run", "--help"]).unwrap_err();
+        assert!(!help.to_string().contains("--background"));
     }
 
     #[test]
