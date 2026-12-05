@@ -968,12 +968,20 @@ export const promotePendingSession = async (
   // so `current_mode_update` / `config_option_update` broadcasts advance `lastSeq` without triggering a gap resync.
   updateRuntime(sessionId, {
     session: liveSession,
+    load: 'loaded',
     subscribed: true,
     epoch: created.epoch,
     lastSeq: created.seq ?? 0,
     steeringSupported: Boolean(created.steeringSupported),
     options,
+    running: true,
+    unread: false,
+    error: '',
+    authMethods: undefined,
+    suggestion: '',
   });
+  recordOptimisticMessage(sessionId, userMessage.id);
+  setMessages(sessionId, [userMessage]);
 
   let configError = '';
   try {
@@ -1003,11 +1011,9 @@ export const promotePendingSession = async (
 
   if (configError) {
     setMessages(sessionId, [{ ...userMessage, failed: true }]);
-    updateRuntime(sessionId, { error: configError });
+    updateRuntime(sessionId, { running: false, error: configError });
     onFailed?.();
   } else {
-    recordOptimisticMessage(sessionId, userMessage.id);
-    setMessages(sessionId, [userMessage]);
     startPromptOnSession(liveSession, userMessage, onFailed);
   }
   return liveSession;

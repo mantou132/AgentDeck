@@ -390,6 +390,11 @@ test('promotePendingSession tracks config broadcasts during setup without trigge
   });
   await tick();
 
+  assert.equal(fixture.app.getRuntime('s-new').load, 'loaded');
+  assert.equal(fixture.app.getRuntime('s-new').running, true);
+  assert.equal(fixture.app.getMessages('s-new').length, 1);
+  assert.equal(fixture.app.getMessages('s-new')[0].text, 'First prompt');
+
   // Daemon applies set_mode and broadcasts current_mode_update (seq 1) before replying.
   const modeReq = fixture.requests.findLast((r) => r.payload.method === 'agent_session_set_mode');
   assert.ok(modeReq);
