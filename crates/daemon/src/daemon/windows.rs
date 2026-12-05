@@ -5,6 +5,7 @@ use planif::{
     com::ComRuntime,
     enums::TaskCreationFlags,
     schedule_builder::{Action, ScheduleBuilder},
+    settings::{LogonType, PrincipalSettings, RunLevel},
 };
 
 use super::{service_program, singleton::InstanceLock, status::Status};
@@ -12,6 +13,11 @@ use super::{service_program, singleton::InstanceLock, status::Status};
 pub const TASK_NAME: &str = "AgentDeck Daemon";
 
 pub fn install_daemon() -> Result<()> {
+    let user = std::env::var("USERNAME").context("failed to get current Windows username")?;
+    let user_id = std::env::var("USERDOMAIN")
+        .ok()
+        .filter(|domain| !domain.is_empty())
+        .map_or_else(|| user.clone(), |domain| format!("{domain}\\{user}"));
     let com =
         ComRuntime::new().map_err(|e| anyhow!("failed to initialize TaskScheduler COM: {e}"))?;
     let sb = ScheduleBuilder::new(&com)
@@ -27,6 +33,17 @@ pub fn install_daemon() -> Result<()> {
         .map_err(|e| anyhow!("planif description error: {e}"))?
         .trigger("AgentDeckLogon", true)
         .map_err(|e| anyhow!("planif trigger error: {e}"))?
+        .user_id(&user_id)
+        .map_err(|e| anyhow!("planif logon user error: {e}"))?
+        .principal(PrincipalSettings {
+            display_name: "AgentDeck Daemon".into(),
+            group_id: None,
+            id: "AgentDeckPrincipal".into(),
+            logon_type: LogonType::InteractiveToken,
+            run_level: RunLevel::LUA,
+            user_id: Some(user_id),
+        })
+        .map_err(|e| anyhow!("planif principal error: {e}"))?
         .action(Action::new("agentdeckd", &exe_str, "run", ""))
         .map_err(|e| anyhow!("planif action error: {e}"))?
         .build()
