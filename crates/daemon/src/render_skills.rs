@@ -125,6 +125,20 @@ fn create_skill_root_alias(alias: &Path, canonical: &Path) -> Result<()> {
     create_skill_root_alias_impl(alias, canonical)
 }
 
+fn write_grok_plugin_manifest(skill_dir: &Path) -> Result<()> {
+    let skill = skill_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("skill directory has no valid name")?;
+    let manifest = skill_dir.join(".agents/.claude-plugin/plugin.json");
+    fs::create_dir_all(manifest.parent().context("plugin manifest has no parent")?)?;
+    fs::write(
+        manifest,
+        serde_json::to_vec(&serde_json::json!({ "name": format!("agentdeck-{skill}") }))?,
+    )?;
+    Ok(())
+}
+
 #[cfg(unix)]
 fn create_skill_root_alias_impl(alias: &Path, _canonical: &Path) -> Result<()> {
     std::os::unix::fs::symlink(ALIAS_SKILL_ROOT_TARGET, alias)?;
@@ -176,6 +190,7 @@ fn ensure_skill_root_aliases(version: &Path) -> Result<()> {
         if !canonical.is_dir() {
             continue;
         }
+        write_grok_plugin_manifest(&skill_dir)?;
         for alias_root in &SKILL_ROOTS[1..] {
             create_skill_root_alias(&skill_dir.join(alias_root), &canonical)?;
         }
@@ -246,6 +261,7 @@ fn write_bundle(root: &Path, bundle: &SkillBundle) -> Result<()> {
         fs::write(file, &contents)?;
     }
     for skill in skills {
+        write_grok_plugin_manifest(&staging.join(&skill))?;
         let canonical = staging.join(&skill).join(SKILL_ROOTS[0]);
         for alias_root in &SKILL_ROOTS[1..] {
             create_skill_root_alias(&staging.join(&skill).join(alias_root), &canonical)?;
@@ -313,16 +329,13 @@ pub fn skill_directories(selection: &SkillSelection) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Skill folders of every offered skill in the current version, for agents
+/// Directories of every offered skill in the current version, for agents
 /// configured once per process instead of per session.
-pub fn all_skill_paths() -> Vec<PathBuf> {
+fn current_skill_paths(root: &str) -> Vec<PathBuf> {
     let Some(hash) = CURRENT.lock().expect("lock poisoned").clone() else {
         return Vec::new();
     };
     let Ok(version) = skills_dir().and_then(|root| version_dir(&root, &hash)) else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(version) else {
         return Vec::new();
     };
     let groups = CURRENT_GROUPS
@@ -330,16 +343,48 @@ pub fn all_skill_paths() -> Vec<PathBuf> {
         .expect("lock poisoned")
         .clone()
         .unwrap_or_default();
+    skill_paths_in(&version, root, &groups)
+}
+
+fn skill_paths_in(version: &Path, root: &str, groups: &FeatureGroups) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(version) else {
+        return Vec::new();
+    };
     entries
         .filter_map(|entry| entry.ok())
-        .filter(|entry| allows(&entry.file_name().to_string_lossy(), &groups))
-        .map(|entry| entry.path().join(SKILL_ROOTS[0]))
+        .filter(|entry| entry.file_name() != ".DS_Store")
+        .filter(|entry| allows(&entry.file_name().to_string_lossy(), groups))
+        .map(|entry| entry.path().join(root))
         .collect()
+}
+
+/// Skill roots for agents that scan a directory for skills.
+pub fn all_skill_paths() -> Vec<PathBuf> {
+    current_skill_paths(SKILL_ROOTS[0])
+}
+
+/// Plugin roots for agents that load skills through `.agents` plugins.
+pub fn all_plugin_paths() -> Vec<PathBuf> {
+    current_skill_paths(".agents")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_skill_paths_omit_macos_metadata() {
+        let version =
+            std::env::temp_dir().join(format!("agentdeck-skill-paths-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&version);
+        fs::create_dir_all(version.join("chart")).unwrap();
+        fs::write(version.join(".DS_Store"), "").unwrap();
+
+        let paths = skill_paths_in(&version, ".agents", &FeatureGroups::default());
+        assert_eq!(paths, vec![version.join("chart/.agents")]);
+
+        fs::remove_dir_all(version).unwrap();
+    }
 
     #[test]
     fn offers_listed_features_and_groups() {
@@ -380,6 +425,16 @@ mod tests {
             let app = version.join("app").join(skill_root).join("app");
             assert!(app.join("template/.gitignore").is_file());
         }
+        let chart_manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(version.join("chart/.agents/.claude-plugin/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        let job_manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(version.join("job/.agents/.claude-plugin/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(chart_manifest["name"], "agentdeck-chart");
+        assert_eq!(job_manifest["name"], "agentdeck-job");
         #[cfg(unix)]
         for alias_root in &SKILL_ROOTS[1..] {
             assert!(
@@ -472,6 +527,11 @@ mod tests {
         )
         .unwrap();
 
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(version.join("chart/.agents/.claude-plugin/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["name"], "agentdeck-chart");
         for alias_root in &SKILL_ROOTS[1..] {
             let skill_md = version
                 .join("chart")

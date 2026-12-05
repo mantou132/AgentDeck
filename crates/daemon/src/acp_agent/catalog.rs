@@ -318,6 +318,28 @@ fn agentdeck_env(id: &str) -> Result<Vec<(String, String)>> {
     })
 }
 
+/// Grok loads each skill as an `.agents` plugin through `--plugin-dir`. These
+/// flags and `--no-leader` belong to the `agent` subcommand.
+fn grok_agent_args(args: &mut Vec<String>, plugin_dirs: &[std::path::PathBuf]) {
+    let index = args
+        .iter()
+        .position(|arg| arg == "agent")
+        .map_or(0, |index| index + 1);
+    let mut injected = Vec::with_capacity(plugin_dirs.len() * 2 + 1);
+    for plugin_dir in plugin_dirs {
+        injected.push("--plugin-dir".to_string());
+        injected.push(plugin_dir.to_string_lossy().into_owned());
+    }
+    injected.push("--no-leader".to_string());
+    args.splice(index..index, injected);
+}
+
+fn agentdeck_args(id: &str, args: &mut Vec<String>) {
+    if id == "grok-build" {
+        grok_agent_args(args, &render_skills::all_plugin_paths());
+    }
+}
+
 /// Agent whose directory holds the managed binary: the free agent shares
 /// OpenCode's install and keeps only its data apart.
 pub(super) fn managed_binary_agent(id: &str) -> &str {
@@ -362,8 +384,18 @@ pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
                 )
             })?;
     let env = match &mut candidate.launch {
-        AgentLaunch::Binary { target, .. } => &mut target.env,
-        AgentLaunch::Npx { env, .. } | AgentLaunch::Uvx { env, .. } => env,
+        AgentLaunch::Binary { target, .. } => {
+            agentdeck_args(id, &mut target.args);
+            &mut target.env
+        }
+        AgentLaunch::Npx { args, env, .. } => {
+            agentdeck_args(id, args);
+            env
+        }
+        AgentLaunch::Uvx { args, env, .. } => {
+            agentdeck_args(id, args);
+            env
+        }
         AgentLaunch::Command { .. } => unreachable!("custom agents return early"),
     };
     env.extend(agentdeck_env(id)?);
@@ -423,9 +455,11 @@ pub fn custom_agent_list() -> Vec<AvailableAgent> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{
         AgentLaunch, SKILL_DIR_LIST_SEPARATOR, agentdeck_env, bundled_registry,
-        candidates_for_platform, managed_binary_agent,
+        candidates_for_platform, grok_agent_args, managed_binary_agent,
     };
 
     #[test]
@@ -516,5 +550,27 @@ mod tests {
         {
             assert!(dir.ends_with(".agents/skills"), "{dir}");
         }
+    }
+
+    #[test]
+    fn grok_launch_adds_each_plugin_dir_after_the_agent_subcommand() {
+        let plugins = [
+            PathBuf::from("/skills/chart/.agents"),
+            PathBuf::from("/skills/map/.agents"),
+        ];
+        let mut args = vec!["agent".to_string(), "stdio".to_string()];
+        grok_agent_args(&mut args, &plugins);
+        assert_eq!(
+            args,
+            [
+                "agent",
+                "--plugin-dir",
+                "/skills/chart/.agents",
+                "--plugin-dir",
+                "/skills/map/.agents",
+                "--no-leader",
+                "stdio",
+            ]
+        );
     }
 }
