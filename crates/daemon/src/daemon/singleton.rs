@@ -131,6 +131,14 @@ pub fn kill_process(pid: u32) {
         let _ = Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/F"])
             .output();
+        // Match the Unix path: wait until the instance lock is released so
+        // restart does not treat a dying process as still running.
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if let Ok(None) = InstanceLock::check_running() {
+                return;
+            }
+        }
     }
 }
 

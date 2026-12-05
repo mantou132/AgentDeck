@@ -1,10 +1,14 @@
-use std::process::Command;
+use std::{
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, anyhow, bail};
 use planif::{
     com::ComRuntime,
     enums::TaskCreationFlags,
     schedule_builder::{Action, ScheduleBuilder},
+    settings::{InstancesPolicy, LogonType, PrincipalSettings, RunLevel, Settings},
 };
 
 use super::{service_program, singleton::InstanceLock, status::Status};
@@ -12,6 +16,11 @@ use super::{service_program, singleton::InstanceLock, status::Status};
 pub const TASK_NAME: &str = "AgentDeck Daemon";
 
 pub fn install_daemon() -> Result<()> {
+    let user = std::env::var("USERNAME").context("failed to get current Windows username")?;
+    let user_id = std::env::var("USERDOMAIN")
+        .ok()
+        .filter(|domain| !domain.is_empty())
+        .map_or_else(|| user.clone(), |domain| format!("{domain}\\{user}"));
     let com =
         ComRuntime::new().map_err(|e| anyhow!("failed to initialize TaskScheduler COM: {e}"))?;
     let sb = ScheduleBuilder::new(&com)
@@ -19,6 +28,21 @@ pub fn install_daemon() -> Result<()> {
 
     let exe = service_program()?;
     let exe_str = exe.to_string_lossy();
+    let working_dir = exe
+        .parent()
+        .context("agentdeckd executable has no parent directory")?
+        .to_string_lossy();
+
+    let mut settings = Settings::new();
+    // Daemons must not be killed after the default 72h execution limit.
+    settings.execution_time_limit = Some("PT0S".into());
+    settings.allow_demand_start = Some(true);
+    settings.allow_hard_terminate = Some(true);
+    settings.hidden = Some(true);
+    settings.multiple_instances_policy = Some(InstancesPolicy::IgnoreNew);
+    settings.disallow_start_if_on_batteries = Some(false);
+    settings.stop_if_going_on_batteries = Some(false);
+    settings.start_when_available = Some(true);
 
     sb.create_logon()
         .author("AgentDeck")
@@ -27,7 +51,25 @@ pub fn install_daemon() -> Result<()> {
         .map_err(|e| anyhow!("planif description error: {e}"))?
         .trigger("AgentDeckLogon", true)
         .map_err(|e| anyhow!("planif trigger error: {e}"))?
-        .action(Action::new("agentdeckd", &exe_str, "run", ""))
+        .user_id(&user_id)
+        .map_err(|e| anyhow!("planif logon user error: {e}"))?
+        .principal(PrincipalSettings {
+            display_name: "AgentDeck Daemon".into(),
+            group_id: None,
+            id: "AgentDeckPrincipal".into(),
+            logon_type: LogonType::InteractiveToken,
+            run_level: RunLevel::LUA,
+            user_id: Some(user_id),
+        })
+        .map_err(|e| anyhow!("planif principal error: {e}"))?
+        .settings(settings)
+        .map_err(|e| anyhow!("planif settings error: {e}"))?
+        .action(Action::new(
+            "agentdeckd",
+            &exe_str,
+            &working_dir,
+            "run --background",
+        ))
         .map_err(|e| anyhow!("planif action error: {e}"))?
         .build()
         .map_err(|e| anyhow!("planif build error: {e}"))?
@@ -65,7 +107,7 @@ pub fn start_daemon() -> Result<()> {
     install_daemon()?;
 
     // 2. Check if already running
-    if let Ok(Some(_)) = InstanceLock::check_running() {
+    if InstanceLock::check_running()?.is_some() {
         return Ok(());
     }
 
@@ -80,13 +122,22 @@ pub fn start_daemon() -> Result<()> {
         bail!("schtasks /run failed: {err}");
     }
 
-    Ok(())
+    let started_at = Instant::now();
+    while started_at.elapsed() < Duration::from_secs(5) {
+        if InstanceLock::check_running()?.is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    bail!("scheduled task was triggered, but agentdeckd did not start within 5 seconds")
 }
 
 /// Unregister autostart service and try to terminate the running daemon
 /// process.
 pub fn stop_daemon() -> Result<()> {
-    // 1. Stop scheduled task
+    // 1. Stop scheduled task (only ends the process Task Scheduler tracks;
+    //    `--background` may have already re-spawned a detached child).
     let _ = Command::new("schtasks")
         .args(["/end", "/tn", TASK_NAME])
         .output();
@@ -94,19 +145,26 @@ pub fn stop_daemon() -> Result<()> {
     // 2. Unregister
     let _ = uninstall_daemon();
 
-    // 3. Try to terminate running process
+    // 3. Terminate the real daemon process and wait for the instance lock.
     if let Ok(Some(pid)) = InstanceLock::check_running() {
         if pid > 0 {
             super::singleton::kill_process(pid);
         }
     }
 
-    Ok(())
+    let stopped_at = Instant::now();
+    while stopped_at.elapsed() < Duration::from_secs(5) {
+        if InstanceLock::check_running()?.is_none() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    bail!("daemon process did not stop within 5 seconds")
 }
 
 pub fn restart_daemon() -> Result<()> {
-    let _ = stop_daemon();
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    stop_daemon()?;
     start_daemon()
 }
 
