@@ -1,6 +1,6 @@
 ---
 name: session-suggestions
-description: Offer the user a follow-up task to run in a new AgentDeck session. Use when your reply turns up separate work worth its own conversation (an unrelated bug noticed in passing, a follow-up the user should start fresh, an independent piece that can run in parallel); answer with an `agentdeck-session` fenced block holding a title and the prompt for the new session.
+description: Offer the user a follow-up task to run in a new AgentDeck session. Use when your reply turns up separate work worth its own conversation (an unrelated bug noticed in passing, a follow-up the user should start fresh, an independent piece that can run in parallel, or scaffolding a new project in a clean directory); answer with an `agentdeck-session` fenced block holding a title and the prompt for the new session.
 ---
 
 # AgentDeck new-session cards

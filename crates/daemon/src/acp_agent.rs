@@ -50,6 +50,26 @@ fn resolve_cwd(cwd: Option<PathBuf>) -> Result<PathBuf> {
     }
 }
 
+fn ensure_new_session_cwd(cwd: Option<PathBuf>) -> Result<Option<PathBuf>> {
+    let Some(cwd) = cwd else {
+        return Ok(None);
+    };
+    std::fs::create_dir_all(&cwd)
+        .with_context(|| format!("failed to create session directory: {}", cwd.display()))?;
+    Ok(Some(cwd))
+}
+
+fn ensure_loaded_session_cwd(cwd: Option<PathBuf>) -> Result<Option<PathBuf>> {
+    let cwd = resolve_cwd(cwd)?;
+    if !cwd.exists() {
+        anyhow::bail!("session directory does not exist: {}", cwd.display());
+    }
+    if !cwd.is_dir() {
+        anyhow::bail!("session cwd is not a directory: {}", cwd.display());
+    }
+    Ok(Some(cwd))
+}
+
 /// Unique epoch string per live `SessionActor` instance, incorporating process
 /// boot time so daemon restarts never collide with previous epochs.
 fn next_epoch() -> String {
@@ -699,6 +719,7 @@ impl AgentSessionManager {
         context: SessionContext,
         subscriber: Option<SessionSubscriber>,
     ) -> Result<SessionReady> {
+        let cwd = ensure_new_session_cwd(cwd)?;
         match self
             .start_session(agent, cwd, None, context, subscriber)
             .await?
@@ -723,6 +744,7 @@ impl AgentSessionManager {
         since_epoch: Option<String>,
         since_seq: u64,
     ) -> Result<SessionOpenResult> {
+        let cwd = ensure_loaded_session_cwd(cwd)?;
         let key = AgentSessionKey::new(agent, session_id);
         loop {
             let existing = {
