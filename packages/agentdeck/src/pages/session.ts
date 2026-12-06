@@ -7,14 +7,14 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
 import { HOME_SHORTCUT_SKILLS, SUPPORTED_SKILLS } from 'src/config';
-import type { ComposerInput, ComposerShortcut, DeckComposerElement } from 'src/elements/composer';
+import type { ComposerInput, DeckComposerElement } from 'src/elements/composer';
 import { markSessionProposalStarted, type NewSessionProposal, updateSessionProposalId } from 'src/elements/new-session';
 import { pickSendTarget } from 'src/elements/send-to';
 import { openSessionConfig } from 'src/elements/session-config';
 import type { ForkRequest } from 'src/elements/session-timeline';
 import { getConnectionLabel, i18n, type LocaleKey } from 'src/i18n';
 import { followBottom } from 'src/lib/follow-bottom';
-import { hapticImpact } from 'src/lib/haptics';
+import { hapticImpact, hapticSelection } from 'src/lib/haptics';
 import { displayPath } from 'src/lib/path';
 import { openAttachment, openChanges, openSession, openSettings, replaceSession } from 'src/navigation';
 import { getConfigLabel, getConfigSelects } from 'src/session/config-options';
@@ -75,7 +75,13 @@ export class AgentDeckSessionPageElement extends GemElement {
   /** Sent as soon as the page opens. */
   @property initialPrompt?: string;
 
-  #state = createState({ showJumpToLatest: false, deferTimeline: false, entered: false, voiceChat: false });
+  #state = createState({
+    showJumpToLatest: false,
+    deferTimeline: false,
+    entered: false,
+    voiceChat: false,
+    composerEmpty: true,
+  });
   #pageRef = createRef<TapPageElement>();
   #messagesContentRef = createRef<HTMLElement>();
   #composerRef = createRef<DeckComposerElement>();
@@ -289,10 +295,12 @@ export class AgentDeckSessionPageElement extends GemElement {
   #previewAttachment = (event: CustomEvent<Attachment>) =>
     openAttachment(event.detail, getSession(this.sessionId)?.cwd ?? '');
 
-  #homeShortcuts = (session: DeckSession, ready: boolean): ComposerShortcut[] => {
+  #homeShortcuts = (session: DeckSession, ready: boolean, pending: boolean) => {
     const home = hostHome();
     if (
       !ready ||
+      pending ||
+      !this.#state.composerEmpty ||
       !session.pendingCreation ||
       !home ||
       session.cwd !== home ||
@@ -311,8 +319,10 @@ export class AgentDeckSessionPageElement extends GemElement {
     );
   };
 
-  #onShortcutSelect = ({ detail }: CustomEvent<ComposerShortcut>) => {
-    if (!isSkillEnabled(detail.id)) setSkillEnabled(detail.id, true);
+  #selectShortcut = (shortcut: { id: string; prompt: string }) => {
+    hapticSelection();
+    if (!isSkillEnabled(shortcut.id)) setSkillEnabled(shortcut.id, true);
+    this.#composerRef.value?.fillPrompt(shortcut.prompt);
   };
 
   #retryLoad = () => {
@@ -426,6 +436,7 @@ export class AgentDeckSessionPageElement extends GemElement {
     const connected = agentdeckStore.connection === 'connected';
     const ready = connected && loaded && (Boolean(session.pendingCreation) || Boolean(runtime.subscribed));
     const questionPending = hasPendingElicitation(runtime.elicitations);
+    const shortcuts = this.#homeShortcuts(session, ready, pending);
     return html`
       <tap-page ${this.#pageRef} class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
         ${this.#renderHeader(session.title || (session.pendingCreation ? i18n.get('session.newTitle') : i18n.get('session.untitled')), session.cwd)}
@@ -435,40 +446,59 @@ export class AgentDeckSessionPageElement extends GemElement {
           class="mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 pt-4 pb-5 sm:px-6"
           aria-label=${i18n.get('session.messagesAria')}
         >
-              ${loading ? this.#renderLoading(session.agent) : ''}
-              <deck-session-timeline
-                v-if=${!loading && !!messages.length}
-                .sessionKey=${this.sessionId}
-                .cwd=${session.cwd}
-                .messages=${messages}
-                .elicitations=${runtime.elicitations ?? []}
-                ?pending=${pending}
-                status=${getAgentStatusText(session.agent)}
-                ?forkable=${session.agent === 'claude-acp'}
-                @preview=${this.#previewAttachment}
-                @send-to=${this.#onSendTo}
-                @fork=${this.#onFork}
-                @widget-send=${this.#sendFromWidget}
-                @new-session=${this.#startNewSession}
-                @save-task=${this.#saveTask}
-              ></deck-session-timeline>
-              <section
-                v-if=${!loading && loaded && !messages.length && !layoutStore.keyboardOpen}
-                class="grid flex-1 place-items-center content-center px-5 py-8 text-center"
-              >
-                <div class="grid size-[54px] place-items-center rounded-[18px] border border-border bg-bg-light shadow-float">
-                  <deck-icon></deck-icon>
-                </div>
-                <h2 class="mt-[18px] mb-2 font-display text-lg font-semibold tracking-[-0.02em] text-highlight">
-                  ${session.pendingCreation ? i18n.get('session.newSession') : i18n.get('session.ready')}
-                </h2>
-                <p class="m-0 max-w-[280px] text-sm leading-relaxed text-describe">
-                  ${session.pendingCreation ? i18n.get('session.newSessionHint') : i18n.get('session.emptyHistoryHint')}
-                </p>
-              </section>
+          ${loading ? this.#renderLoading(session.agent) : ''}
+          <deck-session-timeline
+            v-if=${!loading && !!messages.length}
+            .sessionKey=${this.sessionId}
+            .cwd=${session.cwd}
+            .messages=${messages}
+            .elicitations=${runtime.elicitations ?? []}
+            ?pending=${pending}
+            status=${getAgentStatusText(session.agent)}
+            ?forkable=${session.agent === 'claude-acp'}
+            @preview=${this.#previewAttachment}
+            @send-to=${this.#onSendTo}
+            @fork=${this.#onFork}
+            @widget-send=${this.#sendFromWidget}
+            @new-session=${this.#startNewSession}
+            @save-task=${this.#saveTask}
+          ></deck-session-timeline>
+          <section
+            v-if=${!loading && loaded && !messages.length}
+            class="grid flex-1 place-items-center content-center px-5 pb-12 text-center transition-opacity duration-150"
+            style=${styleMap({ opacity: layoutStore.keyboardOpen ? 0 : 1 })}
+          >
+            <div class="grid size-[54px] place-items-center rounded-[18px] border border-border bg-bg-light shadow-float">
+              <deck-icon></deck-icon>
+            </div>
+            <h2 class="mt-[18px] mb-2 font-display text-lg font-semibold tracking-[-0.02em] text-highlight">
+              ${session.pendingCreation ? i18n.get('session.newSession') : i18n.get('session.ready')}
+            </h2>
+            <p class="m-0 max-w-[280px] text-sm leading-relaxed text-describe">
+              ${session.pendingCreation ? i18n.get('session.newSessionHint') : i18n.get('session.emptyHistoryHint')}
+            </p>
+          </section>
         </main>
 
         <footer slot="footer" class="relative bg-bg/75 backdrop-blur-lg">
+          <div
+            v-if=${shortcuts.length > 0 && !error && !runtime.permission}
+            class="no-scrollbar absolute bottom-full inset-x-0 mx-auto flex max-w-[760px] gap-2 overflow-x-auto px-2.5 pb-1.5"
+            role="group"
+            aria-label=${i18n.get('composer.shortcutsAria')}
+          >
+            ${shortcuts.map(
+              (shortcut) => html`
+                <button
+                  type="button"
+                  class="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-border bg-bg-light px-3.5 py-1.5 text-sm font-medium text-highlight transition-[transform,background-color] duration-150 active:scale-[0.96] active:bg-primary-soft"
+                  @click=${() => this.#selectShortcut(shortcut)}
+                >
+                  ${shortcut.label}
+                </button>
+              `,
+            )}
+          </div>
           <button
             v-if=${this.#state.showJumpToLatest && questionPending}
             type="button"
@@ -539,7 +569,6 @@ export class AgentDeckSessionPageElement extends GemElement {
             .placeholder=${loading ? i18n.get('session.placeholderHistory') : !connected ? getConnectionLabel(agentdeckStore.connection) : ready ? i18n.get(questionPending ? 'session.placeholderQuestion' : 'session.placeholderPrompt') : loaded ? i18n.get('session.placeholderHistory') : i18n.get('session.placeholderLoad')}
             .suggestion=${ready ? (runtime.suggestion ?? '') : ''}
             .commands=${agentdeckStore.commandsByAgent[session.agent] ?? []}
-            .shortcuts=${this.#homeShortcuts(session, ready)}
             .submit=${this.#send}
             ?disabled=${!loaded}
             ?ready=${ready}
@@ -548,7 +577,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             @cancel=${() => cancelTurn(this.sessionId)}
             @preview=${this.#previewAttachment}
             @draft-change=${() => updateRuntime(this.sessionId, { error: '' })}
-            @shortcut-select=${this.#onShortcutSelect}
+            @empty-change=${(event: CustomEvent<boolean>) => this.#state({ composerEmpty: event.detail })}
             @voice-chat=${() => this.#state({ voiceChat: true })}
           ></deck-composer>
         </footer>

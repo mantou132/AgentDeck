@@ -20,7 +20,6 @@ import { ensureRecognitionPermission, startRecognitionSession } from 'src/lib/sp
 import { icons } from 'src/styles/icons';
 
 export type ComposerInput = { text: string; attachments: Attachment[]; voiceChat?: boolean };
-export type ComposerShortcut = { id: string; label: string; prompt: string };
 type InputSelection = { input: string; start: number; end: number };
 const style = css`
   .composer-shell {
@@ -50,8 +49,6 @@ export class DeckComposerElement extends GemElement {
   @property suggestion = '';
   /** Slash commands offered while the input is a single `/word`. */
   @property commands: AvailableCommand[] = [];
-  /** Quick-start prefixes shown above the composer while the input is empty. */
-  @property shortcuts: ComposerShortcut[] = [];
   @property submit?: (input: ComposerInput) => boolean | Promise<boolean>;
   @boolattribute disabled: boolean;
   @boolattribute ready: boolean;
@@ -60,7 +57,7 @@ export class DeckComposerElement extends GemElement {
   @emitter cancel: Emitter;
   @emitter preview: Emitter<Attachment>;
   @emitter draftChange: Emitter;
-  @emitter shortcutSelect: Emitter<ComposerShortcut>;
+  @emitter emptyChange: Emitter<boolean>;
   /** Send button with nothing to send opens voice chat instead. */
   @emitter voiceChat: Emitter;
 
@@ -122,18 +119,13 @@ export class DeckComposerElement extends GemElement {
     ];
   }
 
-  get #activeShortcuts() {
-    const { draft, quote, attachments, submitting, loadingDraft } = this.#state;
-    if (!this.shortcuts.length || !this.ready || this.disabled || this.pending || submitting || loadingDraft) {
-      return [];
-    }
-    return draft || quote || attachments.length ? [] : this.shortcuts;
+  get #isEmpty() {
+    return !this.#state.draft && !this.#state.quote && !this.#state.attachments.length;
   }
 
-  #selectShortcut = (shortcut: ComposerShortcut) => {
-    hapticSelection();
-    this.shortcutSelect(shortcut);
-    this.#replaceInputRange(0, this.#state.draft.length, shortcut.prompt);
+  @effect((i) => [i.#isEmpty])
+  #notifyEmpty = () => {
+    this.emptyChange(this.#isEmpty);
   };
 
   #selectCommand = (name: string) => {
@@ -246,6 +238,10 @@ export class DeckComposerElement extends GemElement {
     this.draftChange();
     this.#state({ quote });
     this.#saveDraft();
+  };
+
+  fillPrompt = (text: string) => {
+    this.#replaceInputRange(0, this.#state.draft.length, text);
   };
 
   quoteText = (text: string) => {
@@ -419,173 +415,154 @@ export class DeckComposerElement extends GemElement {
   #render = () => {
     const canSend = this.#canSend;
     const commands = this.#matchedCommands;
-    const shortcuts = this.#activeShortcuts;
     return html`
+      <div class="composer-shell px-2.5 pt-1.5">
+        <div class="composer-surface mx-auto max-w-[760px] overflow-hidden border border-primary/15 bg-bg-light shadow-card">
           <div
-            v-if=${shortcuts.length > 0}
-            class="no-scrollbar mx-auto flex max-w-[760px] gap-2 overflow-x-auto px-2.5 pt-1.5 pb-1"
-            role="group"
-            aria-label=${i18n.get('composer.shortcutsAria')}
+            v-if=${commands.length > 0}
+            class="max-h-52 overflow-y-auto border-b border-primary/10 py-1.5"
+            role="listbox"
+            aria-label=${i18n.get('composer.commandsAria')}
           >
-            ${shortcuts.map(
-              (shortcut) => html`
+            ${commands.map(
+              ({ name, description }) => html`
                 <button
                   type="button"
-                  class="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-border bg-bg-light px-3.5 py-1.5 text-sm font-medium text-highlight transition-[transform,background-color] duration-150 active:scale-[0.96] active:bg-primary-soft"
-                  @click=${() => this.#selectShortcut(shortcut)}
+                  role="option"
+                  class="block w-full cursor-pointer border-0 bg-transparent px-3.5 py-2 text-left active:bg-bg-hover"
+                  @pointerdown=${(event: PointerEvent) => event.preventDefault()}
+                  @click=${() => this.#selectCommand(name)}
                 >
-                  ${shortcut.label}
+                  <div class="truncate text-sm font-medium text-highlight">/${name}</div>
+                  <div v-if=${!!description} class="truncate text-xs text-describe">${description}</div>
                 </button>
               `,
             )}
           </div>
-          <div class="composer-shell px-2.5 pt-1.5">
-            <div class="composer-surface mx-auto max-w-[760px] overflow-hidden border border-primary/15 bg-bg-light shadow-card">
-              <div
-                v-if=${commands.length > 0}
-                class="max-h-52 overflow-y-auto border-b border-primary/10 py-1.5"
-                role="listbox"
-                aria-label=${i18n.get('composer.commandsAria')}
-              >
-                ${commands.map(
-                  ({ name, description }) => html`
-                    <button
-                      type="button"
-                      role="option"
-                      class="block w-full cursor-pointer border-0 bg-transparent px-3.5 py-2 text-left active:bg-bg-hover"
-                      @pointerdown=${(event: PointerEvent) => event.preventDefault()}
-                      @click=${() => this.#selectCommand(name)}
-                    >
-                      <div class="truncate text-sm font-medium text-highlight">/${name}</div>
-                      <div v-if=${!!description} class="truncate text-xs text-describe">${description}</div>
-                    </button>
-                  `,
-                )}
-              </div>
-              <div v-if=${this.#state.attachments.length} class="grid max-h-40 grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3 overflow-y-auto px-3.5 pt-3.5 pb-1.5">
-                ${this.#state.attachments.map(
-                  (attachment) => html`
-                    <deck-attachment
-                      compact
-                      ?removable=${!this.#state.submitting}
-                      .attachment=${attachment}
-                      @preview=${(event: CustomEvent<Attachment>) => this.preview(event.detail)}
-                      @request-remove=${this.#removeAttachment}
-                    ></deck-attachment>
-                  `,
-                )}
-              </div>
+          <div v-if=${this.#state.attachments.length} class="grid max-h-40 grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3 overflow-y-auto px-3.5 pt-3.5 pb-1.5">
+            ${this.#state.attachments.map(
+              (attachment) => html`
+                <deck-attachment
+                  compact
+                  ?removable=${!this.#state.submitting}
+                  .attachment=${attachment}
+                  @preview=${(event: CustomEvent<Attachment>) => this.preview(event.detail)}
+                  @request-remove=${this.#removeAttachment}
+                ></deck-attachment>
+              `,
+            )}
+          </div>
 
-              <div v-if=${this.#state.quote} class="mx-3.5 mt-3 flex items-start gap-2 rounded-xl bg-bg/60 px-3 py-2 text-xs">
-                <div class="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap italic text-describe">${this.#state.quote}</div>
-                <button
-                  type="button"
-                  class="grid size-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent text-describe transition-colors hover:text-text"
-                  aria-label=${i18n.get('composer.removeQuoteAria')}
-                  @click=${() => this.#setQuote('')}
-                >
-                  <tap-use class="size-3.5" .element=${icons.close}></tap-use>
-                </button>
-              </div>
-              <textarea
-                ${this.#textareaRef}
-                ${longPress(this.#fillSuggestion, { disabled: !this.#activeSuggestion, release: this.#focusAtEnd })}
-                class="block min-h-[50px] max-h-[140px] w-full resize-none border-0 bg-transparent px-3.5 pt-[13px] pb-1.5 text-base leading-[1.5] text-highlight outline-none [field-sizing:content] placeholder:text-disabled focus:outline-none ${this.#activeSuggestion ? '[-webkit-touch-callout:none]' : ''}"
-                rows="1"
-                aria-label=${i18n.get('composer.sendMessageAria')}
-                placeholder=${this.#activeSuggestion || this.placeholder}
-                .value=${this.#state.draft}
-                @input=${(event: InputEvent) => this.#setDraft((event.target as HTMLTextAreaElement).value)}
-                @beforeinput=${this.#onBeforeInput}
-                @paste=${this.#onPaste}
-                @keydown=${this.#onKeydown}
-                ?disabled=${this.disabled || this.#state.submitting || this.#state.loadingDraft}
-              ></textarea>
-              <div class="flex min-h-11 items-center justify-between gap-2.5 px-2 pt-1 pb-2">
-                <div class="flex min-w-0 items-center gap-2 text-sm font-medium text-describe">
-                  <input
-                    ${this.#fileInputRef}
-                    type="file"
-                    multiple
-                    hidden
-                    aria-label=${i18n.get('composer.inputFileAria')}
-                    @change=${this.#readFiles}
-                    @cancel=${(event: Event) => event.stopPropagation()}
-                  />
-                  <button
-                    type="button"
-                    class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-describe active:bg-bg-hover disabled:cursor-default disabled:opacity-45"
-                    aria-label=${i18n.get('composer.addAttachmentAria')}
-                    title=${i18n.get('composer.addAttachmentTitle')}
-                    ?disabled=${this.#state.loadingDraft || this.#state.readingAttachments || this.#state.submitting || this.#state.attachments.length >= MAX_ATTACHMENTS}
-                    @click=${() => this.#fileInputRef.value?.click()}
-                  >
-                    <tap-use class="size-5" .element=${this.#state.readingAttachments ? icons.loading : icons.paperclip}></tap-use>
-                  </button>
-                  <span v-if=${this.#state.readingAttachments || this.#state.submitting} class="truncate">
-                    ${this.#state.readingAttachments ? i18n.get('composer.readingState') : i18n.get('composer.preparingSession')}
-                  </span>
-                  <button
-                    v-if=${!!this.configLabel}
-                    type="button"
-                    class="flex min-h-9 min-w-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-1 text-sm font-medium text-describe disabled:cursor-default disabled:opacity-50"
-                    aria-label=${i18n.get('composer.configAria')}
-                    ?disabled=${!this.ready || this.#state.submitting}
-                    @click=${() => this.configOpen()}
-                  >
-                    <span class="truncate">${this.configLabel}</span>
-                    <tap-use class="size-3.5 shrink-0" .element=${icons.expand}></tap-use>
-                  </button>
-                </div>
-                <div class="flex shrink-0 items-center gap-2">
-                  <button
-                    v-if=${isMobileApp}
-                    type="button"
-                    class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent active:bg-bg-hover disabled:cursor-default disabled:opacity-45 ${this.#state.dictating ? 'text-primary' : 'text-describe'}"
-                    aria-label=${this.#state.dictating ? i18n.get('composer.stopDictationAria') : i18n.get('composer.startDictationAria')}
-                    title=${this.#state.dictating ? i18n.get('composer.stopDictationAria') : i18n.get('composer.startDictationAria')}
-                    ?disabled=${this.#state.loadingDraft || this.#state.readingAttachments || this.#state.submitting}
-                    @click=${this.#toggleDictation}
-                  >
-                    <tap-use class="size-5" .element=${this.#state.dictating ? icons.stop : icons.mic}></tap-use>
-                  </button>
-                  <button
-                    v-if=${this.pending && !(this.steerable && this.#hasContent)}
-                    class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-transform duration-150 active:scale-[0.92]"
-                    aria-label=${i18n.get('composer.stopAria')}
-                    @click=${() => {
-                      hapticWarning();
-                      this.cancel();
-                    }}
-                  >
-                    <span class="size-2.5 rounded-[3px] bg-current"></span>
-                  </button>
-                  <button
-                    v-else-if=${this.#voiceChatEntry}
-                    class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
-                    ?disabled=${!this.ready || this.#state.loadingDraft || this.#state.submitting}
-                    aria-label=${i18n.get('composer.voiceChatAria')}
-                    @click=${() => {
-                      hapticSelection();
-                      this.#stopDictation();
-                      this.voiceChat();
-                    }}
-                  >
-                    <tap-use class="size-[18px]" .element=${icons.audioLines}></tap-use>
-                  </button>
-                  <button
-                    v-else
-                    class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
-                    ?disabled=${!canSend}
-                    aria-label=${i18n.get('composer.sendAria')}
-                    @click=${this.#send}
-                  >
-                    <tap-use class="size-[17px]" .element=${icons.arrowUp}></tap-use>
-                  </button>
-                </div>
-              </div>
+          <div v-if=${this.#state.quote} class="mx-3.5 mt-3 flex items-start gap-2 rounded-xl bg-bg/60 px-3 py-2 text-xs">
+            <div class="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap italic text-describe">${this.#state.quote}</div>
+            <button
+              type="button"
+              class="grid size-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent text-describe transition-colors hover:text-text"
+              aria-label=${i18n.get('composer.removeQuoteAria')}
+              @click=${() => this.#setQuote('')}
+            >
+              <tap-use class="size-3.5" .element=${icons.close}></tap-use>
+            </button>
+          </div>
+          <textarea
+            ${this.#textareaRef}
+            ${longPress(this.#fillSuggestion, { disabled: !this.#activeSuggestion, release: this.#focusAtEnd })}
+            class="block min-h-[50px] max-h-[140px] w-full resize-none border-0 bg-transparent px-3.5 pt-[13px] pb-1.5 text-base leading-[1.5] text-highlight outline-none [field-sizing:content] placeholder:text-disabled focus:outline-none ${this.#activeSuggestion ? '[-webkit-touch-callout:none]' : ''}"
+            rows="1"
+            aria-label=${i18n.get('composer.sendMessageAria')}
+            placeholder=${this.#activeSuggestion || this.placeholder}
+            .value=${this.#state.draft}
+            @input=${(event: InputEvent) => this.#setDraft((event.target as HTMLTextAreaElement).value)}
+            @beforeinput=${this.#onBeforeInput}
+            @paste=${this.#onPaste}
+            @keydown=${this.#onKeydown}
+            ?disabled=${this.disabled || this.#state.submitting || this.#state.loadingDraft}
+          ></textarea>
+          <div class="flex min-h-11 items-center justify-between gap-2.5 px-2 pt-1 pb-2">
+            <div class="flex min-w-0 items-center gap-2 text-sm font-medium text-describe">
+              <input
+                ${this.#fileInputRef}
+                type="file"
+                multiple
+                hidden
+                aria-label=${i18n.get('composer.inputFileAria')}
+                @change=${this.#readFiles}
+                @cancel=${(event: Event) => event.stopPropagation()}
+              />
+              <button
+                type="button"
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-describe active:bg-bg-hover disabled:cursor-default disabled:opacity-45"
+                aria-label=${i18n.get('composer.addAttachmentAria')}
+                title=${i18n.get('composer.addAttachmentTitle')}
+                ?disabled=${this.#state.loadingDraft || this.#state.readingAttachments || this.#state.submitting || this.#state.attachments.length >= MAX_ATTACHMENTS}
+                @click=${() => this.#fileInputRef.value?.click()}
+              >
+                <tap-use class="size-5" .element=${this.#state.readingAttachments ? icons.loading : icons.paperclip}></tap-use>
+              </button>
+              <span v-if=${this.#state.readingAttachments || this.#state.submitting} class="truncate">
+                ${this.#state.readingAttachments ? i18n.get('composer.readingState') : i18n.get('composer.preparingSession')}
+              </span>
+              <button
+                v-if=${!!this.configLabel}
+                type="button"
+                class="flex min-h-9 min-w-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-1 text-sm font-medium text-describe disabled:cursor-default disabled:opacity-50"
+                aria-label=${i18n.get('composer.configAria')}
+                ?disabled=${!this.ready || this.#state.submitting}
+                @click=${() => this.configOpen()}
+              >
+                <span class="truncate">${this.configLabel}</span>
+                <tap-use class="size-3.5 shrink-0" .element=${icons.expand}></tap-use>
+              </button>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                v-if=${isMobileApp}
+                type="button"
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent active:bg-bg-hover disabled:cursor-default disabled:opacity-45 ${this.#state.dictating ? 'text-primary' : 'text-describe'}"
+                aria-label=${this.#state.dictating ? i18n.get('composer.stopDictationAria') : i18n.get('composer.startDictationAria')}
+                title=${this.#state.dictating ? i18n.get('composer.stopDictationAria') : i18n.get('composer.startDictationAria')}
+                ?disabled=${this.#state.loadingDraft || this.#state.readingAttachments || this.#state.submitting}
+                @click=${this.#toggleDictation}
+              >
+                <tap-use class="size-5" .element=${this.#state.dictating ? icons.stop : icons.mic}></tap-use>
+              </button>
+              <button
+                v-if=${this.pending && !(this.steerable && this.#hasContent)}
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-transform duration-150 active:scale-[0.92]"
+                aria-label=${i18n.get('composer.stopAria')}
+                @click=${() => {
+                  hapticWarning();
+                  this.cancel();
+                }}
+              >
+                <span class="size-2.5 rounded-[3px] bg-current"></span>
+              </button>
+              <button
+                v-else-if=${this.#voiceChatEntry}
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
+                ?disabled=${!this.ready || this.#state.loadingDraft || this.#state.submitting}
+                aria-label=${i18n.get('composer.voiceChatAria')}
+                @click=${() => {
+                  hapticSelection();
+                  this.#stopDictation();
+                  this.voiceChat();
+                }}
+              >
+                <tap-use class="size-[18px]" .element=${icons.audioLines}></tap-use>
+              </button>
+              <button
+                v-else
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
+                ?disabled=${!canSend}
+                aria-label=${i18n.get('composer.sendAria')}
+                @click=${this.#send}
+              >
+                <tap-use class="size-[17px]" .element=${icons.arrowUp}></tap-use>
+              </button>
             </div>
           </div>
+        </div>
+      </div>
     `;
   };
 }

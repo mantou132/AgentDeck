@@ -68,7 +68,7 @@ export const DISPLAY_SKILLS = [
 export const SUPPORTED_SKILLS = [...WORKFLOW_SKILLS, ...DISPLAY_SKILLS];
 
 /** Skills offered as quick-start shortcuts in a new session opened in the host's home directory. */
-export const HOME_SHORTCUT_SKILLS = ['app', 'travel', 'presentation', 'courseware', 'job', 'scheduled-task'] as const;
+export const HOME_SHORTCUT_SKILLS = ['scheduled-task', 'app', 'presentation', 'courseware', 'job', 'travel'] as const;
 
 /** Skills that only work with another one, e.g. built apps open through `agentdeck-preview`; off with it. */
 export const SKILL_REQUIRES: Record<string, string> = { app: 'preview' };
