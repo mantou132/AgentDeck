@@ -1,4 +1,4 @@
-import type { Map as MapLibreMap, MapOptions } from 'maplibre-gl';
+import type { Map as MapLibreMap, MapOptions, StyleSpecification } from 'maplibre-gl';
 import { boundsOf, isDarkTheme, isPosition, isZhLocale, type MapData, type MapMarker, type Position } from './map';
 
 /**
@@ -17,7 +17,25 @@ export const loadMapLibre = () => {
 };
 
 export const getMapTheme = () => (isDarkTheme() ? 'dark' : 'positron');
-const getMapStyleUrl = () => `https://tiles.openfreemap.org/styles/${getMapTheme()}`;
+const getOsmStyleUrl = () => `https://tiles.openfreemap.org/styles/${getMapTheme()}`;
+
+const getAmapStyle = (): StyleSpecification => ({
+  version: 8,
+  sources: {
+    amap: {
+      type: 'raster',
+      tiles: [
+        'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
+        'https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
+        'https://webrd03.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
+        'https://webrd04.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
+      ],
+      tileSize: 256,
+      attribution: '© 高德地图',
+    },
+  },
+  layers: [{ id: 'amap-tiles', type: 'raster', source: 'amap' }],
+});
 
 const localizeLabels = (map: MapLibreMap) => {
   if (!isZhLocale()) return;
@@ -30,7 +48,13 @@ const localizeLabels = (map: MapLibreMap) => {
   }
 };
 
-const addOverlay = (map: MapLibreMap, { markers = [], routes = [] }: MapData, accent: string, halo: string) => {
+const addOverlay = (
+  map: MapLibreMap,
+  { markers = [], routes = [] }: MapData,
+  accent: string,
+  halo: string,
+  withSymbolLabels: boolean,
+) => {
   const routeFeatures = routes
     .map(({ name, stops = [], track = [] }) => {
       const coords = track.length ? track.filter(isPosition) : stops.filter(isPosition);
@@ -79,38 +103,56 @@ const addOverlay = (map: MapLibreMap, { markers = [], routes = [] }: MapData, ac
     id: 'deck-marker',
     type: 'circle',
     source: 'deck-markers',
-    paint: { 'circle-radius': 7, 'circle-color': accent, 'circle-stroke-width': 2, 'circle-stroke-color': halo },
+    paint: { 'circle-radius': 8, 'circle-color': accent, 'circle-stroke-width': 2.5, 'circle-stroke-color': halo },
   });
-  map.addLayer({
-    id: 'deck-marker-label',
-    type: 'symbol',
-    source: 'deck-markers',
-    layout: {
-      'text-field': ['coalesce', ['get', 'name'], ''],
-      'text-font': ['Noto Sans Regular'],
-      'text-size': 13,
-      'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
-      'text-radial-offset': 0.8,
-      'text-optional': true,
-    },
-    paint: { 'text-color': accent, 'text-halo-color': halo, 'text-halo-width': 1.5 },
-  });
+  if (withSymbolLabels) {
+    map.addLayer({
+      id: 'deck-marker-label',
+      type: 'symbol',
+      source: 'deck-markers',
+      layout: {
+        'text-field': ['coalesce', ['get', 'name'], ''],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 13,
+        'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+        'text-radial-offset': 0.8,
+        'text-optional': true,
+      },
+      paint: { 'text-color': accent, 'text-halo-color': halo, 'text-halo-width': 1.5 },
+    });
+  }
 };
 
-export const createMapLibre = async (container: HTMLElement, data: MapData, options: Partial<MapOptions> = {}) => {
+export const createMapLibre = async (
+  container: HTMLElement,
+  data: MapData,
+  options: Partial<MapOptions> & { basemap?: 'osm' | 'amap' } = {},
+) => {
+  const { basemap = 'osm', ...mapOptions } = options;
   const maplibregl = await loadMapLibre();
   const map = new maplibregl.Map({
     container,
-    style: getMapStyleUrl(),
+    style: basemap === 'amap' ? getAmapStyle() : getOsmStyleUrl(),
     bounds: boundsOf(data),
-    fitBoundsOptions: { padding: 40, maxZoom: 15 },
-    ...options,
+    fitBoundsOptions: { padding: 48, maxZoom: 16 },
+    ...mapOptions,
   });
   // WebGL needs concrete colors; the container's `color` resolves the theme's `light-dark()`.
   const { color: accent, backgroundColor: halo } = getComputedStyle(container);
   map.on('load', () => {
-    localizeLabels(map);
-    addOverlay(map, data, accent, halo);
+    if (basemap === 'osm') localizeLabels(map);
+    addOverlay(map, data, accent, halo, basemap === 'osm');
+    if (basemap === 'amap') {
+      for (const marker of data.markers || []) {
+        if (!isPosition(marker.coordinates) || !marker.name) continue;
+        const label = document.createElement('div');
+        label.className = 'deck-amap-label';
+        label.textContent = marker.name;
+        new maplibregl.Marker({ element: label, anchor: 'bottom', offset: [0, -10] })
+          .setLngLat(marker.coordinates)
+          .addTo(map);
+      }
+    }
   });
   return map;
 };

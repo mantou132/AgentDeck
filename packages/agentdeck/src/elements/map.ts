@@ -2,12 +2,16 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { i18n } from 'src/i18n';
 import {
   APPLE_MAP_EMBED_URL,
-  APPLE_TIMEOUT_MS,
+  buildAmapSnapshotUrl,
   buildAppleSnapshotUrl,
+  fetchAmapResolved,
   getAppleLang,
   hasCoordinates,
+  isChinaMap,
   isDarkTheme,
   isZhLocale,
+  MAP_TIMEOUT_MS,
+  type MapData,
   mapTitle,
   openExternalMap,
   parseMap,
@@ -18,14 +22,17 @@ import { openMap } from 'src/navigation';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
 
+type SnapshotProvider = 'amap' | 'apple' | 'osm';
 type SnapshotEntry = {
   src: string;
-  provider: 'apple' | 'maplibre';
+  provider: SnapshotProvider;
 };
+
+type MapEngine = 'amap' | 'apple' | 'osm';
 
 const snapshotKey = (source: string) => `${getMapTheme()}:${isZhLocale() ? 'zh' : 'en'}:${source}`;
 
-/** Card snapshots by source: avoids holding WebGL contexts and caches Apple snapshot URLs. */
+/** Card snapshots by source: avoids holding WebGL contexts and caches remote snapshot URLs. */
 const snapshots = new Map<string, SnapshotEntry>();
 
 const cardStyle = css`
@@ -135,7 +142,7 @@ export class DeckMapElement extends GemElement {
   #mapRef = createRef<HTMLDivElement>();
   #state = createState({
     shot: '',
-    provider: 'apple' as 'apple' | 'maplibre',
+    provider: 'apple' as SnapshotProvider,
     error: false,
   });
 
@@ -144,7 +151,7 @@ export class DeckMapElement extends GemElement {
     return parseMap(this.source);
   }
 
-  // Tries Apple Maps Web Snapshots first when scrolled into view; falls back to MapLibre if unavailable.
+  // China locations use Amap static maps; global locations use Apple Web Snapshots; both fall back to OSM.
   @effect((i) => [i.source])
   #snapshot = () => {
     const data = this.#data;
@@ -155,10 +162,10 @@ export class DeckMapElement extends GemElement {
 
     let map: MapLibreMap | undefined;
     let disposed = false;
-    let appleTimer: ReturnType<typeof setTimeout> | undefined;
+    let remoteTimer: ReturnType<typeof setTimeout> | undefined;
     let probeImg: HTMLImageElement | undefined;
 
-    const renderMapLibreFallback = async () => {
+    const renderOsmFallback = async () => {
       if (disposed) return;
       if (!hasCoordinates(data)) {
         this.#state({ error: true });
@@ -169,6 +176,7 @@ export class DeckMapElement extends GemElement {
       let instance: MapLibreMap;
       try {
         instance = await createMapLibre(container, data, {
+          basemap: 'osm',
           interactive: false,
           attributionControl: false,
           canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -182,8 +190,8 @@ export class DeckMapElement extends GemElement {
       instance.once('load', () =>
         instance.once('idle', () => {
           const shot = instance.getCanvas().toDataURL('image/jpeg', 0.9);
-          snapshots.set(key, { src: shot, provider: 'maplibre' });
-          this.#state({ shot, provider: 'maplibre' });
+          snapshots.set(key, { src: shot, provider: 'osm' });
+          this.#state({ shot, provider: 'osm' });
           instance.remove();
           map = undefined;
         }),
@@ -194,9 +202,10 @@ export class DeckMapElement extends GemElement {
       if (!entry.isIntersecting) return;
       observer.disconnect();
 
-      const snapshotUrl = buildAppleSnapshotUrl(data);
+      const primaryProvider: SnapshotProvider = isChinaMap(data) ? 'amap' : 'apple';
+      const snapshotUrl = primaryProvider === 'amap' ? buildAmapSnapshotUrl(data) : buildAppleSnapshotUrl(data);
       if (!snapshotUrl) {
-        renderMapLibreFallback();
+        renderOsmFallback();
         return;
       }
 
@@ -206,18 +215,18 @@ export class DeckMapElement extends GemElement {
       const fallback = () => {
         if (settled || disposed) return;
         settled = true;
-        clearTimeout(appleTimer);
+        clearTimeout(remoteTimer);
         img.onload = null;
         img.onerror = null;
-        renderMapLibreFallback();
+        renderOsmFallback();
       };
-      appleTimer = setTimeout(fallback, APPLE_TIMEOUT_MS);
+      remoteTimer = setTimeout(fallback, MAP_TIMEOUT_MS);
       img.onload = () => {
         if (settled || disposed) return;
         settled = true;
-        clearTimeout(appleTimer);
-        snapshots.set(key, { src: snapshotUrl, provider: 'apple' });
-        this.#state({ shot: snapshotUrl, provider: 'apple' });
+        clearTimeout(remoteTimer);
+        snapshots.set(key, { src: snapshotUrl, provider: primaryProvider });
+        this.#state({ shot: snapshotUrl, provider: primaryProvider });
       };
       img.onerror = fallback;
       img.src = snapshotUrl;
@@ -226,7 +235,7 @@ export class DeckMapElement extends GemElement {
 
     return () => {
       disposed = true;
-      clearTimeout(appleTimer);
+      clearTimeout(remoteTimer);
       if (probeImg) {
         probeImg.onload = null;
         probeImg.onerror = null;
@@ -252,7 +261,7 @@ export class DeckMapElement extends GemElement {
             <tap-use v-if=${!error} .element=${icons.loading}></tap-use>
             ${error ? i18n.get('map.unavailable') : i18n.get('map.loading')}
           </div>
-          <span v-if=${!!shot && provider === 'maplibre'} class="attribution">© OpenStreetMap</span>
+          <span v-if=${!!shot && provider === 'osm'} class="attribution">© OpenStreetMap</span>
         </div>
         <div class="bar">
           <tap-use .element=${icons.mapPin}></tap-use>
@@ -288,6 +297,18 @@ const mapPageStyle = css`
   :scope .maplibregl-popup-content strong {
     color: ${agentDeckTheme.highlightColor};
   }
+  :scope .deck-amap-label {
+    padding: 2px 6px;
+    border-radius: ${agentDeckTheme.smallRound};
+    background: ${agentDeckTheme.lightBackgroundColor};
+    color: ${agentDeckTheme.highlightColor};
+    font-size: ${agentDeckTheme.fontSizeXs};
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+    pointer-events: none;
+  }
 `;
 
 @customElement('deck-map-page')
@@ -301,15 +322,20 @@ export class DeckMapPageElement extends GemElement {
   #resolved?: ResolvedPlace[];
   #state = createState({
     entered: false,
-    engine: 'apple' as 'apple' | 'maplibre',
+    engine: '' as '' | MapEngine,
     loaded: false,
     error: '',
     revision: 0,
   });
 
+  #preferredEngine = (): MapEngine => {
+    const data = this.#data;
+    return data && isChinaMap(data) ? 'amap' : 'apple';
+  };
+
   #retry = () => {
     this.#resolved = undefined;
-    this.#state({ engine: 'apple', loaded: false, error: '', revision: this.#state.revision + 1 });
+    this.#state({ engine: this.#preferredEngine(), loaded: false, error: '', revision: this.#state.revision + 1 });
   };
 
   @memo((i) => [i.source])
@@ -317,16 +343,28 @@ export class DeckMapPageElement extends GemElement {
     return parseMap(this.source);
   }
 
-  #fallbackToMapLibre = (reason: string) => {
+  #fallbackToOsm = (reason: string) => {
     const data = this.#data;
     if (data && hasCoordinates(data)) {
-      this.#state({ engine: 'maplibre', loaded: false, error: '' });
+      this.#state({ engine: 'osm', loaded: false, error: '' });
     } else {
       this.#state({ error: reason || i18n.get('map.unavailable') });
     }
   };
 
-  // Apple MapKit JS runs inside the website `/map` iframe so it shares the verified domain token.
+  #bindPopups = async (instance: MapLibreMap) => {
+    const { Popup } = await loadMapLibre();
+    instance.on('click', 'deck-marker', ({ features, lngLat }) => {
+      const { name = '', description = '' } = features?.[0]?.properties || {};
+      if (!name && !description) return;
+      const content = document.createElement('div');
+      if (name) content.append(Object.assign(document.createElement('strong'), { textContent: name }));
+      if (description) content.append(Object.assign(document.createElement('div'), { textContent: description }));
+      new Popup({ closeButton: false }).setLngLat(lngLat).setDOMContent(content).addTo(instance);
+    });
+  };
+
+  // Global locations: Apple MapKit JS inside the website `/map` iframe (direct, no proxy).
   @effect((i) => [i.#state.entered, i.#state.engine, i.#state.revision])
   #connectApple = () => {
     const data = this.#data;
@@ -353,10 +391,10 @@ export class DeckMapPageElement extends GemElement {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      this.#fallbackToMapLibre(message);
+      this.#fallbackToOsm(message);
     };
 
-    const timer = setTimeout(() => fail('Apple Maps timeout'), APPLE_TIMEOUT_MS);
+    const timer = setTimeout(() => fail('Apple Maps timeout'), MAP_TIMEOUT_MS);
 
     const onMessage = (event: MessageEvent) => {
       if (event.source !== this.#frameRef.value?.contentWindow) return;
@@ -382,30 +420,72 @@ export class DeckMapPageElement extends GemElement {
     };
   };
 
-  // Fallback MapLibre map; waits until enter animation completes and only runs when Apple Maps fails.
+  // China locations: resolve POI & real road routes via Amap Web API, then render on Amap Chinese tiles in MapLibre.
   @effect((i) => [i.#state.entered, i.#state.engine, i.#state.revision])
-  #createMapLibre = () => {
+  #createAmap = () => {
     const data = this.#data;
-    if (!this.#state.entered || this.#state.engine !== 'maplibre' || !data) return;
+    if (!this.#state.entered || this.#state.engine !== 'amap' || !data) return;
+
+    let map: MapLibreMap | undefined;
+    let disposed = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MAP_TIMEOUT_MS);
+
+    (async () => {
+      const resolved = await fetchAmapResolved(data, controller.signal);
+      clearTimeout(timer);
+      if (disposed) return;
+
+      const container = this.#mapRef.value;
+      if (!container) return;
+
+      const amapData: MapData = {
+        title: data.title,
+        markers: resolved.markers,
+        routes: resolved.routes.map((r) => ({ name: r.name, track: r.coordinates })),
+      };
+
+      const instance = await createMapLibre(container, amapData, {
+        basemap: 'amap',
+        attributionControl: { compact: true },
+      });
+      if (disposed) return instance.remove();
+      map = instance;
+      instance.on('error', ({ error }) => !instance.loaded() && this.#fallbackToOsm(error.message));
+      instance.once('load', () => this.#state({ loaded: true, error: '' }));
+      await this.#bindPopups(instance);
+    })().catch((error) => {
+      clearTimeout(timer);
+      if (!disposed) this.#fallbackToOsm(error instanceof Error ? error.message : String(error));
+    });
+
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      controller.abort();
+      map?.remove();
+    };
+  };
+
+  // OSM fallback via MapLibre + OpenFreeMap.
+  @effect((i) => [i.#state.entered, i.#state.engine, i.#state.revision])
+  #createOsm = () => {
+    const data = this.#data;
+    if (!this.#state.entered || this.#state.engine !== 'osm' || !data) return;
     let map: MapLibreMap | undefined;
     let disposed = false;
     (async () => {
       const container = this.#mapRef.value;
       if (!container) return;
-      const { Popup } = await loadMapLibre();
-      const instance = await createMapLibre(container, data, { attributionControl: { compact: true } });
+      const instance = await createMapLibre(container, data, {
+        basemap: 'osm',
+        attributionControl: { compact: true },
+      });
       if (disposed) return instance.remove();
       map = instance;
       instance.on('error', ({ error }) => !instance.loaded() && this.#state({ error: error.message }));
       instance.once('load', () => this.#state({ loaded: true }));
-      instance.on('click', 'deck-marker', ({ features, lngLat }) => {
-        const { name = '', description = '' } = features?.[0]?.properties || {};
-        if (!name && !description) return;
-        const content = document.createElement('div');
-        if (name) content.append(Object.assign(document.createElement('strong'), { textContent: name }));
-        if (description) content.append(Object.assign(document.createElement('div'), { textContent: description }));
-        new Popup({ closeButton: false }).setLngLat(lngLat).setDOMContent(content).addTo(instance);
-      });
+      await this.#bindPopups(instance);
     })().catch((error) => this.#state({ error: String(error) }));
     return () => {
       disposed = true;
@@ -418,7 +498,11 @@ export class DeckMapPageElement extends GemElement {
     const { entered, engine, loaded, error } = this.#state;
     return html`
       <link rel="stylesheet" href=${`${MAPLIBRE_BASE}maplibre-gl.css`} />
-      <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
+      <tap-page
+        class="bg-bg text-text"
+        .trackVisibility=${false}
+        @full-show=${() => this.#state({ entered: true, engine: this.#preferredEngine() })}
+      >
         <tap-navbar slot="header" title=${mapTitle(this.#data)} back default-back>
           <tap-use
             v-if=${!!this.#data}
@@ -437,7 +521,7 @@ export class DeckMapPageElement extends GemElement {
             src=${APPLE_MAP_EMBED_URL}
             ${this.#frameRef}
           ></iframe>
-          <div v-if=${engine === 'maplibre'} class="map" ${this.#mapRef}></div>
+          <div v-if=${engine === 'amap' || engine === 'osm'} class="map" ${this.#mapRef}></div>
           <deck-loading
             v-if=${!loaded && !error}
             class="absolute inset-x-0 top-0"

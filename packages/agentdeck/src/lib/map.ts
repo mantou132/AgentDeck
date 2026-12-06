@@ -35,7 +35,14 @@ export type ResolvedPlace = {
 
 export const APPLE_MAP_EMBED_URL = `${WEBSITE_URL}/map`;
 export const APPLE_MAP_SNAPSHOT_URL = `${WEBSITE_URL}/api/map-snapshot`;
-export const APPLE_TIMEOUT_MS = 8000;
+export const AMAP_RESOLVE_URL = `${WEBSITE_URL}/api/amap/resolve`;
+export const AMAP_SNAPSHOT_URL = `${WEBSITE_URL}/api/amap/snapshot`;
+export const MAP_TIMEOUT_MS = 8000;
+
+export type ResolvedAmapData = {
+  markers: { name?: string; description?: string; query?: string; coordinates: Position }[];
+  routes: { name?: string; coordinates: Position[] }[];
+};
 
 export const isPosition = (value: unknown): value is Position =>
   Array.isArray(value) && value.length >= 2 && value.every((n) => typeof n === 'number' && Number.isFinite(n));
@@ -70,6 +77,42 @@ export const positionsOf = ({ markers = [], routes = [] }: MapData): Position[] 
 ];
 
 export const hasCoordinates = (data: MapData) => positionsOf(data).length > 0;
+
+const OVERSEAS_HINT_RE =
+  /日本|东京|大阪|京都|北海道|冲绳|韩国|首尔|釜山|新加坡|泰国|曼谷|清迈|越南|马来西亚|吉隆坡|印尼|巴厘|美国|纽约|旧金山|洛杉矶|西雅图|波士顿|芝加哥|英国|伦敦|法国|巴黎|德国|柏林|慕尼黑|意大利|罗马|米兰|西班牙|瑞士|荷兰|澳洲|澳大利亚|悉尼|墨尔本|新西兰|加拿大|温哥华|多伦多|欧洲/i;
+
+const isInChinaBounds = ([lng, lat]: Position) => {
+  if (lng < 73 || lng > 135.5 || lat < 18 || lat > 53.6) return false;
+  // Exclude Japan / South Korea on the eastern edge.
+  if (lng > 128 && lat > 24 && lat < 46) return false;
+  return true;
+};
+
+export const isChinaMap = (data: MapData): boolean => {
+  const positions = positionsOf(data);
+  if (positions.length) return isInChinaBounds(positions[0]);
+  const text = [
+    data.region || '',
+    data.title || '',
+    ...(data.markers || []).map((m) => `${m.query || ''} ${m.name || ''}`),
+    ...(data.routes || []).flatMap((r) => (r.stops || []).filter((s): s is string => typeof s === 'string')),
+  ].join(' ');
+  return /[\u4e00-\u9fff]/.test(text) && !OVERSEAS_HINT_RE.test(text);
+};
+
+export const buildAmapSnapshotUrl = (data: MapData): string => {
+  const url = new URL(AMAP_SNAPSHOT_URL);
+  url.searchParams.set('data', JSON.stringify(data));
+  return url.toString();
+};
+
+export const fetchAmapResolved = async (data: MapData, signal?: AbortSignal): Promise<ResolvedAmapData> => {
+  const url = new URL(AMAP_RESOLVE_URL);
+  url.searchParams.set('data', JSON.stringify(data));
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Amap resolve failed (${res.status})`);
+  return (await res.json()) as ResolvedAmapData;
+};
 
 export const boundsOf = (data: MapData): LngLatBoundsLike => {
   const positions = positionsOf(data);
