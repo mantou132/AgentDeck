@@ -1142,7 +1142,10 @@ async fn unadvertised_session_methods_are_not_sent_to_acp() {
         .list_sessions("codex-acp", None, None)
         .await
         .unwrap();
-    assert_eq!(list, json!({ "sessions": [] }));
+    assert_eq!(
+        list,
+        json!({ "sessions": [], "sessionSkillsSupported": false })
+    );
     // Deleting when ACP does not advertise `delete` soft-deletes in daemon
     // without sending `session/delete` to the agent.
     manager.delete_session("codex-acp", "old").await.unwrap();

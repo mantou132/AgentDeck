@@ -1221,28 +1221,41 @@ impl AgentSessionManager {
             capabilities,
             ..
         } = self.runtime(agent).connection().await?;
-        if capabilities.session_capabilities.list.is_none() {
-            return Ok(self.meta.list_sessions(agent, cwd.as_deref()));
+        let session_skills_supported = capabilities
+            .session_capabilities
+            .additional_directories
+            .is_some()
+            && catalog::additional_directories_loads_skills(agent);
+        let mut list = if capabilities.session_capabilities.list.is_none() {
+            self.meta.list_sessions(agent, cwd.as_deref())
+        } else {
+            let mut request = ListSessionsRequest::new();
+            if let Some(cwd) = cwd {
+                request = request.cwd(cwd);
+            }
+            if let Some(cursor) = cursor {
+                request = request.cursor(cursor);
+            }
+            // Codex ACP defaults to 50 rows and supports up to 100 per page.
+            if agent == "codex-acp" {
+                request = request.meta(serde_json::Map::from_iter([(
+                    "jetbrains".to_string(),
+                    serde_json::json!({ "air": { "list": { "limit": 1000 } } }),
+                )]));
+            }
+            let response = connection
+                .send_request_to(Agent, request)
+                .block_task()
+                .await?;
+            self.meta.annotate_list(agent, to_json(response))
+        };
+        if let Some(object) = list.as_object_mut() {
+            object.insert(
+                "sessionSkillsSupported".to_string(),
+                serde_json::Value::Bool(session_skills_supported),
+            );
         }
-        let mut request = ListSessionsRequest::new();
-        if let Some(cwd) = cwd {
-            request = request.cwd(cwd);
-        }
-        if let Some(cursor) = cursor {
-            request = request.cursor(cursor);
-        }
-        // Codex ACP defaults to 50 rows and supports up to 100 per page.
-        if agent == "codex-acp" {
-            request = request.meta(serde_json::Map::from_iter([(
-                "jetbrains".to_string(),
-                serde_json::json!({ "air": { "list": { "limit": 1000 } } }),
-            )]));
-        }
-        let response = connection
-            .send_request_to(Agent, request)
-            .block_task()
-            .await?;
-        Ok(self.meta.annotate_list(agent, to_json(response)))
+        Ok(list)
     }
 
     pub async fn delete_session(&self, agent: &str, session_id: &str) -> Result<()> {

@@ -30,6 +30,8 @@ export const agentdeckStore = createStore({
   connectionError: '',
   /** Daemon version of the connected host; old hosts omit it. */
   hostVersion: '',
+  /** Whether the connected host has this client's skill bundle installed. */
+  skillsReady: false,
   /** Latest slash commands of each agent, also saved with its config defaults. */
   commandsByAgent: readSavedCommands(),
   /** Pending `agentdeck://connect` deep link waiting to be prefilled in Settings. */
@@ -78,6 +80,8 @@ export const sessionsStore = createStore({
   sessionsLoading: false,
   sessionsLoaded: false,
   sessionsError: '',
+  /** Whether the current agent mounts skills per session (`additionalDirectories`, excluding process-only agents). */
+  sessionSkillsSupported: false,
   /** Present when `listSessions` failed with `auth_required`; holds advertised `authMethods`. */
   sessionsAuthMethods: undefined as AuthMethodInfo[] | undefined,
   /** Agents the host is installing or starting for a session call. */
@@ -105,9 +109,12 @@ export const hostAgents = (relayId = agentdeckStore.settings.relayId) => {
   return [free, ...custom, ...popular.filter((agent) => !custom.some(({ id }) => id === agent.id))];
 };
 
-/** The current host doesn't offer it (`agentdeckd --features`), as remembered from its last handshake. */
-export const isSkillRestricted = (skill: string): boolean =>
-  !!getPairing(agentdeckStore.settings.relayId)?.restrictedFeatures?.includes(skill);
+/** The current host doesn't offer it (`agentdeckd --features`), or a skill it requires, as remembered from its last handshake. */
+export const isSkillRestricted = (skill: string): boolean => {
+  if (getPairing(agentdeckStore.settings.relayId)?.restrictedFeatures?.includes(skill)) return true;
+  const required = SKILL_REQUIRES[skill];
+  return Boolean(required && isSkillRestricted(required));
+};
 
 /** Turned on (in settings, else by default), and so is the skill it requires. */
 export const isSkillEnabled = (skill: string): boolean => {

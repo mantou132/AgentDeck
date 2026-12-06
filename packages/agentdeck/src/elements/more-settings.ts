@@ -96,7 +96,7 @@ export class DeckMoreSettingsElement extends GemElement {
   #skillItem = (skill: string) => {
     const required = SKILL_REQUIRES[skill];
     // The toggle is kept for hosts that offer it.
-    const restricted = isSkillRestricted(skill) || (!!required && isSkillRestricted(required));
+    const restricted = isSkillRestricted(skill);
     return {
       label: html`
         <div>${i18n.get(`skill.${skill}` as LocaleKey)}</div>

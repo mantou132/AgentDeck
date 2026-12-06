@@ -20,6 +20,7 @@ import { ensureRecognitionPermission, startRecognitionSession } from 'src/lib/sp
 import { icons } from 'src/styles/icons';
 
 export type ComposerInput = { text: string; attachments: Attachment[]; voiceChat?: boolean };
+export type ComposerShortcut = { id: string; label: string; prompt: string };
 type InputSelection = { input: string; start: number; end: number };
 const style = css`
   .composer-shell {
@@ -49,6 +50,8 @@ export class DeckComposerElement extends GemElement {
   @property suggestion = '';
   /** Slash commands offered while the input is a single `/word`. */
   @property commands: AvailableCommand[] = [];
+  /** Quick-start prefixes shown above the composer while the input is empty. */
+  @property shortcuts: ComposerShortcut[] = [];
   @property submit?: (input: ComposerInput) => boolean | Promise<boolean>;
   @boolattribute disabled: boolean;
   @boolattribute ready: boolean;
@@ -57,6 +60,7 @@ export class DeckComposerElement extends GemElement {
   @emitter cancel: Emitter;
   @emitter preview: Emitter<Attachment>;
   @emitter draftChange: Emitter;
+  @emitter shortcutSelect: Emitter<ComposerShortcut>;
   /** Send button with nothing to send opens voice chat instead. */
   @emitter voiceChat: Emitter;
 
@@ -117,6 +121,20 @@ export class DeckComposerElement extends GemElement {
       ...matched.filter(({ name }) => !name.toLowerCase().startsWith(query)),
     ];
   }
+
+  get #activeShortcuts() {
+    const { draft, quote, attachments, submitting, loadingDraft } = this.#state;
+    if (!this.shortcuts.length || !this.ready || this.disabled || this.pending || submitting || loadingDraft) {
+      return [];
+    }
+    return draft || quote || attachments.length ? [] : this.shortcuts;
+  }
+
+  #selectShortcut = (shortcut: ComposerShortcut) => {
+    hapticSelection();
+    this.shortcutSelect(shortcut);
+    this.#replaceInputRange(0, this.#state.draft.length, shortcut.prompt);
+  };
 
   #selectCommand = (name: string) => {
     hapticSelection();
@@ -401,7 +419,26 @@ export class DeckComposerElement extends GemElement {
   #render = () => {
     const canSend = this.#canSend;
     const commands = this.#matchedCommands;
+    const shortcuts = this.#activeShortcuts;
     return html`
+          <div
+            v-if=${shortcuts.length > 0}
+            class="no-scrollbar mx-auto flex max-w-[760px] gap-2 overflow-x-auto px-2.5 pt-1.5 pb-1"
+            role="group"
+            aria-label=${i18n.get('composer.shortcutsAria')}
+          >
+            ${shortcuts.map(
+              (shortcut) => html`
+                <button
+                  type="button"
+                  class="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-border bg-bg-light px-3.5 py-1.5 text-sm font-medium text-highlight transition-[transform,background-color] duration-150 active:scale-[0.96] active:bg-primary-soft"
+                  @click=${() => this.#selectShortcut(shortcut)}
+                >
+                  ${shortcut.label}
+                </button>
+              `,
+            )}
+          </div>
           <div class="composer-shell px-2.5 pt-1.5">
             <div class="composer-surface mx-auto max-w-[760px] overflow-hidden border border-primary/15 bg-bg-light shadow-card">
               <div

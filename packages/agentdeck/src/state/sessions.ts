@@ -9,7 +9,7 @@ import {
   type UserInput,
 } from 'src/agent/api';
 import { RpcError } from 'src/agent/rpc';
-import { agentApi, reconnectTransport } from 'src/agent/transport';
+import { agentApi, reconnectTransport, waitForHostSync } from 'src/agent/transport';
 import { toPromptAttachment } from 'src/attachment/prompt';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft } from 'src/composer/drafts';
@@ -317,6 +317,7 @@ export const resetRemoteState = () => {
     sessionsLoading: false,
     sessionsLoaded: false,
     sessionsError: '',
+    sessionSkillsSupported: false,
     sessionsAuthMethods: undefined,
     runtimes: {},
   });
@@ -331,6 +332,7 @@ export const resetSessionList = () => {
     sessionsLoading: false,
     sessionsLoaded: false,
     sessionsError: '',
+    sessionSkillsSupported: false,
     sessionsAuthMethods: undefined,
   });
 };
@@ -401,7 +403,7 @@ export const refreshSessions = async () => {
   const agent = agentdeckStore.settings.agent;
   sessionsStore({ sessionsLoading: true, sessionsError: '', sessionsAuthMethods: undefined });
   try {
-    const sessions = await agentApi.listSessions(agent);
+    const { sessions, sessionSkillsSupported } = await agentApi.listSessions(agent);
     if (request !== sessionsRequest || agent !== agentdeckStore.settings.agent) return;
     const valid = sessions.filter(
       (session) => typeof session.sessionId === 'string' && typeof session.cwd === 'string',
@@ -425,6 +427,7 @@ export const refreshSessions = async () => {
       sessionGroups: getSortedSessionGroups(merged, prevGroups),
       sessionsLoaded: true,
       sessionsLoading: false,
+      sessionSkillsSupported,
       sessionsAuthMethods: undefined,
       ...(runtimesChanged ? { runtimes } : {}),
     });
@@ -926,6 +929,11 @@ export const promotePendingSession = async (
 
   let created: CreatedSession;
   try {
+    await waitForHostSync();
+    if (isCanceled()) {
+      clearCanceled();
+      return null;
+    }
     created = await agentApi.createSession({
       agent: pendingSession.agent,
       cwd: pendingSession.cwd,

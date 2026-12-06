@@ -474,3 +474,40 @@ test('skills changed while an attach is on its way are declared again', async ()
   assert.ok(!declared().at(-1).enabled.includes('map'));
   assert.ok(!declared().at(-1).enabled.includes('chart'));
 });
+
+test('enabling a skill with a prerequisite enables both and pending creation waits for skill sync', async () => {
+  const fixture = documentFixture();
+  await fixture.connect();
+  assert.equal(fixture.app.agentdeckStore.skillsReady, true);
+
+  fixture.app.setSkillEnabled('preview', false);
+  await fixture.settleHost();
+  assert.equal(fixture.app.isSkillEnabled('preview'), false);
+  assert.equal(fixture.app.isSkillEnabled('app'), false);
+
+  fixture.heldMethods.add('peer_attach');
+  fixture.app.setSkillEnabled('app', true);
+  assert.equal(fixture.app.isSkillEnabled('preview'), true);
+  assert.equal(fixture.app.isSkillEnabled('app'), true);
+  await tick();
+
+  const pending = fixture.app.createPendingSession({ agent: 'codex', cwd: '/home/user' });
+  const promoting = fixture.app.promotePendingSession(pending, 'build app');
+  await tick();
+  assert.equal(
+    fixture.requests.some((request) => request.payload.method === 'agent_session_create'),
+    false,
+    'session creation must wait until the in-flight skill sync finishes',
+  );
+
+  const held = fixture.requests.findLast((request) => request.payload.method === 'peer_attach');
+  fixture.heldMethods.clear();
+  fixture.reply(held, { peerId: 1 });
+  await fixture.settleHost();
+  const created = await promoting;
+  assert.ok(created);
+  assert.equal(
+    fixture.requests.some((request) => request.payload.method === 'agent_session_create'),
+    true,
+  );
+});

@@ -410,6 +410,12 @@ fn agentdeck_args(id: &str, args: &mut Vec<String>) {
     }
 }
 
+/// OpenCode (including `free` when backed by it) advertises
+/// `additionalDirectories` only as access grants, not as skill sources.
+pub(super) fn additional_directories_loads_skills(id: &str) -> bool {
+    managed_binary_agent(id) != "opencode"
+}
+
 /// Agent whose directory holds the managed binary: the free agent shares
 /// OpenCode's install and keeps only its data apart.
 pub(super) fn managed_binary_agent(id: &str) -> &str {

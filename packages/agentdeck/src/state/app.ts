@@ -20,6 +20,7 @@ import {
   type PairingRecord,
   RESET_PENDING_KEY,
   SETTINGS_KEY,
+  SKILL_REQUIRES,
   SKILL_TOGGLES_KEY,
   SUPPORTED_SKILLS,
 } from 'src/config';
@@ -100,10 +101,11 @@ const handleTransportMessage = (message: TransportMessage) => {
       break;
     }
     case 'connection': {
-      const { connection, error, hostVersion, hostname, home, customAgents, restrictedFeatures } = message;
+      const { connection, error, hostVersion, hostname, home, customAgents, restrictedFeatures, skillsReady } = message;
       agentdeckStore({
         connection,
         connectionError: connection === 'connected' ? '' : error || agentdeckStore.connectionError,
+        skillsReady: connection === 'connected' ? Boolean(skillsReady) : false,
       });
       if (connection === 'connected') {
         agentdeckStore({ hostVersion: hostVersion || '' });
@@ -196,6 +198,11 @@ export const startApp = async () => {
 /** Takes effect immediately: the host is told again, and sessions created or loaded afterwards use it. */
 export const setSkillEnabled = (skill: string, enabled: boolean) => {
   const skillToggles = { ...agentdeckStore.skillToggles, [skill]: enabled };
+  if (enabled) {
+    for (let required = SKILL_REQUIRES[skill]; required; required = SKILL_REQUIRES[required]) {
+      skillToggles[required] = true;
+    }
+  }
   localStorage.setItem(SKILL_TOGGLES_KEY, JSON.stringify(skillToggles));
   agentdeckStore({ skillToggles });
   updateTransportSkills(clientSkills());

@@ -48,6 +48,7 @@ export type TransportMessage =
       home?: string;
       customAgents?: AgentInfo[];
       restrictedFeatures?: string[];
+      skillsReady?: boolean;
     }
   | { type: 'delivery_error'; error: string }
   | { type: 'session_event'; agent: string; sessionId: string; epoch: string; event: SessionEvent }
@@ -156,6 +157,7 @@ class HostSessionManager {
   #home: string | undefined;
   #customAgents: AgentInfo[] | undefined;
   #restrictedFeatures: string[] | undefined;
+  #skillsReady = false;
   #attachId: RpcId | undefined;
   #attaching: Promise<void> | undefined;
   #fcmToken: string | null | undefined;
@@ -186,6 +188,10 @@ class HostSessionManager {
     return this.#restrictedFeatures;
   }
 
+  get skillsReady() {
+    return this.#skillsReady;
+  }
+
   get customAgents() {
     return this.#customAgents;
   }
@@ -214,6 +220,7 @@ class HostSessionManager {
 
   reset(): void {
     this.#peerId = undefined;
+    this.#skillsReady = false;
     this.invalidate();
   }
 
@@ -244,11 +251,13 @@ class HostSessionManager {
         this.#peerId = result.peerId;
         // Before `connected`, so the first session after a skills change already has them.
         const skills = options.skills;
+        let skillsReady = Boolean(skills);
         if (result.skillsMissing && skills) {
           // Skills are optional: a failed install leaves sessions without them until the next attach retries.
           try {
             await options.agentApi.installSkills(await skills.load());
           } catch (error) {
+            skillsReady = false;
             console.error('Failed to install skills:', error);
           }
           if (version !== this.#attachVersion) return;
@@ -258,6 +267,7 @@ class HostSessionManager {
         this.#home = result.home;
         this.#customAgents = result.customAgents;
         this.#restrictedFeatures = result.restrictedFeatures;
+        this.#skillsReady = skillsReady;
         this.#syncedFcmToken = sentToken;
         if (!silent || peerChanged) options.onStateChange('connected');
       })
@@ -392,6 +402,7 @@ class AgentTransport {
       home: host?.home,
       customAgents: host?.customAgents,
       restrictedFeatures: host?.restrictedFeatures,
+      skillsReady: host?.skillsReady,
     });
   }
 
@@ -413,6 +424,13 @@ class AgentTransport {
     if (!this.#currentOptions) return;
     this.#currentOptions = { ...this.#currentOptions, skills };
     if (this.#connectionState === 'connected') this.syncHostConnection(true);
+  }
+
+  /** Waits for any in-flight `peer_attach` (including chained re-syncs from `onSynced`) to finish. */
+  async waitForHostSync(): Promise<void> {
+    while (this.hostSession.attaching) {
+      await this.hostSession.attaching;
+    }
   }
 
   /** Whether the Relay reports host presence, which makes `host_reconnected` redundant. */
@@ -625,6 +643,7 @@ export const getPeerId = () => transport.hostSession.peerId;
 export const addTransportMessageHandler = (handler: MessageHandler) => transport.addMessageHandler(handler);
 export const updateFcmToken = (token: string | null) => transport.updateFcmToken(token);
 export const updateTransportSkills = (skills: ClientSkills) => transport.updateSkills(skills);
+export const waitForHostSync = () => transport.waitForHostSync();
 export const syncHostConnection = (metadataOnly = false) => transport.syncHostConnection(metadataOnly);
 export const startTransport = (relayId: string, options?: TransportOptions) => transport.start(relayId, options);
 export const reconnectTransport = (force = false) => transport.reconnect(force);

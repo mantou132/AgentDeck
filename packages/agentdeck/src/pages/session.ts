@@ -6,12 +6,13 @@ import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
-import type { ComposerInput, DeckComposerElement } from 'src/elements/composer';
+import { HOME_SHORTCUT_SKILLS, SUPPORTED_SKILLS } from 'src/config';
+import type { ComposerInput, ComposerShortcut, DeckComposerElement } from 'src/elements/composer';
 import { markSessionProposalStarted, type NewSessionProposal, updateSessionProposalId } from 'src/elements/new-session';
 import { pickSendTarget } from 'src/elements/send-to';
 import { openSessionConfig } from 'src/elements/session-config';
 import type { ForkRequest } from 'src/elements/session-timeline';
-import { getConnectionLabel, i18n } from 'src/i18n';
+import { getConnectionLabel, i18n, type LocaleKey } from 'src/i18n';
 import { followBottom } from 'src/lib/follow-bottom';
 import { hapticImpact } from 'src/lib/haptics';
 import { displayPath } from 'src/lib/path';
@@ -19,6 +20,8 @@ import { openAttachment, openChanges, openSession, openSettings, replaceSession 
 import { getConfigLabel, getConfigSelects } from 'src/session/config-options';
 import { hasPendingElicitation } from 'src/session/elicitation';
 import type { DeckSession } from 'src/session/types';
+import { setSkillEnabled } from 'src/state/app';
+import { layoutStore } from 'src/state/layout';
 import { startAgentLogin } from 'src/state/login';
 import {
   cancelTurn,
@@ -42,6 +45,8 @@ import {
   getRuntime,
   hostHome,
   isConnecting,
+  isSkillEnabled,
+  isSkillRestricted,
   isTurnRunning,
   messagesStore,
   sessionsStore,
@@ -61,6 +66,7 @@ export const style = css`
 @customElement('agentdeck-session-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
+@connectStore(layoutStore)
 @connectStore(sessionsStore)
 @connectStore(messagesStore)
 @connectStore(history.store)
@@ -283,6 +289,32 @@ export class AgentDeckSessionPageElement extends GemElement {
   #previewAttachment = (event: CustomEvent<Attachment>) =>
     openAttachment(event.detail, getSession(this.sessionId)?.cwd ?? '');
 
+  #homeShortcuts = (session: DeckSession, ready: boolean): ComposerShortcut[] => {
+    const home = hostHome();
+    if (
+      !ready ||
+      !session.pendingCreation ||
+      !home ||
+      session.cwd !== home ||
+      !agentdeckStore.skillsReady ||
+      !sessionsStore.sessionSkillsSupported ||
+      session.agent !== agentdeckStore.settings.agent
+    ) {
+      return [];
+    }
+    return HOME_SHORTCUT_SKILLS.filter((skill) => SUPPORTED_SKILLS.includes(skill) && !isSkillRestricted(skill)).map(
+      (skill) => ({
+        id: skill,
+        label: i18n.get(`skill.${skill}` as LocaleKey),
+        prompt: i18n.get(`skill.${skill}Prompt` as LocaleKey),
+      }),
+    );
+  };
+
+  #onShortcutSelect = ({ detail }: CustomEvent<ComposerShortcut>) => {
+    if (!isSkillEnabled(detail.id)) setSkillEnabled(detail.id, true);
+  };
+
   #retryLoad = () => {
     retrySessionLoad(this.sessionId);
   };
@@ -421,7 +453,7 @@ export class AgentDeckSessionPageElement extends GemElement {
                 @save-task=${this.#saveTask}
               ></deck-session-timeline>
               <section
-                v-if=${!loading && loaded && !messages.length}
+                v-if=${!loading && loaded && !messages.length && !layoutStore.keyboardOpen}
                 class="grid flex-1 place-items-center content-center px-5 py-8 text-center"
               >
                 <div class="grid size-[54px] place-items-center rounded-[18px] border border-border bg-bg-light shadow-float">
@@ -507,6 +539,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             .placeholder=${loading ? i18n.get('session.placeholderHistory') : !connected ? getConnectionLabel(agentdeckStore.connection) : ready ? i18n.get(questionPending ? 'session.placeholderQuestion' : 'session.placeholderPrompt') : loaded ? i18n.get('session.placeholderHistory') : i18n.get('session.placeholderLoad')}
             .suggestion=${ready ? (runtime.suggestion ?? '') : ''}
             .commands=${agentdeckStore.commandsByAgent[session.agent] ?? []}
+            .shortcuts=${this.#homeShortcuts(session, ready)}
             .submit=${this.#send}
             ?disabled=${!loaded}
             ?ready=${ready}
@@ -515,6 +548,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             @cancel=${() => cancelTurn(this.sessionId)}
             @preview=${this.#previewAttachment}
             @draft-change=${() => updateRuntime(this.sessionId, { error: '' })}
+            @shortcut-select=${this.#onShortcutSelect}
             @voice-chat=${() => this.#state({ voiceChat: true })}
           ></deck-composer>
         </footer>

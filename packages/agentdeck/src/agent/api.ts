@@ -375,7 +375,7 @@ export type LoginStateUpdate = {
 /** What the host's agent does before a call can run: downloading it, or launching it (`npx` / `uvx` download then). */
 export type AgentStatus = 'installing' | 'starting';
 
-type ListResponse = { sessions?: RemoteSession[]; nextCursor?: string };
+type ListResponse = { sessions?: RemoteSession[]; nextCursor?: string; sessionSkillsSupported?: boolean };
 
 // Allow ACP startup/history work more time than the lightweight host handshake.
 const sessionTimeoutSeconds = 60;
@@ -664,6 +664,7 @@ export class AgentApi {
     const cursors = new Set<string>();
     let cursor: string | undefined;
     let requests = 0;
+    let sessionSkillsSupported = false;
     do {
       requests += 1;
       const result = await this.#agentCall<ListResponse>(
@@ -675,12 +676,13 @@ export class AgentApi {
         },
         { timeoutMs: 65_000, timeoutMessage: i18n.get('error.readSessionListTimeout') },
       );
+      if (result.sessionSkillsSupported) sessionSkillsSupported = true;
       if (Array.isArray(result.sessions)) sessions.push(...result.sessions);
       cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined;
       if (cursor && cursors.has(cursor)) throw new Error(i18n.get('error.duplicateSessionCursor'));
       if (cursor) cursors.add(cursor);
     } while (cursor && requests < maxSessionListRequests);
-    return sessions;
+    return { sessions, sessionSkillsSupported };
   };
 
   openSession = ({ agent, sessionId, cwd, sinceEpoch, sinceSeq, onEvent, panelContext }: OpenSessionOptions) =>
