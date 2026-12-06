@@ -73,12 +73,24 @@ Runs an end-to-end job search from your phone using the browser and mailboxes re
 
 ## Agent Compatibility
 
-AgentDeck delivers skills in two ways depending on what each agent supports:
+AgentDeck delivers skills automatically depending on what each agent supports:
 
-| Delivery method | Agents | Per-session client toggles | Notes |
-| --- | --- | --- | --- |
-| **ACP `additionalDirectories`** | Claude Code, Antigravity, and other agents advertising `sessionCapabilities.additionalDirectories` | Yes | Sent on each `session/new` and `session/load` with only the skills enabled on the client (filtered by host `--features`). |
-| **Process-level configuration** | OpenCode (`opencode` and `free`), CodeBuddy Code, GitHub Copilot CLI, Grok Build | No | Configured once when the agent process starts, so all host-offered skills are exposed: OpenCode (`opencode` and `free`) uses `OPENCODE_CONFIG_CONTENT` (`skills.paths`), CodeBuddy Code uses `CODEBUDDY_SESSION_SKILL_DIRS`, GitHub Copilot CLI uses `COPILOT_SKILLS_DIRS`, and Grok Build uses `--plugin-dir` (additive with your own plugins, using unique `agentdeck-<skill>` plugin names). Because skills are loaded at process startup, restart `agentdeckd` (`agentdeckd restart`) for skill updates to take effect. |
-| **Not yet integrated** | Cursor, and agents without either mechanism | — | Cursor's ACP mode does not currently accept external skill directories. |
+### Per-session delivery (ACP `additionalDirectories`)
+
+- **Agents:** Claude Code, Antigravity, and other agents advertising `sessionCapabilities.additionalDirectories`.
+- **Client toggles:** Supported. Sent on each `session/new` and `session/load` with only the skills enabled on the client (filtered by host `--features`).
+
+### Process-level configuration
+
+Configured once when the agent process starts, so all host-offered skills are exposed and per-session client toggles are not supported. Restart `agentdeckd` (`agentdeckd restart`) for skill updates to take effect.
+
+- **OpenCode (`opencode` and `free`):** `OPENCODE_CONFIG_CONTENT` (`skills.paths`)
+- **CodeBuddy Code:** `CODEBUDDY_SESSION_SKILL_DIRS`
+- **GitHub Copilot CLI:** `COPILOT_SKILLS_DIRS`
+- **Grok Build:** `--plugin-dir` (additive with your own plugins, using unique `agentdeck-<skill>` plugin names)
+
+### Not yet integrated
+
+- **Cursor** and agents without either mechanism. Cursor's ACP mode does not currently accept external skill directories.
 
 These notes describe AgentDeck's automatic skill delivery only; each agent's own built-in skill discovery continues to work normally.
