@@ -5,18 +5,19 @@ description: Show places and routes on a map in the AgentDeck client. Use whenev
 
 # AgentDeck maps
 
-The AgentDeck client renders a fenced code block with the `agentdeck-map` language as a map card, in place, inside your reply. Tapping the card opens a full-screen map where markers show their name and description.
+The AgentDeck client renders a fenced code block with the `agentdeck-map` language as a map card, in place, inside your reply. Tapping the card opens a full-screen map where markers show their name and description, and routes follow real roads.
 
 ````markdown
 ```agentdeck-map
 {
-  "title": "Bund walk",
+  "title": "外滩步行",
+  "region": "上海",
   "markers": [
-    { "name": "Nanjing Rd", "description": "Start here", "coordinates": [121.4800, 31.2390] },
-    { "name": "Yu Garden", "coordinates": [121.4920, 31.2272] }
+    { "name": "和平饭店", "query": "上海市黄浦区和平饭店", "description": "起点" },
+    { "name": "豫园", "query": "上海市黄浦区豫园" }
   ],
   "routes": [
-    { "name": "Walk", "coordinates": [[121.4800, 31.2390], [121.4905, 31.2405], [121.4920, 31.2272]] }
+    { "name": "步行路线", "mode": "walking", "stops": ["上海市黄浦区和平饭店", "上海市黄浦区豫园"] }
   ]
 }
 ```
@@ -25,14 +26,18 @@ The AgentDeck client renders a fenced code block with the `agentdeck-map` langua
 ## Format
 
 - The body is one strict JSON object: no comments, trailing commas or JavaScript.
-- Every coordinate is `[longitude, latitude]` in WGS 84 (GeoJSON order: longitude first). Do not use GCJ-02 or BD-09 offsets.
-- `markers` (optional): points with `coordinates`, a short `name` shown as the label and an optional `description` shown when tapped.
-- `routes` (optional): lines with at least two `coordinates`, drawn in order, and an optional `name`.
+- `region` (optional, recommended): city or area name (e.g. `"上海"`, `"San Francisco"`) to disambiguate place searches.
+- `markers` (optional): points with a short `name` shown as the label, an optional `description` shown when tapped, and either:
+  - `query` (preferred): full place name or street address resolved by Apple Maps;
+  - `coordinates` (optional): `[longitude, latitude]` in WGS 84 (GeoJSON order: longitude first; never GCJ-02 or BD-09). Only include when you have exact coordinates from a tool or file.
+- `routes` (optional): paths with an optional `name`, optional `mode` (`"walking"`, `"driving"`, or `"transit"`), and either:
+  - `stops` (preferred): at least two place names or `[lng, lat]` coordinates routed along real roads;
+  - `track` (for exact tracks such as GPX): at least two `[lng, lat]` WGS 84 points drawn as a polyline.
 - `title` (optional): shown on the card; otherwise the first marker's name is used.
 - At least one marker or route is required. The map fits all of them automatically, so do not specify center or zoom.
 
 ## Rules
 
-- Only use coordinates you know or looked up; never invent places. Keep routes to what the map needs (at most a few hundred points); simplify long tracks.
+- Prefer `region` + `query` / `stops` over guessed coordinates; never invent coordinates or places. Keep `track` to at most a few hundred points; simplify long tracks.
 - Write the block directly in your reply; do not create files or call tools to draw the map.
-- Do not repeat every coordinate as a list or table; add at most a sentence or two of context.
+- Do not repeat every place or coordinate as a list or table; add at most a sentence or two of context.

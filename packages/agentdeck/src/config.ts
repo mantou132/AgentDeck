@@ -39,6 +39,7 @@ export const DATABASES = {
   relay: { name: 'agentdeck-relay', version: 1, storeName: 'relay' },
 } as const;
 
+export const WEBSITE_URL = 'https://agentdeck.xianqiao.wang';
 export const RELAY_URL = 'wss://agentdeck.xianqiao.wang/ws';
 export const FEEDBACK_URL = 'https://github.com/mantou132/AgentDeck/issues/new';
 
