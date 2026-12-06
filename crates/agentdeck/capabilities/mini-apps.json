@@ -1,0 +1,21 @@
+{
+  "identifier": "mini-apps",
+  "description": "Allowed native plugin capabilities for saved mini apps",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "local": false,
+  "remote": {
+    "urls": ["agentdeck-app://*", "https://agentdeck-app.*/*"]
+  },
+  "permissions": [
+    "haptics:allow-impact-feedback",
+    "haptics:allow-notification-feedback",
+    "haptics:allow-selection-feedback",
+    "haptics:allow-vibrate",
+    "vnidrop-share:default",
+    "add-to-calendar:default",
+    "tts:default",
+    "stt:default",
+    "barcode-scanner:default"
+  ]
+}

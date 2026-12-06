@@ -50,3 +50,7 @@ Read `node_modules/@mantou/gem/AGENTS.md` before writing elements; it is the ful
 ## Tap UI
 
 Elements live in `node_modules/@mantou/tap-ui/elements/`; read the `.d.ts` of the element you use for its properties and events instead of guessing. Common ones: `tap-page`, `tap-navbar`, `tap-tabbar`, `tap-button`, `tap-cell-group` (lists and settings rows via `.items`; set `action: false` on rows that don't navigate, or they show a chevron), `tap-input`, `tap-switch`, `tap-checkbox`, `tap-radio`, `tap-select`, `tap-segmented`, `tap-stepper`, `tap-slider`, `tap-date-picker`, `tap-searchbar`, `tap-swipeout`, `tap-card`, `tap-empty`, `tap-badge`, `tap-tag`, `tap-carousel`. Navbar actions are `<tap-use slot="right" role="button" aria-label="…" .element=${icon}>` with an SVG string icon. Imperative APIs: `Toast.open('success', 'Saved')` (keep messages short), `ActionSheet.open` for choices and confirmations.
+
+## Native Tauri plugins
+
+When saved to the phone (iOS / Android), the app runs inside AgentDeck's Tauri webview with standard Tauri plugin access for: `@tauri-apps/plugin-haptics` (impact/notification/selection feedback & vibrate), `@tauri-apps/plugin-barcode-scanner`, `@vnidrop/tauri-plugin-share`, `tauri-plugin-add-to-calendar-api`, `tauri-plugin-tts-api`, and `tauri-plugin-stt-api`. Always guard calls with `try/catch` (or check `isTauri()` from `@tauri-apps/api/core`) so the app still works gracefully during host preview or in a regular browser.
