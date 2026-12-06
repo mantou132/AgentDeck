@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anstream::println;
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
 mod acp_agent;
@@ -24,32 +24,47 @@ mod ui;
 
 use agent_rpc::AgentService;
 use app_data::AppPaths;
-use awake::AwakeCommand;
 use config::{ConfigOptions, DaemonConfig};
-use custom_agents::AgentCommand;
 
 #[derive(Parser, Debug)]
 #[command(
     name = "agentdeckd",
     about = "AgentDeck local daemon for ACP agents",
-    version
+    version,
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
+    #[command(flatten)]
+    options: ServiceOptions,
+}
+
+#[derive(Args, Debug, Default)]
+struct ServiceOptions {
     /// Custom pairing ID (adk1_... or plain UUID)
-    #[arg(long, global = true)]
+    #[arg(long)]
     pairing_id: Option<String>,
 
     /// Relay WebSocket URL (saved for subsequent starts)
-    #[arg(long, global = true, value_parser = parse_relay_url)]
+    #[arg(long, value_parser = parse_relay_url)]
     relay_url: Option<String>,
 
     /// Comma-separated features or groups offered to clients (e.g. `basic`), or
     /// `all` (saved for subsequent starts)
-    #[arg(long, global = true, value_parser = parse_features)]
+    #[arg(long, value_parser = parse_features)]
     features: Option<FeatureList>,
+}
+
+impl From<ServiceOptions> for ConfigOptions {
+    fn from(options: ServiceOptions) -> Self {
+        Self {
+            relay_id: options.pairing_id,
+            relay_url: options.relay_url,
+            features: options.features.map(|list| list.0),
+        }
+    }
 }
 
 /// `--features` value; `None` is `all`.
@@ -63,44 +78,74 @@ enum Commands {
     Run {
         #[arg(long, hide = true)]
         background: bool,
+        #[command(flatten)]
+        options: ServiceOptions,
     },
     /// Register autostart service and start the daemon if not already running
-    Start,
+    Start(ServiceOptions),
     /// Unregister autostart service and stop any running daemon process
     Stop,
     /// Restart the background daemon service
-    Restart,
+    Restart(ServiceOptions),
     /// Rotate the Pairing ID, clear local state and restore the previous
     /// service state
-    Reset,
+    Reset(ServiceOptions),
     /// Check daemon status and display Pairing ID
     Status {
         /// Output status as JSON
         #[arg(long)]
         json: bool,
     },
-    /// Manage custom ACP agents
-    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
-    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
-    #[command(arg(
-        clap::Arg::new("features")
-            .long("features")
-            .hide(true)
-            .value_parser(parse_features)
-    ))]
+    /// Manage and interact with ACP agents
     Agent {
         #[command(subcommand)]
         command: Option<AgentCommand>,
     },
+    /// Configure automatic sleep prevention, or show its current status
+    Awake {
+        /// Sleep prevention mode (omit to show current status)
+        #[arg(value_enum)]
+        mode: Option<awake::Mode>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum AgentCommand {
+    /// List custom agents
+    List {
+        /// Output in the custom_agents.json format
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a custom agent, or update the agent with the same id
+    Add {
+        /// Agent id; registry ids pick up that agent, other ids need --command
+        id: String,
+        /// Display name (defaults to the registry name or the id)
+        #[arg(long)]
+        name: Option<String>,
+        /// Command that starts the agent over ACP
+        #[arg(long, allow_hyphen_values = true)]
+        command: Option<String>,
+        /// Argument passed to --command; repeat in order
+        #[arg(
+            long = "arg",
+            value_name = "ARG",
+            allow_hyphen_values = true,
+            requires = "command"
+        )]
+        args: Vec<String>,
+        /// Environment variable (KEY=VALUE) passed when starting the agent;
+        /// repeat to add more
+        #[arg(long = "env", value_name = "KEY=VALUE", allow_hyphen_values = true)]
+        env: Vec<String>,
+    },
+    /// Remove a custom agent
+    Remove {
+        /// Agent id
+        id: String,
+    },
     /// Sign in to an ACP agent on this computer using its managed binary
-    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
-    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
-    #[command(arg(
-        clap::Arg::new("features")
-            .long("features")
-            .hide(true)
-            .value_parser(parse_features)
-    ))]
     Login {
         /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`)
         agent: String,
@@ -109,46 +154,17 @@ enum Commands {
         method: Option<String>,
     },
     /// Sign out of an ACP agent on this computer
-    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
-    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
-    #[command(arg(
-        clap::Arg::new("features")
-            .long("features")
-            .hide(true)
-            .value_parser(parse_features)
-    ))]
     Logout {
         /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`)
         agent: String,
     },
     /// Open an ACP agent's interactive CLI using its managed binary
-    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
-    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
-    #[command(arg(
-        clap::Arg::new("features")
-            .long("features")
-            .hide(true)
-            .value_parser(parse_features)
-    ))]
     Open {
         /// Agent ID (e.g. `claude-acp`, `opencode`, `cursor`, `free`)
         agent: String,
         /// Extra arguments forwarded to the agent CLI
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
-    },
-    /// Configure automatic sleep prevention, or show its current status
-    #[command(arg(clap::Arg::new("pairing_id").long("pairing-id").hide(true)))]
-    #[command(arg(clap::Arg::new("relay_url").long("relay-url").hide(true)))]
-    #[command(arg(
-        clap::Arg::new("features")
-            .long("features")
-            .hide(true)
-            .value_parser(parse_features)
-    ))]
-    Awake {
-        #[command(subcommand)]
-        command: Option<AwakeCommand>,
     },
 }
 
@@ -246,7 +262,7 @@ fn build_status_output(
 async fn print_daemon_status(paths: &AppPaths) -> Result<()> {
     let status = daemon::daemon_status()?;
     let running_pid = daemon::InstanceLock::check_running_at(&paths.lock_file())?;
-    let config = DaemonConfig::load_or_init(paths, &ConfigOptions::default())?;
+    let config = DaemonConfig::read(paths)?;
     print_daemon_info(&config, Some((status, running_pid))).await;
     Ok(())
 }
@@ -296,15 +312,22 @@ async fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status
     if let Some(features) = &config.features {
         ui::kv("Features", features.join(", "));
     }
-    ui::kv("Pairing ID", ui::cyan(config.relay_id()));
-    println!();
-    let uri = pairing_uri(config.relay_id(), config.relay_url());
-    if let Err(error) = qr2term::print_qr(&uri) {
-        tracing::debug!("Cannot print QR code: {error}");
-        ui::kv("URI", uri);
+    if let Some(pairing_id) = config.pairing_id() {
+        ui::kv("Pairing ID", ui::cyan(pairing_id));
+        println!();
+        let uri = pairing_uri(pairing_id, config.relay_url());
+        if let Err(error) = qr2term::print_qr(&uri) {
+            tracing::debug!("Cannot print QR code: {error}");
+            ui::kv("URI", uri);
+        }
+        println!();
+        ui::print_security_warning();
+    } else {
+        ui::kv(
+            "Pairing ID",
+            ui::dim("not initialized; run `agentdeckd start`"),
+        );
     }
-    println!();
-    ui::print_security_warning();
     if let Some(hint) = startup_hints::next(config).await {
         ui::note(hint);
     }
@@ -393,17 +416,16 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     let paths = AppPaths::discover()?;
-    let options = ConfigOptions {
-        relay_id: cli.pairing_id,
-        relay_url: cli.relay_url,
-        features: cli.features.map(|list| list.0),
-    };
 
     match cli.command {
         None => {
+            let options = ConfigOptions::from(cli.options);
             run_daemon(&paths, &options).await?;
         }
-        Some(Commands::Run { background }) => {
+        Some(Commands::Run {
+            background,
+            options,
+        }) => {
             #[cfg(windows)]
             if background {
                 spawn_background_daemon()?;
@@ -411,9 +433,11 @@ async fn main() -> Result<()> {
             }
             #[cfg(not(windows))]
             let _ = background;
+            let options = ConfigOptions::from(options);
             run_daemon(&paths, &options).await?;
         }
-        Some(Commands::Start) => {
+        Some(Commands::Start(options)) => {
+            let options = ConfigOptions::from(options);
             if (options.relay_id.is_some()
                 || options.relay_url.is_some()
                 || options.features.is_some())
@@ -433,13 +457,15 @@ async fn main() -> Result<()> {
             daemon::stop_daemon()?;
             ui::note("AgentDeck daemon service stopped.");
         }
-        Some(Commands::Restart) => {
+        Some(Commands::Restart(options)) => {
+            let options = ConfigOptions::from(options);
             let config = DaemonConfig::load_or_init(&paths, &options)?;
             daemon::restart_daemon()?;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             print_daemon_info(&config, None).await;
         }
-        Some(Commands::Reset) => {
+        Some(Commands::Reset(options)) => {
+            let options = ConfigOptions::from(options);
             let previous_status = daemon::reset_daemon(&paths, &options)?;
             println!("{}: {previous_status}", ui::bold("Previous service"));
             ui::success(
@@ -448,8 +474,8 @@ async fn main() -> Result<()> {
             println!("Pair your devices again using the Pairing ID and Relay URL below.\n");
             print_daemon_status(&paths).await?;
         }
-        Some(Commands::Awake { command }) => {
-            awake::run_command(&paths, command).await?;
+        Some(Commands::Awake { mode }) => {
+            awake::run_command(&paths, mode).await?;
         }
         Some(Commands::Status { json }) => {
             if json {
@@ -459,16 +485,26 @@ async fn main() -> Result<()> {
             }
         }
         Some(Commands::Agent { command }) => {
-            custom_agents::run_command(&paths, command)?;
-        }
-        Some(Commands::Login { agent, method }) => {
-            acp_agent::login_agent(&agent, method.as_deref()).await?;
-        }
-        Some(Commands::Logout { agent }) => {
-            acp_agent::logout_agent(&agent).await?;
-        }
-        Some(Commands::Open { agent, args }) => {
-            acp_agent::open_agent(&agent, &args).await?;
+            match command.unwrap_or(AgentCommand::List { json: false }) {
+                AgentCommand::List { json } => custom_agents::list(&paths, json)?,
+                AgentCommand::Add {
+                    id,
+                    name,
+                    command,
+                    args,
+                    env,
+                } => custom_agents::add(&paths, &id, name, command, args, env)?,
+                AgentCommand::Remove { id } => custom_agents::remove(&paths, &id)?,
+                AgentCommand::Login { agent, method } => {
+                    acp_agent::login_agent(&agent, method.as_deref()).await?;
+                }
+                AgentCommand::Logout { agent } => {
+                    acp_agent::logout_agent(&agent).await?;
+                }
+                AgentCommand::Open { agent, args } => {
+                    acp_agent::open_agent(&agent, &args).await?;
+                }
+            }
         }
     }
 
@@ -496,13 +532,19 @@ mod tests {
     fn run_background_flag_is_hidden_but_parses() {
         assert!(matches!(
             Cli::try_parse_from(["agentdeckd", "run"]).unwrap().command,
-            Some(Commands::Run { background: false })
+            Some(Commands::Run {
+                background: false,
+                ..
+            })
         ));
         assert!(matches!(
             Cli::try_parse_from(["agentdeckd", "run", "--background"])
                 .unwrap()
                 .command,
-            Some(Commands::Run { background: true })
+            Some(Commands::Run {
+                background: true,
+                ..
+            })
         ));
 
         let help = Cli::try_parse_from(["agentdeckd", "run", "--help"]).unwrap_err();
@@ -511,70 +553,29 @@ mod tests {
 
     #[test]
     fn awake_commands_parse() {
-        for command in [
-            "always", "plugged", "on", "active", "never", "off", "status",
+        for (arg, expected) in [
+            ("always", awake::Mode::Always),
+            ("plugged", awake::Mode::Plugged),
+            ("on", awake::Mode::Plugged),
+            ("active", awake::Mode::Active),
+            ("never", awake::Mode::Never),
+            ("off", awake::Mode::Never),
         ] {
             assert!(matches!(
-                Cli::try_parse_from(["agentdeckd", "awake", command])
+                Cli::try_parse_from(["agentdeckd", "awake", arg])
                     .unwrap()
                     .command,
-                Some(Commands::Awake { .. })
+                Some(Commands::Awake { mode: Some(mode) }) if mode == expected
             ));
         }
         assert!(matches!(
-            Cli::try_parse_from(["agentdeckd", "awake", "on"])
+            Cli::try_parse_from(["agentdeckd", "awake"])
                 .unwrap()
                 .command,
-            Some(Commands::Awake {
-                command: Some(AwakeCommand::Plugged)
-            })
+            Some(Commands::Awake { mode: None })
         ));
-        assert!(matches!(
-            Cli::try_parse_from(["agentdeckd", "awake", "off"])
-                .unwrap()
-                .command,
-            Some(Commands::Awake {
-                command: Some(AwakeCommand::Never)
-            })
-        ));
-        assert!(Cli::try_parse_from(["agentdeckd", "awake"]).is_ok());
+        assert!(Cli::try_parse_from(["agentdeckd", "awake", "status"]).is_err());
         assert!(Cli::try_parse_from(["agentdeckd", "awake", "invalid"]).is_err());
-    }
-
-    #[test]
-    fn awake_hides_relay_options() {
-        for args in [
-            vec!["agentdeckd", "awake", "--help"],
-            vec!["agentdeckd", "awake", "active", "--help"],
-        ] {
-            let help = Cli::try_parse_from(args).unwrap_err();
-            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-            assert!(!help.to_string().contains("--relay-url"));
-            assert!(!help.to_string().contains("--pairing-id"));
-            assert!(!help.to_string().contains("--features"));
-        }
-    }
-
-    #[test]
-    fn awake_relay_options_are_local_and_do_not_validate_urls() {
-        for (option, value) in [
-            ("--pairing-id", "test-id"),
-            ("--relay-url", "not-a-url"),
-            ("--features", "basic"),
-        ] {
-            assert!(Cli::try_parse_from(["agentdeckd", "awake", option, value]).is_ok());
-            for command in [
-                "always", "plugged", "on", "active", "never", "off", "status",
-            ] {
-                assert!(
-                    Cli::try_parse_from(["agentdeckd", "awake", option, value, command]).is_ok()
-                );
-                let error = Cli::try_parse_from(["agentdeckd", "awake", command, option, value])
-                    .unwrap_err();
-                assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-            }
-        }
-        assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", "not-a-url", "awake"]).is_err());
     }
 
     #[test]
@@ -651,50 +652,77 @@ mod tests {
     }
 
     #[test]
-    fn agent_hides_relay_options() {
-        for args in [
-            vec!["agentdeckd", "agent", "--help"],
-            vec!["agentdeckd", "agent", "list", "--help"],
-            vec!["agentdeckd", "agent", "add", "--help"],
-            vec!["agentdeckd", "agent", "remove", "--help"],
-        ] {
-            let help = Cli::try_parse_from(args).unwrap_err();
-            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-            assert!(!help.to_string().contains("--relay-url"));
-            assert!(!help.to_string().contains("--pairing-id"));
-            assert!(!help.to_string().contains("--features"));
-        }
-    }
+    fn service_options_only_apply_to_service_commands() {
+        let extract = |cli: Cli| match cli.command {
+            None => cli.options,
+            Some(
+                Commands::Run { options, .. }
+                | Commands::Start(options)
+                | Commands::Restart(options)
+                | Commands::Reset(options),
+            ) => options,
+            other => panic!("unexpected command: {other:?}"),
+        };
 
-    #[test]
-    fn relay_options_are_global() {
-        for command in [
-            "run", "start", "restart", "status", "stop", "reset", "agent",
+        for args in [
+            vec![
+                "agentdeckd",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "--pairing-id",
+                "test-id",
+            ],
+            vec![
+                "agentdeckd",
+                "run",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "--pairing-id",
+                "test-id",
+            ],
+            vec![
+                "agentdeckd",
+                "start",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "--pairing-id",
+                "test-id",
+            ],
+            vec![
+                "agentdeckd",
+                "restart",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "--pairing-id",
+                "test-id",
+            ],
+            vec![
+                "agentdeckd",
+                "reset",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "--pairing-id",
+                "test-id",
+            ],
         ] {
-            for args in [
-                vec![
-                    "agentdeckd",
-                    "--relay-url",
-                    "ws://localhost:8080/ws",
-                    "--pairing-id",
-                    "test-id",
-                    command,
-                ],
-                vec![
-                    "agentdeckd",
-                    command,
-                    "--relay-url",
-                    "ws://localhost:8080/ws",
-                    "--pairing-id",
-                    "test-id",
-                ],
-            ] {
-                let cli = Cli::try_parse_from(args).unwrap();
-                assert_eq!(cli.relay_url.as_deref(), Some("ws://localhost:8080/ws"));
-                assert_eq!(cli.pairing_id.as_deref(), Some("test-id"));
-            }
+            let options = extract(Cli::try_parse_from(args).unwrap());
+            assert_eq!(options.relay_url.as_deref(), Some("ws://localhost:8080/ws"));
+            assert_eq!(options.pairing_id.as_deref(), Some("test-id"));
         }
-        let features = |value| Cli::try_parse_from(["agentdeckd", "--features", value, "start"]);
+
+        // Top-level options conflict with subcommands.
+        assert!(
+            Cli::try_parse_from([
+                "agentdeckd",
+                "--relay-url",
+                "ws://localhost:8080/ws",
+                "start"
+            ])
+            .is_err()
+        );
+
+        let features =
+            |value| Cli::try_parse_from(["agentdeckd", "start", "--features", value]).map(extract);
         assert_eq!(
             features("basic, job").unwrap().features.unwrap().0,
             Some(vec!["basic".to_string(), "job".to_string()])
@@ -704,19 +732,41 @@ mod tests {
         for url in ["https://example.com/ws", "not-a-url", "ws://"] {
             assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", url]).is_err());
         }
+
+        for command in ["stop", "status", "agent", "awake"] {
+            let help = Cli::try_parse_from(["agentdeckd", command, "--help"]).unwrap_err();
+            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+            assert!(!help.to_string().contains("--relay-url"));
+            assert!(!help.to_string().contains("--pairing-id"));
+            assert!(!help.to_string().contains("--features"));
+
+            for (option, value) in [
+                ("--pairing-id", "test-id"),
+                ("--relay-url", "ws://localhost:8080/ws"),
+                ("--features", "basic"),
+            ] {
+                assert!(
+                    Cli::try_parse_from(["agentdeckd", command, option, value]).is_err(),
+                    "{command} should reject {option}"
+                );
+            }
+        }
     }
 
     #[test]
-    fn login_command_parses_and_hides_relay_options() {
+    fn login_logout_open_commands_parse() {
         assert!(matches!(
-            Cli::try_parse_from(["agentdeckd", "login", "claude-acp"])
+            Cli::try_parse_from(["agentdeckd", "agent", "login", "claude-acp"])
                 .unwrap()
                 .command,
-            Some(Commands::Login { agent, method: None }) if agent == "claude-acp"
+            Some(Commands::Agent {
+                command: Some(AgentCommand::Login { agent, method: None })
+            }) if agent == "claude-acp"
         ));
         assert!(matches!(
             Cli::try_parse_from([
                 "agentdeckd",
+                "agent",
                 "login",
                 "claude-acp",
                 "--method",
@@ -724,39 +774,33 @@ mod tests {
             ])
             .unwrap()
             .command,
-            Some(Commands::Login { agent, method: Some(method) })
-                if agent == "claude-acp" && method == "claude-ai-login"
+            Some(Commands::Agent {
+                command: Some(AgentCommand::Login {
+                    agent,
+                    method: Some(method)
+                })
+            }) if agent == "claude-acp" && method == "claude-ai-login"
         ));
-        let help = Cli::try_parse_from(["agentdeckd", "login", "--help"]).unwrap_err();
-        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-        assert!(!help.to_string().contains("--relay-url"));
-        assert!(!help.to_string().contains("--pairing-id"));
-        assert!(!help.to_string().contains("--features"));
-
         assert!(matches!(
-            Cli::try_parse_from(["agentdeckd", "logout", "claude-acp"])
+            Cli::try_parse_from(["agentdeckd", "agent", "logout", "claude-acp"])
                 .unwrap()
                 .command,
-            Some(Commands::Logout { agent }) if agent == "claude-acp"
+            Some(Commands::Agent {
+                command: Some(AgentCommand::Logout { agent })
+            }) if agent == "claude-acp"
         ));
-        let help = Cli::try_parse_from(["agentdeckd", "logout", "--help"]).unwrap_err();
-        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-        assert!(!help.to_string().contains("--relay-url"));
-        assert!(!help.to_string().contains("--pairing-id"));
-        assert!(!help.to_string().contains("--features"));
-
         assert!(matches!(
-            Cli::try_parse_from(["agentdeckd", "open", "claude-acp", "--version"])
+            Cli::try_parse_from(["agentdeckd", "agent", "open", "claude-acp", "--version"])
                 .unwrap()
                 .command,
-            Some(Commands::Open { agent, args })
-                if agent == "claude-acp" && args == vec!["--version"]
+            Some(Commands::Agent {
+                command: Some(AgentCommand::Open { agent, args })
+            }) if agent == "claude-acp" && args == vec!["--version"]
         ));
-        let help = Cli::try_parse_from(["agentdeckd", "open", "--help"]).unwrap_err();
-        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-        assert!(!help.to_string().contains("--relay-url"));
-        assert!(!help.to_string().contains("--pairing-id"));
-        assert!(!help.to_string().contains("--features"));
+        // Top-level login/logout/open are removed.
+        for old in ["login", "logout", "open"] {
+            assert!(Cli::try_parse_from(["agentdeckd", old, "claude-acp"]).is_err());
+        }
     }
 
     #[test]

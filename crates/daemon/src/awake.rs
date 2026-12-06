@@ -9,7 +9,7 @@ use std::{
 
 use anstream::println;
 use anyhow::Result;
-use clap::Subcommand;
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -18,30 +18,7 @@ use crate::{
     daemon, ui,
 };
 
-#[derive(Subcommand, Debug)]
-pub(crate) enum AwakeCommand {
-    /// Always prevent automatic sleep while the daemon runs
-    Always,
-    /// Prevent automatic sleep on external power
-    #[command(alias = "on")]
-    Plugged,
-    /// Stay awake for one hour after the last RPC activity
-    Active,
-    /// Let the operating system sleep normally
-    #[command(alias = "off")]
-    Never,
-    /// Show the saved mode and actual runtime state
-    Status,
-}
-
-pub(crate) async fn run_command(paths: &AppPaths, command: Option<AwakeCommand>) -> Result<()> {
-    let mode = match command {
-        Some(AwakeCommand::Always) => Some(Mode::Always),
-        Some(AwakeCommand::Plugged) => Some(Mode::Plugged),
-        Some(AwakeCommand::Active) => Some(Mode::Active),
-        Some(AwakeCommand::Never) => Some(Mode::Never),
-        None | Some(AwakeCommand::Status) => None,
-    };
+pub(crate) async fn run_command(paths: &AppPaths, mode: Option<Mode>) -> Result<()> {
     let config = match mode {
         Some(mode) => DaemonConfig::set_awake(paths, mode)?,
         None => DaemonConfig::read(paths)?,
@@ -87,13 +64,19 @@ pub(crate) async fn run_command(paths: &AppPaths, command: Option<AwakeCommand>)
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Mode {
+    /// Always prevent automatic sleep while the daemon runs
     Always,
+    /// Prevent automatic sleep on external power
+    #[value(alias = "on")]
     Plugged,
+    /// Stay awake for one hour after the last RPC activity
     Active,
+    /// Let the operating system sleep normally
     #[default]
+    #[value(alias = "off")]
     Never,
 }
 impl std::fmt::Display for Mode {

@@ -4,7 +4,6 @@ use std::{collections::BTreeMap, fs, io::ErrorKind};
 
 use anstream::println;
 use anyhow::{Context, Result, bail};
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -37,59 +36,7 @@ struct CustomAgentsFile {
     agents: Vec<CustomAgent>,
 }
 
-#[derive(Subcommand, Debug)]
-pub(crate) enum AgentCommand {
-    /// List custom agents
-    List {
-        /// Output in the custom_agents.json format
-        #[arg(long)]
-        json: bool,
-    },
-    /// Add a custom agent, or update the agent with the same id
-    Add {
-        /// Agent id; registry ids pick up that agent, other ids need --command
-        id: String,
-        /// Display name (defaults to the registry name or the id)
-        #[arg(long)]
-        name: Option<String>,
-        /// Command that starts the agent over ACP
-        #[arg(long, allow_hyphen_values = true)]
-        command: Option<String>,
-        /// Argument passed to --command; repeat in order
-        #[arg(
-            long = "arg",
-            value_name = "ARG",
-            allow_hyphen_values = true,
-            requires = "command"
-        )]
-        args: Vec<String>,
-        /// Environment variable (KEY=VALUE) passed when starting the agent;
-        /// repeat to add more
-        #[arg(long = "env", value_name = "KEY=VALUE", allow_hyphen_values = true)]
-        env: Vec<String>,
-    },
-    /// Remove a custom agent
-    Remove {
-        /// Agent id
-        id: String,
-    },
-}
-
-pub(crate) fn run_command(paths: &AppPaths, command: Option<AgentCommand>) -> Result<()> {
-    match command.unwrap_or(AgentCommand::List { json: false }) {
-        AgentCommand::List { json } => list(paths, json),
-        AgentCommand::Add {
-            id,
-            name,
-            command,
-            args,
-            env,
-        } => add(paths, &id, name, command, args, env),
-        AgentCommand::Remove { id } => remove(paths, &id),
-    }
-}
-
-fn list(paths: &AppPaths, json: bool) -> Result<()> {
+pub(crate) fn list(paths: &AppPaths, json: bool) -> Result<()> {
     let file = read_at(paths)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&file)?);
@@ -161,7 +108,7 @@ fn command_line(agent: &CustomAgent) -> String {
         .join(" ")
 }
 
-fn add(
+pub(crate) fn add(
     paths: &AppPaths,
     id: &str,
     name: Option<String>,
@@ -213,7 +160,7 @@ fn add(
     Ok(())
 }
 
-fn remove(paths: &AppPaths, id: &str) -> Result<()> {
+pub(crate) fn remove(paths: &AppPaths, id: &str) -> Result<()> {
     let id = id.trim();
     if id.is_empty() {
         bail!("agent id cannot be empty");

@@ -286,7 +286,8 @@ fn has_acp_flag(args: &[String]) -> bool {
             .any(|pair| pair[0] == "agent" && pair[1] == "stdio")
 }
 
-/// Resolves an interactive CLI command for `agentdeckd open <agent> [args...]`.
+/// Resolves an interactive CLI command for `agentdeckd agent open <agent>
+/// [args...]`.
 pub(super) fn resolve_open_command(
     agent: &str,
     prepared: &PreparedCommand,

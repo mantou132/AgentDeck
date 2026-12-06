@@ -18,7 +18,7 @@ How each method behaves:
 | Device code | Shows the code with a **Copy** button, an **Open Browser** button for the verification URL, and a **Cancel** button. |
 | Browser URL | Opens the sign-in page directly in your phone's browser. |
 | Local browser callback | Opens the sign-in page on the computer through `browser4agent` and switches to a live view of that browser tab so you can complete sign-in; the tab closes automatically when the flow finishes. |
-| CLI command | Shows `agentdeckd login <agent>` with a **Copy** button to run on the computer when sign-in cannot be driven remotely. |
+| CLI command | Shows `agentdeckd agent login <agent>` with a **Copy** button to run on the computer when sign-in cannot be driven remotely. |
 
 The live browser view requires [`browser4agent`](https://github.com/mantou132/browser4agent) to be installed, configured, and reachable from the daemon host, and requires the host to allow the `desktop` / `live-screen` feature (not restricted by `--features`, such as `--features basic`). Get the [latest release](https://github.com/mantou132/browser4agent/releases/latest); see the [cloud setup guide](cloud-setup.md#3-install-and-configure-browser4agent-b4a) for a Linux example. It shares only the sign-in browser tab, not the host's entire desktop. If `browser4agent` is unavailable or `desktop` is restricted, localhost-callback flows fall back to the CLI command prompt. Device-code and non-localhost sign-in links do not need `browser4agent` and open on your phone instead.
 
@@ -29,10 +29,10 @@ Legacy plaintext Pairing IDs send traffic unencrypted, so API keys are only prot
 Every sign-in method is also available from the CLI:
 
 ```sh
-agentdeckd login claude-acp                 # sign in (prompts if multiple methods exist)
-agentdeckd login opencode --method opencode-login
-agentdeckd logout cursor
-agentdeckd open claude-acp --version        # launch the agent's interactive CLI
+agentdeckd agent login claude-acp           # sign in (prompts if multiple methods exist)
+agentdeckd agent login opencode --method opencode-login
+agentdeckd agent logout cursor
+agentdeckd agent open claude-acp --version  # launch the agent's interactive CLI
 ```
 
 `login`, `logout`, and `open` resolve the agent with the exact same command `agentdeckd` uses for sessions—your working CLI on `PATH` when present for binary agents, otherwise the daemon's managed binary, or the registry `npx` / `uvx` package or custom agent command—so you always sign in to the same installation the app runs. Launcher prefixes such as `npx -y <pkg>`, `uvx <pkg>`, and `cmd /D /C <script>` are preserved.
@@ -52,12 +52,12 @@ The built-in `free` agent does not require sign-in (`login` and `logout` are no-
 
 Two agents need handling beyond the generic rules:
 
-- **Cursor** (`cursor`) advertises no `authMethods`. Both remote sign-in and `agentdeckd login cursor` still run `<binary> login`, and `agentdeckd logout cursor` runs `<binary> logout`. Other agents without `authMethods` are never given a guessed subcommand.
-- **Claude Code** (`claude-acp`) bundles the Claude Code CLI behind `--cli`. `agentdeckd open claude-acp` adds that flag, and its login arguments (`--cli auth login --claudeai`) are turned into `--cli auth logout` on logout.
+- **Cursor** (`cursor`) advertises no `authMethods`. Both remote sign-in and `agentdeckd agent login cursor` still run `<binary> login`, and `agentdeckd agent logout cursor` runs `<binary> logout`. Other agents without `authMethods` are never given a guessed subcommand.
+- **Claude Code** (`claude-acp`) bundles the Claude Code CLI behind `--cli`. `agentdeckd agent open claude-acp` adds that flag, and its login arguments (`--cli auth login --claudeai`) are turned into `--cli auth logout` on logout.
 
 ## Built-in Agent Reference
 
-Use the exact agent ID with `agentdeckd login`, `logout`, and `open`:
+Use the exact agent ID with `agentdeckd agent login`, `logout`, and `open`:
 
 | Agent | ID | Typical remote sign-in | Notes |
 | --- | --- | --- | --- |
@@ -67,8 +67,8 @@ Use the exact agent ID with `agentdeckd login`, `logout`, and `open`:
 | GitHub Copilot | `github-copilot-cli` | Phone browser / Device code | — |
 | Cursor | `cursor` | Phone browser | Uses `cursor-agent login` / `logout` fallback. |
 | Google Antigravity | `antigravity-acp` | Host browser (`browser4agent`) | Uses a localhost OAuth callback; ACP-only (`open` unsupported). |
-| OpenCode | `opencode` | Computer CLI | Works with free models without returning `AuthRequired`, so the app does not show **Sign in**; run `agentdeckd login opencode` on the computer to add providers. |
-| Qwen Code | `qwen-code` | Computer CLI | If `agentdeckd login qwen-code` fails, run `agentdeckd open qwen-code` and use `/auth` inside the CLI. |
+| OpenCode | `opencode` | Computer CLI | Works with free models without returning `AuthRequired`, so the app does not show **Sign in**; run `agentdeckd agent login opencode` on the computer to add providers. |
+| Qwen Code | `qwen-code` | Computer CLI | If `agentdeckd agent login qwen-code` fails, run `agentdeckd agent open qwen-code` and use `/auth` inside the CLI. |
 | Kimi Code | `kimi-code` | Phone browser | May continue reporting `AuthRequired` if the account has no active subscription. |
 | Junie | `junie` | Host browser (`browser4agent`) | Terminal auth replaces `--acp=true` with `--acp=false`. |
 | Grok Build | `grok-build` | Computer CLI | Its browser launch is not intercepted remotely; `logout` is unsupported. |
@@ -80,8 +80,8 @@ Custom agents added via `agentdeckd agent add` and any other ACP registry agents
 
 ## Troubleshooting
 
-- **The agent says its login expired.** Sign in again from the app, or run `agentdeckd login <agent>` on the computer (followed by `agentdeckd restart` if the daemon is already running). Being signed in to a vendor's desktop app does not always mean the CLI is signed in.
+- **The agent says its login expired.** Sign in again from the app, or run `agentdeckd agent login <agent>` on the computer (followed by `agentdeckd restart` if the daemon is already running). Being signed in to a vendor's desktop app does not always mean the CLI is signed in.
 - **Sign-in succeeded, but the app still asks to sign in.** Some agents (such as Kimi Code or Qwen Code) still return `AuthRequired` when the signed-in account has no active subscription or quota. Otherwise, run `agentdeckd restart` and check the daemon logs—some agents only pick up refreshed credentials in a new process.
-- **No Sign in button appears in the app.** The button only appears when the agent returns ACP `AuthRequired`. Agents that fall back to free models (like `opencode`) or return generic errors instead of `AuthRequired` will not trigger it—run `agentdeckd login <agent>` or `agentdeckd open <agent>` on the computer, then restart `agentdeckd`.
+- **No Sign in button appears in the app.** The button only appears when the agent returns ACP `AuthRequired`. Agents that fall back to free models (like `opencode`) or return generic errors instead of `AuthRequired` will not trigger it—run `agentdeckd agent login <agent>` or `agentdeckd agent open <agent>` on the computer, then restart `agentdeckd`.
 - **`Unknown ACP agent` error.** Make sure you use the registry ID (for example `pi-acp` instead of `pi`, `claude-acp`, `codex-acp`, `antigravity-acp`, `github-copilot-cli`, `qoder`).
-- **`agentdeckd logout` says logout is unsupported.** The agent neither implements ACP `logout` nor exposes a derivable terminal command (for example `grok-build` and `qoder`). Sign out using its own CLI or app.
+- **`agentdeckd agent logout` says logout is unsupported.** The agent neither implements ACP `logout` nor exposes a derivable terminal command (for example `grok-build` and `qoder`). Sign out using its own CLI or app.

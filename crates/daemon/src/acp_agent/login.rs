@@ -1,5 +1,5 @@
-//! `agentdeckd login <agent>` / `logout <agent>` / `open <agent>` and remote
-//! login (`RemoteLoginManager`) entry point.
+//! `agentdeckd agent login <agent>` / `logout <agent>` / `open <agent>` and
+//! remote login (`RemoteLoginManager`) entry point.
 
 mod command;
 mod remote;
@@ -257,7 +257,7 @@ pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
     let Some(cmd) = resolve_open_command(agent, &prepared, args) else {
         anyhow::bail!(
             "{agent} is an ACP-only adapter and does not include an interactive CLI. Use \
-             `agentdeckd login {agent}` to sign in."
+             `agentdeckd agent login {agent}` to sign in."
         );
     };
     run_foreground("CLI", agent, &cmd)

@@ -83,7 +83,7 @@ impl LoginStateUpdate {
     fn cli(agent: &str) -> Self {
         Self::Cli {
             agent: agent.to_string(),
-            command: format!("agentdeckd login {agent}"),
+            command: format!("agentdeckd agent login {agent}"),
         }
     }
 }
@@ -99,7 +99,7 @@ enum RemotePlan {
 
 /// Manages at most one in-flight remote login per agent so devices can sign in
 /// via Device Code / direct URL (phone browser), `browser4agent` live-screen,
-/// or fall back to `agentdeckd login <agent>`.
+/// or fall back to `agentdeckd agent login <agent>`.
 #[derive(Clone, Default)]
 pub struct RemoteLoginManager {
     active: Arc<Mutex<HashMap<String, (u64, CancellationToken)>>>,

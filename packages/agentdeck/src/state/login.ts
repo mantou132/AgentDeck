@@ -202,7 +202,7 @@ export const handleLoginState = async (update: LoginStateUpdate) => {
     }
     case 'cli': {
       closeActiveUi(false);
-      const command = update.command || `agentdeckd login ${update.agent}`;
+      const command = update.command || `agentdeckd agent login ${update.agent}`;
       openCliFallbackSheet(update.agent, command);
       break;
     }

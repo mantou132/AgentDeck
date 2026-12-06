@@ -99,10 +99,12 @@ To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeck
 | `agentdeckd restart` | Restart the background service |
 | `agentdeckd status` | Show service status, PID, relay URL, Pairing ID and QR code |
 | `agentdeckd reset` | Rotate the Pairing ID and clear local connection state (agents and history are kept) |
+| `agentdeckd awake [mode]` | Configure automatic sleep prevention (`always`, `plugged`/`on`, `active`, `never`/`off`) or show status |
 | `agentdeckd agent list/add/remove` | Manage custom ACP agents stored in `custom_agents.json` |
+| `agentdeckd agent login/logout/open` | Sign in/out of an ACP agent or launch its interactive CLI |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
 
-Options can go before or after the command and are saved for future starts:
+Options (`--pairing-id`, `--relay-url`, `--features`) apply to `run`, `start`, `restart`, and `reset` and are saved for future starts:
 
 ```sh
 agentdeckd restart --relay-url wss://your-relay.example/ws
