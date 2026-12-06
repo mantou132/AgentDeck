@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["S6U2D4P869.com.mantou.agentdeck"],
+        "components": [
+          {
+            "/": "/a/*",
+            "comment": "Shared AgentDeck apps"
+          }
+        ]
+      }
+    ]
+  }
+}

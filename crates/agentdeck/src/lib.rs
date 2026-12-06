@@ -65,7 +65,10 @@ pub fn run() {
             saved_apps::saved_app_list,
             saved_apps::saved_app_remove,
             saved_apps::saved_app_open,
-            saved_apps::saved_app_pin
+            saved_apps::saved_app_pin,
+            saved_apps::saved_app_pack,
+            saved_apps::saved_app_unpack,
+            saved_apps::saved_app_set_icon
         ])
         .plugin(tauri_plugin_edge_to_edge::init())
         .plugin(tauri_plugin_webproxy::init())

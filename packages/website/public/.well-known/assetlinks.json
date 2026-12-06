@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.mantou.agentdeck",
+      "sha256_cert_fingerprints": [
+        "D2:5D:10:9B:05:25:F2:C0:D3:D7:C7:A2:58:94:CC:A2:8F:2C:8F:DA:43:74:47:69:FF:D2:3C:D0:2C:DA:63:45",
+        "50:43:A5:4F:15:34:FF:58:AD:D7:33:6B:B3:E1:45:54:75:18:7C:10:0D:65:F2:1A:DF:D5:E4:AD:7F:00:F1:3A"
+      ]
+    }
+  }
+]

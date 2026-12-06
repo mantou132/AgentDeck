@@ -12,7 +12,7 @@ import { agentdeckStore } from 'src/state/store';
 // Apps built with the host's `app` skill, saved on the phone by `crates/agentdeck/src/saved_apps.rs`.
 
 /** `agentdeck.json` next to the built `index.html`. */
-export type AppManifest = { id: string; name: string };
+export type AppManifest = { id: string; name: string; description?: string };
 
 /** Where a saved app was built, used to open a new session in its project directory for further edits. */
 export type SavedAppSource = { relayId: string; agent: string; cwd: string };

@@ -62,6 +62,7 @@ targets:
       path: agentdeck_iOS/agentdeck_iOS.entitlements
       properties:
         aps-environment: development
+        com.apple.developer.associated-domains: [applinks:agentdeck.xianqiao.wang]
         com.apple.security.application-groups: [group.com.mantou.agentdeck]
     scheme:
       environmentVariables:

@@ -30,7 +30,10 @@
   },
   "plugins": {
     "deep-link": {
-      "mobile": [{ "scheme": ["agentdeck"], "appLink": false }]
+      "mobile": [
+        { "scheme": ["agentdeck"], "appLink": false },
+        { "scheme": ["https"], "host": "agentdeck.xianqiao.wang", "pathPrefix": ["/a/"], "appLink": true }
+      ]
     }
   },
   "bundle": {

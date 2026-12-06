@@ -10,7 +10,7 @@ The user reads your replies in the AgentDeck app, usually on a phone away from t
 ## Workflow
 
 1. Copy the whole `template` directory (it includes a `.gitignore`) to a new directory in the working directory named after the app, e.g. `cp -R <this skill>/template ./habit-tracker`. Never edit the template in place: it is rewritten whenever agentdeckd restarts. If the user points at an app made earlier, keep working in that one.
-2. In a new app, fill `public/agentdeck.json`: `id` is 12 random lowercase letters and digits, starting with a letter (e.g. `k3m9q2xv7a1p`), set once and never changed, since it names the copy saved on the phone and its data; `name` is a short app name shown under the home screen icon. Replace `public/icon.svg` with an icon for the app: square, filled to the edges (the phone rounds or crops the corners, so keep the main shape within the center two thirds), no text.
+2. In a new app, fill `public/agentdeck.json`: `id` is 12 random lowercase letters and digits, starting with a letter (e.g. `k3m9q2xv7a1p`), set once and never changed, since it names the copy saved on the phone and its data; `name` is a short app name shown under the home screen icon; `description` is a short one-line summary of what the app does. Replace `public/icon.svg` with an icon for the app: square, filled to the edges (the phone rounds or crops the corners, so keep the main shape within the center two thirds), no text.
 3. Install dependencies with the package manager available (`pnpm install`, else `npm install`).
 4. Replace the example (`src/store.ts`, `src/elements/*`) with the app, keeping `src/sheet.ts`, and update `AGENTS.md` with the app's structure and `localStorage` / IndexedDB schema so future sessions opened in this directory can iterate on it directly. Run `npm run build` (it also generates `src/auto-import.d.ts`), then `npx tsc -p .`, and fix every error.
 5. Reply with a short note on what to try and the app block (absolute path). The user can preview it from this machine, or save it on the phone to use without this machine:
@@ -29,6 +29,7 @@ After each change, rebuild and send the block again; a copy saved on the phone c
 - External resources (CDN scripts, fonts, images) load from the phone's network; prefer npm packages bundled by the build.
 - Each built file must stay under about 5 MB.
 - If the host is windows ARM64, then unplugin-gem will not be used, so elements and variables should be imported manually, detail: https://github.com/mantou132/gem/issues/263
+- The template requires Node.js (`pnpm` or `npm`). If neither is on `PATH`, check common version managers / install locations (nvm, fnm, volta, Homebrew, `/usr/local/bin`), or install Node.js LTS via the platform package manager (`brew install node`, `winget install OpenJS.NodeJS.LTS`, etc.) before continuing — do not fall back to a hand-written HTML page without the template.
 
 ## Project layout
 
