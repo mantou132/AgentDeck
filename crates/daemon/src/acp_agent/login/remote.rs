@@ -30,9 +30,44 @@ use super::command::{
     needs_api_key, resolve_terminal_login, split_prepared_command,
 };
 use crate::{
-    acp_agent::{AgentSessionManager, catalog, prepare_agent_command},
+    acp_agent::{AgentSessionManager, catalog, prepare_agent_command, provision},
     screen_capture::{close_browser_tab, list_browser_tabs, open_browser_tab},
 };
+
+const BROWSER_INTERCEPTOR_ENV: &str = "AGENTDECK_BROWSER_INTERCEPTOR";
+const LOGIN_URL_FILE_ENV: &str = "AGENTDECK_LOGIN_URL_FILE";
+
+/// Runs in place of the daemon when `agentdeckd` is invoked via `BROWSER` by a
+/// login subprocess on Windows: records any `http://` / `https://` argument to
+/// `AGENTDECK_LOGIN_URL_FILE` and returns an exit code immediately.
+pub fn maybe_run_browser_interceptor() -> Option<i32> {
+    if std::env::var_os(BROWSER_INTERCEPTOR_ENV).as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return None;
+    }
+    let url_file = std::env::var_os(LOGIN_URL_FILE_ENV).map(std::path::PathBuf::from);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    capture_browser_interceptor_urls(&args, url_file.as_deref());
+    Some(0)
+}
+
+fn capture_browser_interceptor_urls(args: &[String], url_file: Option<&std::path::Path>) {
+    use std::io::Write;
+    for arg in args {
+        let trimmed = arg.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            if let Some(path) = url_file
+                && let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+            {
+                let _ = writeln!(file, "{trimmed}");
+            }
+            eprintln!("\n{trimmed}");
+        }
+    }
+}
 
 const REMOTE_LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const TAB_POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -629,13 +664,12 @@ impl BrowserInterceptor {
             bin
         };
 
+        // On Windows, Node.js rejects spawning `.cmd`/`.bat` via `BROWSER`
+        // without a shell (`EINVAL`) and `cmd.exe` splits URLs on `&`. Reuse
+        // the `agentdeckd.exe` binary itself, gated by
+        // `BROWSER_INTERCEPTOR_ENV`.
         #[cfg(windows)]
-        let browser_bin = {
-            let script = "@echo off\r\nfor %%A in (%*) do (\r\n  echo %%~A | findstr /B /I \"http:// https://\" >nul && (\r\n    if defined AGENTDECK_LOGIN_URL_FILE echo %%~A>>\"%AGENTDECK_LOGIN_URL_FILE%\"\r\n    echo %%~A 1>&2\r\n  )\r\n)\r\nexit /b 0\r\n";
-            let bin = dir.join("browser.cmd");
-            std::fs::write(&bin, script).ok()?;
-            bin
-        };
+        let browser_bin = std::env::current_exe().ok()?;
 
         Some(Self {
             dir,
@@ -658,10 +692,12 @@ impl BrowserInterceptor {
         let custom_path = env
             .iter()
             .rev()
-            .find(|(k, _)| k == "PATH")
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
             .map(|(_, v)| std::ffi::OsStr::new(v.as_str()));
         command.env("BROWSER", &self.browser_bin);
-        command.env("AGENTDECK_LOGIN_URL_FILE", &self.url_file);
+        command.env(LOGIN_URL_FILE_ENV, &self.url_file);
+        #[cfg(windows)]
+        command.env(BROWSER_INTERCEPTOR_ENV, "1");
         if let Some(joined) = self.joined_path(custom_path) {
             command.env("PATH", joined);
         }
@@ -670,23 +706,25 @@ impl BrowserInterceptor {
     /// Injects `BROWSER`, `AGENTDECK_LOGIN_URL_FILE`, and a prepended `PATH`
     /// into leading `NAME=value` overrides understood by `AcpAgent::from_args`.
     fn apply_to_acp_args(&self, command: &[String]) -> Vec<String> {
-        let mut out = Vec::with_capacity(command.len() + 3);
+        let mut out = Vec::with_capacity(command.len() + 4);
         let mut idx = 0;
         let mut custom_path: Option<String> = None;
         while idx < command.len() && is_env_override(&command[idx]) {
             let (k, v) = command[idx].split_once('=').expect("env override has =");
-            if k == "PATH" {
+            if k.eq_ignore_ascii_case("PATH") {
                 custom_path = Some(v.to_string());
-            } else if k != "BROWSER" && k != "AGENTDECK_LOGIN_URL_FILE" {
+            } else if !k.eq_ignore_ascii_case("BROWSER")
+                && !k.eq_ignore_ascii_case(LOGIN_URL_FILE_ENV)
+                && !k.eq_ignore_ascii_case(BROWSER_INTERCEPTOR_ENV)
+            {
                 out.push(command[idx].clone());
             }
             idx += 1;
         }
         out.push(format!("BROWSER={}", self.browser_bin.display()));
-        out.push(format!(
-            "AGENTDECK_LOGIN_URL_FILE={}",
-            self.url_file.display()
-        ));
+        out.push(format!("{LOGIN_URL_FILE_ENV}={}", self.url_file.display()));
+        #[cfg(windows)]
+        out.push(format!("{BROWSER_INTERCEPTOR_ENV}=1"));
         if let Some(joined) = self.joined_path(custom_path.as_deref().map(std::ffi::OsStr::new))
             && let Some(path_str) = joined.to_str()
         {
@@ -787,9 +825,10 @@ async fn run_remote_terminal(
     notify: LoginNotifier,
 ) {
     let interceptor = BrowserInterceptor::create();
-    let mut command = tokio::process::Command::new(&cmd.program);
+    let (program, spawn_args) = provision::resolve_program_for_spawn(&cmd.program, &cmd.args);
+    let mut command = tokio::process::Command::new(&program);
     command
-        .args(&cmd.args)
+        .args(&spawn_args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -829,11 +868,11 @@ async fn run_remote_terminal(
 
     let outcome = tokio::select! {
         _ = cancel.cancelled() => {
-            let _ = child.kill().await;
+            kill_process_tree(&mut child).await;
             LoginStateUpdate::Cancelled { agent: agent.to_string() }
         }
         _ = watchers.wait_cli_fallback() => {
-            let _ = child.kill().await;
+            kill_process_tree(&mut child).await;
             LoginStateUpdate::cli(agent)
         }
         result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, child.wait()) => match result {
@@ -855,7 +894,7 @@ async fn run_remote_terminal(
             }
             Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
             Err(_) => {
-                let _ = child.kill().await;
+                kill_process_tree(&mut child).await;
                 LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() }
             }
         }
@@ -864,6 +903,22 @@ async fn run_remote_terminal(
     watchers.cleanup().await;
     drop(interceptor);
     notify(outcome);
+}
+
+/// Terminates a login child process along with any descendants (e.g. `node`
+/// spawned under `cmd /D /C npx.cmd` on Windows).
+async fn kill_process_tree(child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let _ = tokio::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+    let _ = child.kill().await;
 }
 
 /// Strips ANSI CSI (`\x1b[...m`) and OSC (`\x1b]...BEL/ST`) escape sequences so
@@ -1062,18 +1117,37 @@ mod tests {
         ];
         let args = interceptor.apply_to_acp_args(&raw);
         assert_eq!(args[0], "FOO=bar");
-        assert!(args[1].starts_with("BROWSER="));
-        assert!(args[2].starts_with("AGENTDECK_LOGIN_URL_FILE="));
-        assert!(args[3].starts_with(&format!("PATH={}", interceptor.dir.display())));
-        assert!(args[3].ends_with("/usr/bin:/bin"));
-        assert_eq!(&args[4..], &["/managed/codex-acp", "--flag"]);
+        assert!(args.iter().any(|arg| arg.starts_with("BROWSER=")));
+        assert!(
+            args.iter()
+                .any(|arg| arg.starts_with(&format!("{LOGIN_URL_FILE_ENV}=")))
+        );
+        #[cfg(windows)]
+        assert!(
+            args.iter()
+                .any(|arg| arg == &format!("{BROWSER_INTERCEPTOR_ENV}=1"))
+        );
+        let path_arg = args.iter().find(|arg| arg.starts_with("PATH=")).unwrap();
+        assert!(path_arg.starts_with(&format!("PATH={}", interceptor.dir.display())));
+        assert!(path_arg.ends_with("/usr/bin:/bin"));
+        assert_eq!(&args[args.len() - 2..], &["/managed/codex-acp", "--flag"]);
         assert!(AcpAgent::from_args(args).is_ok());
+
+        let query_url =
+            "https://copilot.tencent.com/login?platform=CLI&state=658ecd29&version=2.189.0";
+        capture_browser_interceptor_urls(
+            &["--new-window".to_string(), query_url.to_string()],
+            Some(&interceptor.url_file),
+        );
+        let captured = std::fs::read_to_string(&interceptor.url_file).unwrap();
+        assert_eq!(captured.trim(), query_url);
 
         #[cfg(unix)]
         {
+            let _ = std::fs::remove_file(&interceptor.url_file);
             let status = Command::new(interceptor.dir.join("open"))
                 .arg("https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback")
-                .env("AGENTDECK_LOGIN_URL_FILE", &interceptor.url_file)
+                .env(LOGIN_URL_FILE_ENV, &interceptor.url_file)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()

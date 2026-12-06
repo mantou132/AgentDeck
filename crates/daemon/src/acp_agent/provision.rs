@@ -139,6 +139,42 @@ fn append_program(command: &mut Vec<String>, executable: &Path, args: &[String])
     command.extend(args.iter().cloned());
 }
 
+/// On Windows, resolves a bare command name via `PATHEXT` and wraps `.cmd` /
+/// `.bat` targets in `cmd /D /C` so `Command::new` can spawn them directly.
+pub(super) fn resolve_program_for_spawn(program: &str, args: &[String]) -> (String, Vec<String>) {
+    #[cfg(windows)]
+    {
+        if program.eq_ignore_ascii_case("cmd") || program.eq_ignore_ascii_case("cmd.exe") {
+            return (program.to_string(), args.to_vec());
+        }
+        let resolved = if !program.contains('/') && !program.contains('\\') {
+            executable_candidates(program)
+                .into_iter()
+                .find(|candidate| candidate.is_file())
+                .unwrap_or_else(|| PathBuf::from(program))
+        } else {
+            PathBuf::from(program)
+        };
+        if resolved.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+        }) {
+            let mut wrapped_args = Vec::with_capacity(args.len() + 3);
+            wrapped_args.extend([
+                "/D".to_string(),
+                "/C".to_string(),
+                resolved.to_string_lossy().into_owned(),
+            ]);
+            wrapped_args.extend(args.iter().cloned());
+            return ("cmd".to_string(), wrapped_args);
+        }
+        return (resolved.to_string_lossy().into_owned(), args.to_vec());
+    }
+    #[cfg(not(windows))]
+    {
+        (program.to_string(), args.to_vec())
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ManagedBinaryManifest {

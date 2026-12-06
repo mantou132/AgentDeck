@@ -20,14 +20,14 @@ use agent_client_protocol::{
     },
 };
 use anyhow::{Context, Result};
-pub use remote::{LoginNotifier, RemoteLoginManager};
+pub use remote::{LoginNotifier, RemoteLoginManager, maybe_run_browser_interceptor};
 
 use self::command::{
     LoginCommand, api_key_auth_meta, auth_method_id, auth_method_ids, auth_method_label,
     derive_terminal_logout, fallback_cli_login, fallback_cli_logout, find_auth_method,
     needs_api_key, resolve_open_command, resolve_terminal_login, split_prepared_command,
 };
-use super::{catalog, prepare_agent_command};
+use super::{catalog, prepare_agent_command, provision};
 use crate::ui;
 
 enum ProbeOutcome {
@@ -265,9 +265,10 @@ pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
 
 /// `action` names the foreground command in errors: `login`, `logout` or `CLI`.
 fn run_foreground(action: &str, agent: &str, cmd: &LoginCommand) -> Result<()> {
-    let mut command = Command::new(&cmd.program);
+    let (program, args) = provision::resolve_program_for_spawn(&cmd.program, &cmd.args);
+    let mut command = Command::new(&program);
     command
-        .args(&cmd.args)
+        .args(&args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
