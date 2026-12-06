@@ -67,7 +67,7 @@ export default class ErrorPage extends GemElement {
     if (!data) return;
     const notFound = data.status === 404;
     return html`
-      <app-site-nav current="error"></app-site-nav>
+      <app-site-nav error></app-site-nav>
       <main>
         <div class="content">
           <p class="status">${data.status}</p>

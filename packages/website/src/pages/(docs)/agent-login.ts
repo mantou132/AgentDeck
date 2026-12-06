@@ -1,7 +1,7 @@
-import { htmlTemplate } from '../lib/html';
-import type { Doc } from '../lib/markdown.server';
+import type { Doc } from '../../lib/markdown.server';
+import { docStyle, renderDocContent } from './_doc';
 
-@page<{}, Doc>({
+@page({
   title: () => `${i18n.get('agentLogin')} · AgentDeck`,
   meta: () => ({
     description: i18n.get('agentLoginDesc'),
@@ -9,10 +9,10 @@ import type { Doc } from '../lib/markdown.server';
     'og:description': i18n.get('agentLoginDesc'),
   }),
 })
+@adoptedStyle(docStyle)
 export default class AgentLoginPage extends GemElement {
   @property data?: Doc;
 
   @template()
-  #render = () =>
-    html`<app-doc-page current="agent-login" .content=${htmlTemplate(this.data!.html)} .translated=${this.data!.translated}></app-doc-page>`;
+  #render = () => renderDocContent(this.data);
 }

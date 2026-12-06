@@ -211,8 +211,8 @@ importers:
         specifier: ^2.3.3
         version: 2.3.3
       '@mantou/gemkit':
-        specifier: ^0.2.1
-        version: 0.2.1(@rsbuild/core@2.3.0)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))
+        specifier: ^0.2.2
+        version: 0.2.2(@rsbuild/core@2.3.0)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))
     devDependencies:
       '@rsbuild/core':
         specifier: ^2.3.0
@@ -719,14 +719,14 @@ packages:
     engines: {node: '>=18.0.0'}
     deprecated: This package is an implementation detail of Lerna and is no longer published separately.
 
-  '@mantou/gem-ssr@0.1.2':
-    resolution: {integrity: sha512-TJeECVq2Xg4/Q6eXZGI4KG3Q8oe7WVyyBfgQcEL7WfxWsLOJ0h/9sPi3ac1IvPkySnQomPDNNEJ+hadofsLZiA==}
+  '@mantou/gem-ssr@0.1.3':
+    resolution: {integrity: sha512-kyks4MrB3yj2oYlkw1wruZeueRY6S5idRIIBKQcVFPOIS9NLnbpkEfkISPCaHTLDFNq7T77wY24VXbNK9pzB0w==}
 
   '@mantou/gem@2.3.3':
     resolution: {integrity: sha512-dskOoU6x/OpQv2LAVZS6AeCxnNkO2nRyeVCB47HtbwuoN0S3nh+D9lzPWbbnIbGjIjbLvVeHJPoDko2xZJbt5w==}
 
-  '@mantou/gemkit@0.2.1':
-    resolution: {integrity: sha512-/OUjN6F5BHGMkoi8iBqJUQe9yEbtrLMnLUY25R7NxXAahGLtDBFicu+alQrZ7EWWHIgtU3CIETjEMbJ1ghmzsg==}
+  '@mantou/gemkit@0.2.2':
+    resolution: {integrity: sha512-VMYelAvun/WChjn9O+rpvkx0U0ji/HqjXjjIw2AiXB+KkbuTxqESIkT77zFPUCWw4ocVyNXC4jAgrye6NquyQA==}
     hasBin: true
     peerDependencies:
       '@rsbuild/core': ^2.0.0
@@ -4827,6 +4827,32 @@ packages:
       webpack:
         optional: true
 
+  unplugin-gem@0.3.2:
+    resolution: {integrity: sha512-zTxJfEWjb82Ee9M5tlvq6q8rzJh+HXP84c6dZYaf9JYw7FTud2SBykR9zWG1s118IqZX9d5Fsei32TOU7dkVGg==}
+    peerDependencies:
+      '@mantou/gem': '>=2.0.0'
+      '@rspack/core': '>=0.0.0'
+      esbuild: '>=0.20.0'
+      rolldown: '>=0.0.0'
+      rollup: '>=3.0.0'
+      vite: '>=4.0.0'
+      webpack: '>=5.0.0'
+    peerDependenciesMeta:
+      '@mantou/gem':
+        optional: true
+      '@rspack/core':
+        optional: true
+      esbuild:
+        optional: true
+      rolldown:
+        optional: true
+      rollup:
+        optional: true
+      vite:
+        optional: true
+      webpack:
+        optional: true
+
   unplugin@3.3.0:
     resolution: {integrity: sha512-qa66K+crbfyE6JK10GjvbJeRrOsuC/JpbnHctfyp/i4oBTxWOzJfRZyDiOk1PtErMFRu8JhsU/wPvOdBNWe5Rg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5642,22 +5668,22 @@ snapshots:
       - supports-color
       - typescript
 
-  '@mantou/gem-ssr@0.1.2':
+  '@mantou/gem-ssr@0.1.3':
     dependencies:
       '@mantou/gem': 2.3.3
 
   '@mantou/gem@2.3.3': {}
 
-  '@mantou/gemkit@0.2.1(@rsbuild/core@2.3.0)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))':
+  '@mantou/gemkit@0.2.2(@rsbuild/core@2.3.0)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))':
     dependencies:
       '@hono/node-server': 1.19.17(hono@4.13.16)
       '@mantou/gem': 2.3.3
-      '@mantou/gem-ssr': 0.1.2
+      '@mantou/gem-ssr': 0.1.3
       '@rsbuild/core': 2.3.0
       commander: 14.0.3
       eta: 4.6.0
       hono: 4.13.16
-      unplugin-gem: 0.3.1(@mantou/gem@2.3.3)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))
+      unplugin-gem: 0.3.2(@mantou/gem@2.3.3)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23)))
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'
@@ -9942,7 +9968,7 @@ snapshots:
       - bun-types-no-globals
       - unloader
 
-  unplugin-gem@0.3.1(@mantou/gem@2.3.3)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23))):
+  unplugin-gem@0.3.2(@mantou/gem@2.3.3)(@rspack/core@2.3.0(@swc/helpers@0.5.23))(webpack@5.111.1(@swc/core@1.16.21(@swc/helpers@0.5.23))):
     dependencies:
       '@swc/core': 1.16.21(@swc/helpers@0.5.23)
       '@swc/helpers': 0.5.23

@@ -58,56 +58,58 @@ const style = css`
 `;
 
 @customElement('app-site-nav')
+@connectStore(routeStore)
 @adoptedStyle(style)
 export class AppSiteNavElement extends GemElement {
-  /** Empty on the home page; set on doc and error pages. */
-  @attribute current: string;
+  @boolattribute error: boolean;
 
   @template()
   #render = () => {
     const lang = i18n.currentLanguage;
+    const path = routeStore.path;
+    const isHome = !this.error && path === '/';
     return html`
       <nav class="wrap">
         <a class="brand" href=${localizePath(lang, '/')}><img src="/icon.png" alt="" />AgentDeck</a>
         <div class="links">
           ${
-            this.current
+            isHome
               ? html`
+                  <a href="#features">${i18n.get('navFeatures')}</a>
+                  <a href="#start">${i18n.get('navStart')}</a>
+                  <a href="#security">${i18n.get('navSecurity')}</a>
+                `
+              : html`
                   <a
                     href=${localizePath(lang, '/cloud-setup')}
-                    aria-current=${this.current === 'cloud-setup' ? 'page' : 'false'}
+                    aria-current=${path === '/cloud-setup' ? 'page' : 'false'}
                   >
                     ${i18n.get('cloudSetup')}
                   </a>
                   <a
                     href=${localizePath(lang, '/agent-login')}
-                    aria-current=${this.current === 'agent-login' ? 'page' : 'false'}
+                    aria-current=${path === '/agent-login' ? 'page' : 'false'}
                   >
                     ${i18n.get('agentLogin')}
                   </a>
                   <a
                     href=${localizePath(lang, '/skills')}
-                    aria-current=${this.current === 'skills' ? 'page' : 'false'}
+                    aria-current=${path === '/skills' ? 'page' : 'false'}
                   >
                     ${i18n.get('skills')}
                   </a>
                   <a
                     href=${localizePath(lang, '/comparison')}
-                    aria-current=${this.current === 'comparison' ? 'page' : 'false'}
+                    aria-current=${path === '/comparison' ? 'page' : 'false'}
                   >
                     ${i18n.get('comparison')}
                   </a>
                   <a
                     href=${localizePath(lang, '/privacy')}
-                    aria-current=${this.current === 'privacy' ? 'page' : 'false'}
+                    aria-current=${path === '/privacy' ? 'page' : 'false'}
                   >
                     ${i18n.get('privacy')}
                   </a>
-                `
-              : html`
-                  <a href="#features">${i18n.get('navFeatures')}</a>
-                  <a href="#start">${i18n.get('navStart')}</a>
-                  <a href="#security">${i18n.get('navSecurity')}</a>
                 `
           }
           <a class="keep" href=${GITHUB}>GitHub</a>
@@ -115,7 +117,7 @@ export class AppSiteNavElement extends GemElement {
             .filter((item) => item !== lang)
             .map(
               (item) =>
-                html`<a class="keep" href=${localizePath(item, this.current === 'error' ? '/' : undefined)}>${LANGUAGE_NAMES[item]}</a>`,
+                html`<a class="keep" href=${localizePath(item, this.error ? '/' : path)}>${LANGUAGE_NAMES[item]}</a>`,
             )}
         </div>
       </nav>

@@ -6,7 +6,7 @@
 
 - `src/pages/index.ts`：落地页，含导航、各区块与页脚；`title` / `meta` 按语言输出。
 - `src/pages/_error.ts`：共用的错误页，未知路由返回品牌化 404。
-- `src/pages/privacy.ts`、`cloud-setup.ts`、`agent-login.ts`、`skills.ts`、`comparison.ts`：文档页，同名的 `*.server.ts` 在 `load` 中用 `marked` 渲染根目录 `PRIVACY_POLICY.md` 与 `docs/` 对应 Markdown（`src/lib/markdown.server.ts`）。文档只有英文，其他语言由 `https://translate.709922234.workers.dev` 机器翻译并显示提示；页面通过 `src/lib/html.ts` 的 `htmlTemplate` 把 HTML 作为静态模版渲染，共用 `src/elements/doc-page.ts`（`<app-doc-page>`）。修改 Markdown 后刷新页面即可，不是模块。
+- `src/pages/(docs)/`：路由分组（不改变 URL）承载文档页（`privacy`、`cloud-setup`、`agent-login`、`skills`、`comparison`），由 `_layout.ts` 复用导航、页脚和 `.prose` 样式，`_doc.ts` 复用正文渲染；同名的 `*.server.ts` 在 `load` 中用 `marked` 渲染根目录 `PRIVACY_POLICY.md` 与 `docs/` 对应 Markdown（`src/lib/markdown.server.ts`）。文档只有英文，其他语言由 `https://translate.709922234.workers.dev` 机器翻译并显示提示；页面通过 `src/lib/html.ts` 的 `htmlTemplate` 把 HTML 作为静态模版渲染。修改 Markdown 后刷新页面即可，不是模块。
 - `src/pages/live/`：扫码互动的观众页 `/live`（不进导航、noindex）。只负责按链接 `#<room>.<key>` 加入房间，显示主讲人发来的 HTML（`_frame.ts`：sandbox iframe + `live` 桥），显示编号与弹出提示；内容、二维码与编号分配都在主讲人端，即课件与演讲 skill 模板共用的 `packages/agentdeck/skills/_shared/deck/live.js`（协议与原理见同目录 `README.md`）。`_protocol.ts` 的消息类型要与它同步。Relay 用同域的 `/ws`。Gemkit 跳过 `_` 开头的文件和目录，页面专用模块以 `_` 开头放在页面目录里。
 - `src/pages/map/`、`src/pages/api/map-snapshot.server.ts` 与 `src/pages/api/amap/`：给客户端使用的地图服务——海外地点用 `/map`（noindex，直连 Apple MapKit JS，使用 `APPLE_MAPKIT_JS_TOKEN`）和 `/api/map-snapshot`（代理 Apple Web Snapshots，使用 `APPLE_MAPKIT_SNAPSHOT_TOKEN`）；国内地点用 `/api/amap/resolve`（高德 POI 搜索 + 真实道路路径规划）与 `/api/amap/snapshot`（高德静态图），均使用服务端环境变量 `AMAP_WEB_KEY`（高德 Web 服务 Key）。三个环境变量配在 Vercel 项目中。
 - `src/elements/`：`app-*` 元素自动导入；`stores`（商店徽章）、`cmd`（可复制的命令）、`video`（点击后才加载 YouTube 播放器）。
