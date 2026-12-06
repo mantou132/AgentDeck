@@ -33,7 +33,9 @@ pub fn maybe_run_browser_interceptor() -> Option<i32> {
 
 fn capture_browser_interceptor_urls(args: &[String], url_file: Option<&Path>) {
     for arg in args {
-        let trimmed = arg.trim();
+        // Some Windows callers (e.g. Node wrappers) pass `"https://..."` with
+        // literal quotes inside argv.
+        let trimmed = arg.trim().trim_matches(|ch| ch == '"' || ch == '\'');
         let lower = trimmed.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
             if let Some(path) = url_file
@@ -220,7 +222,7 @@ mod tests {
         let query_url =
             "https://copilot.tencent.com/login?platform=CLI&state=658ecd29&version=2.189.0";
         capture_browser_interceptor_urls(
-            &["--new-window".to_string(), query_url.to_string()],
+            &["--new-window".to_string(), format!("\"{query_url}\"")],
             Some(interceptor.url_file()),
         );
         let captured = std::fs::read_to_string(interceptor.url_file()).unwrap();
