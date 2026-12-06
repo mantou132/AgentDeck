@@ -44,6 +44,7 @@ pub use login::{
 };
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
+pub(crate) use provision::{find_command_file, inspect_managed_binary};
 use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};
 use session::{SessionExit, run_session_actor};
 

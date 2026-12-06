@@ -207,6 +207,50 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Static, side-effect-free command lookup used by `agentdeckd doctor`.
+/// Checks an explicit path directly or searches `PATH` (plus usual Unix user
+/// install directories) without executing the binary.
+pub(crate) fn find_command_file(command: &str) -> Option<PathBuf> {
+    let path = Path::new(command);
+    if command.contains('/') || command.contains('\\') || path.is_absolute() {
+        return path.is_file().then(|| path.to_path_buf());
+    }
+    executable_candidates(command)
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+}
+
+/// Static status of a downloaded managed binary under `agents/<id>/`.
+pub(crate) struct ManagedBinaryInfo {
+    pub version: String,
+    pub executable: PathBuf,
+    pub exists: bool,
+}
+
+/// Reads `managed-binary.json` and verifies the target binary file without
+/// downloading or executing anything.
+pub(crate) fn inspect_managed_binary(
+    runtime: &app_data::AgentPaths,
+) -> Result<Option<ManagedBinaryInfo>> {
+    let path = runtime.manifest_file();
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+        }
+    };
+    let manifest: ManagedBinaryManifest = serde_json::from_slice(&bytes)
+        .with_context(|| format!("invalid manifest at {}", path.display()))?;
+    let executable = safe_join(runtime.root(), &manifest.command)?;
+    let exists = executable.is_file();
+    Ok(Some(ManagedBinaryInfo {
+        version: manifest.version,
+        executable,
+        exists,
+    }))
+}
+
 fn cached_managed_binary(runtime: &app_data::AgentPaths, version: &str) -> Option<PreparedProgram> {
     let manifest_bytes = fs::read(runtime.manifest_file()).ok()?;
     let manifest: ManagedBinaryManifest = serde_json::from_slice(&manifest_bytes).ok()?;

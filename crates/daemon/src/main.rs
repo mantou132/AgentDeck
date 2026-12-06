@@ -12,6 +12,7 @@ mod awake;
 mod config;
 mod custom_agents;
 pub mod daemon;
+mod doctor;
 mod logger;
 mod peer;
 mod push;
@@ -93,6 +94,12 @@ enum Commands {
     /// Check daemon status and display Pairing ID
     Status {
         /// Output status as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run read-only diagnostics and print a shareable report
+    Doctor {
+        /// Output diagnostics as JSON
         #[arg(long)]
         json: bool,
     },
@@ -494,6 +501,9 @@ async fn async_main() -> Result<()> {
                 print_daemon_status(&paths).await?;
             }
         }
+        Some(Commands::Doctor { json }) => {
+            doctor::run(&paths, json).await?;
+        }
         Some(Commands::Agent { command }) => {
             match command.unwrap_or(AgentCommand::List { json: false }) {
                 AgentCommand::List { json } => custom_agents::list(&paths, json)?,
@@ -826,6 +836,22 @@ mod tests {
                 .unwrap()
                 .command,
             Some(Commands::Status { json: true })
+        ));
+    }
+
+    #[test]
+    fn doctor_json_flag_parses() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "doctor"])
+                .unwrap()
+                .command,
+            Some(Commands::Doctor { json: false })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "doctor", "--json"])
+                .unwrap()
+                .command,
+            Some(Commands::Doctor { json: true })
         ));
     }
 

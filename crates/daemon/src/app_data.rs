@@ -79,7 +79,7 @@ impl AppPaths {
         self.root.join("session_meta.json")
     }
 
-    fn agents_dir(&self) -> PathBuf {
+    pub(crate) fn agents_dir(&self) -> PathBuf {
         self.root.join("agents")
     }
 

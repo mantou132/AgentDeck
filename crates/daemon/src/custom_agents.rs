@@ -233,6 +233,11 @@ fn save_at(paths: &AppPaths, agents: &[CustomAgent]) -> Result<()> {
     )
 }
 
+/// Strictly reads `custom_agents.json` without ignoring parse errors.
+pub(crate) fn read_all(paths: &AppPaths) -> Result<Vec<CustomAgent>> {
+    Ok(read_at(paths)?.agents)
+}
+
 /// Read on every use so edits apply without restarting the daemon; an invalid
 /// file is ignored like before.
 pub(crate) fn load_lenient() -> Vec<CustomAgent> {
