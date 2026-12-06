@@ -14,6 +14,7 @@ import { agentdeckStore, hostAgents } from 'src/state/store';
 type CloseHandle = () => void;
 
 let activeLogin: { agent: string; target?: string; closeSheet?: CloseHandle } | undefined;
+let closePendingToast: CloseHandle | undefined;
 
 const closeActiveUi = (popScreen = true) => {
   const current = activeLogin;
@@ -169,10 +170,16 @@ const openCliFallbackSheet = (agent: string, command: string): CloseHandle => {
 
 /** Consumes a `LoginStateUpdate` from either `agent_login_start` or `agent_login_state`. */
 export const handleLoginState = async (update: LoginStateUpdate) => {
+  closePendingToast?.();
+  closePendingToast = undefined;
   switch (update.status) {
     case 'pending': {
       activeLogin = { agent: update.agent };
-      Toast.open('info', i18n.get('login.starting'));
+      closePendingToast = Toast.open({
+        type: 'loading',
+        content: i18n.get('login.starting'),
+        duration: 5 * 60 * 1000,
+      });
       break;
     }
     case 'browser': {
