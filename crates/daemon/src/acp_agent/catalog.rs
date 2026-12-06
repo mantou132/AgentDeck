@@ -295,6 +295,64 @@ fn agentdeck_env(id: &str) -> Result<Vec<(String, String)>> {
                 .collect::<Vec<_>>()
                 .join(SKILL_DIR_LIST_SEPARATOR),
         )],
+        // GitHub Copilot CLI doesn't declare `additionalDirectories` and
+        // ignores `--add-dir` in `--acp` mode. It loads extra skills from this
+        // comma-separated list of roots once per process.
+        "github-copilot-cli" => {
+            let mut dirs: Vec<String> = std::env::var("COPILOT_SKILLS_DIRS")
+                .ok()
+                .into_iter()
+                .flat_map(|existing| {
+                    existing
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|dir| !dir.is_empty())
+                        .map(ToOwned::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            dirs.extend(
+                render_skills::all_skill_paths()
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned()),
+            );
+            vec![("COPILOT_SKILLS_DIRS".to_string(), dirs.join(","))]
+        }
+        // OpenCode takes `additionalDirectories` only as access grants, not as
+        // skill sources. `OPENCODE_CONFIG_CONTENT` merges `skills.paths`
+        // additively over the user's config files without altering providers
+        // or sessions.
+        FREE_AGENT_BASE => {
+            let mut config = std::env::var("OPENCODE_CONFIG_CONTENT")
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .filter(|value| value.is_object())
+                .unwrap_or_else(|| serde_json::json!({}));
+            let skills = config
+                .as_object_mut()
+                .expect("config is object")
+                .entry("skills")
+                .or_insert_with(|| serde_json::json!({}));
+            if !skills.is_object() {
+                *skills = serde_json::json!({});
+            }
+            let paths = skills
+                .as_object_mut()
+                .expect("skills is object")
+                .entry("paths")
+                .or_insert_with(|| serde_json::json!([]));
+            if !paths.is_array() {
+                *paths = serde_json::json!([]);
+            }
+            if let Some(array) = paths.as_array_mut() {
+                for path in render_skills::all_skill_paths() {
+                    array.push(serde_json::Value::String(
+                        path.to_string_lossy().into_owned(),
+                    ));
+                }
+            }
+            vec![("OPENCODE_CONFIG_CONTENT".to_string(), config.to_string())]
+        }
         // The free agent: its own session database, no user login, only the
         // free OpenCode provider, and every render skill (OpenCode takes
         // `additionalDirectories` only as access grants, not as skill sources).
@@ -334,7 +392,7 @@ fn agentdeck_args(id: &str, args: &mut Vec<String>) {
             injected.push("--no-leader".to_string());
             args.splice(index..index, injected);
         }
-        "github-copilot-cli" | "cursor" => {
+        "cursor" => {
             // NOTE: The --add-dir parameter does not take effect in acp mode
             // let index = args
             //     .iter()
@@ -558,6 +616,34 @@ mod tests {
             .split(SKILL_DIR_LIST_SEPARATOR)
             .filter(|dir| !dir.is_empty())
         {
+            assert!(dir.ends_with(".agents/skills"), "{dir}");
+        }
+    }
+
+    #[test]
+    fn copilot_launch_lists_every_offered_skill_root() {
+        let env = agentdeck_env("github-copilot-cli").unwrap();
+        let (_, dirs) = env
+            .iter()
+            .find(|(name, _)| name == "COPILOT_SKILLS_DIRS")
+            .unwrap();
+        for dir in dirs.split(',').filter(|dir| !dir.is_empty()) {
+            assert!(dir.ends_with(".agents/skills"), "{dir}");
+        }
+    }
+
+    #[test]
+    fn opencode_launch_lists_every_offered_skill_root() {
+        let env = agentdeck_env("opencode").unwrap();
+        let (_, raw) = env
+            .iter()
+            .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert!(config.get("enabled_providers").is_none());
+        let paths = config["skills"]["paths"].as_array().unwrap();
+        for path in paths {
+            let dir = path.as_str().unwrap();
             assert!(dir.ends_with(".agents/skills"), "{dir}");
         }
     }
