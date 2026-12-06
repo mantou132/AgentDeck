@@ -5,11 +5,11 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauri } from '@tauri-apps/api/core';
-import { DISPLAY_SKILLS, langNames, SKILL_REQUIRES, WORKFLOW_SKILLS } from 'src/config';
-import { i18n, type LocaleKey } from 'src/i18n';
+import { DISPLAY_SKILLS, langNames, WORKFLOW_SKILLS } from 'src/config';
+import { renderSkillItem, skillItemStyle } from 'src/elements/display-skills-settings';
+import { i18n } from 'src/i18n';
 import { isAndroidApp } from 'src/lib/platform';
 import { openSession } from 'src/navigation';
-import { setSkillEnabled } from 'src/state/app';
 import {
   canEditSavedApp,
   createSavedAppEditSession,
@@ -21,7 +21,7 @@ import {
   savedAppsStore,
 } from 'src/state/saved-apps';
 import { agentdeckStore, isSkillEnabled, isSkillRestricted } from 'src/state/store';
-import { agentDeckTheme, sheetCellGroupStyle, sheetPageStyle } from 'src/styles/theme';
+import { sheetCellGroupStyle, sheetPageStyle } from 'src/styles/theme';
 
 const style = css`
   .app {
@@ -34,10 +34,6 @@ const style = css`
     height: 2rem;
     border-radius: 22%;
   }
-  .description {
-    color: ${agentDeckTheme.describeColor};
-    font-size: ${agentDeckTheme.fontSizeSm};
-  }
 `;
 
 /** Content of the settings page's "More settings" sheet, one cell group per section. */
@@ -45,6 +41,7 @@ const style = css`
 @adoptedStyle(blockContainer)
 @adoptedStyle(sheetPageStyle)
 @adoptedStyle(sheetCellGroupStyle)
+@adoptedStyle(skillItemStyle)
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(savedAppsStore)
@@ -93,28 +90,10 @@ export class DeckMoreSettingsElement extends GemElement {
     }
   };
 
-  #skillItem = (skill: string) => {
-    const required = SKILL_REQUIRES[skill];
-    // The toggle is kept for hosts that offer it.
-    const restricted = isSkillRestricted(skill);
-    return {
-      label: html`
-        <div>${i18n.get(`skill.${skill}` as LocaleKey)}</div>
-        <div class="description">
-          ${restricted ? i18n.get('settings.skillRestricted') : i18n.get(`skill.${skill}Desc` as LocaleKey)}
-        </div>
-      `,
-      action: false,
-      // Not the group's own switch rows, which cannot be disabled while the required skill is off.
-      extra: html`
-        <tap-switch
-          aria-label=${i18n.get(`skill.${skill}` as LocaleKey)}
-          ?checked=${!restricted && isSkillEnabled(skill)}
-          ?disabled=${restricted || (!!required && !isSkillEnabled(required))}
-          @change=${(event: CustomEvent<boolean>) => setSkillEnabled(skill, event.detail)}
-        ></tap-switch>
-      `,
-    };
+  #openDisplaySkills = () => {
+    Stack.getClosestStack(this)?.push({
+      content: html`<deck-display-skills-settings></deck-display-skills-settings>`,
+    });
   };
 
   #openChangelog = () => {
@@ -138,6 +117,23 @@ export class DeckMoreSettingsElement extends GemElement {
           }))}
         ></tap-cell-group>
         <tap-cell-group
+          heading=${i18n.get('settings.workflowSkillsTitle')}
+          footer=${i18n.get('settings.workflowSkillsDesc')}
+          .items=${[
+            ...WORKFLOW_SKILLS.map(renderSkillItem),
+            {
+              label: html`
+                <div>${i18n.get('settings.displaySkillsTitle')}</div>
+                <div class="description">
+                  ${i18n.get('settings.skillsDesc')}
+                </div>
+              `,
+              extra: `${DISPLAY_SKILLS.filter((skill) => !isSkillRestricted(skill) && isSkillEnabled(skill)).length}/${DISPLAY_SKILLS.length}`,
+              onClick: this.#openDisplaySkills,
+            },
+          ]}
+        ></tap-cell-group>
+        <tap-cell-group
           footer=${i18n.get('settings.languageDesc')}
           .items=${[
             {
@@ -146,16 +142,6 @@ export class DeckMoreSettingsElement extends GemElement {
               onClick: this.#openLanguage,
             },
           ]}
-        ></tap-cell-group>
-        <tap-cell-group
-          heading=${i18n.get('settings.workflowSkillsTitle')}
-          footer=${i18n.get('settings.workflowSkillsDesc')}
-          .items=${WORKFLOW_SKILLS.map(this.#skillItem)}
-        ></tap-cell-group>
-        <tap-cell-group
-          heading=${i18n.get('settings.displaySkillsTitle')}
-          footer=${i18n.get('settings.skillsDesc')}
-          .items=${DISPLAY_SKILLS.map(this.#skillItem)}
         ></tap-cell-group>
         <tap-cell-group
           .items=${[
