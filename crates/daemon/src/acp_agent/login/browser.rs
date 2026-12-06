@@ -1,0 +1,245 @@
+//! Captures login URLs when a login subprocess tries to open the system
+//! default browser:
+//! - On Unix, places `browser` / `open` / `xdg-open` shims in a temporary
+//!   directory prepended to `PATH` and pointed to by `BROWSER`.
+//! - On Windows, points `BROWSER` at `agentdeckd.exe` itself with
+//!   `AGENTDECK_BROWSER_INTERCEPTOR=1`, avoiding Node.js `EINVAL` on `.cmd`
+//!   scripts and `cmd.exe` splitting URLs on `&`.
+
+use std::{
+    ffi::OsStr,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use super::command::is_env_override;
+
+const BROWSER_INTERCEPTOR_ENV: &str = "AGENTDECK_BROWSER_INTERCEPTOR";
+const LOGIN_URL_FILE_ENV: &str = "AGENTDECK_LOGIN_URL_FILE";
+
+/// Runs in place of the daemon when `agentdeckd` is invoked via `BROWSER` by a
+/// login subprocess on Windows: records any `http://` / `https://` argument to
+/// `AGENTDECK_LOGIN_URL_FILE` and returns an exit code immediately.
+pub fn maybe_run_browser_interceptor() -> Option<i32> {
+    if std::env::var_os(BROWSER_INTERCEPTOR_ENV).as_deref() != Some(OsStr::new("1")) {
+        return None;
+    }
+    let url_file = std::env::var_os(LOGIN_URL_FILE_ENV).map(PathBuf::from);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    capture_browser_interceptor_urls(&args, url_file.as_deref());
+    Some(0)
+}
+
+fn capture_browser_interceptor_urls(args: &[String], url_file: Option<&Path>) {
+    for arg in args {
+        let trimmed = arg.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            if let Some(path) = url_file
+                && let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+            {
+                let _ = writeln!(file, "{trimmed}");
+            }
+            eprintln!("\n{trimmed}");
+        }
+    }
+}
+
+/// Temporary `BROWSER` (and on Unix, `PATH` `open`/`xdg-open`) interceptor that
+/// records any URL a login process tries to launch into a file instead of
+/// popping a window on the host desktop.
+pub(super) struct BrowserInterceptor {
+    dir: PathBuf,
+    browser_bin: PathBuf,
+    url_file: PathBuf,
+}
+
+impl BrowserInterceptor {
+    pub(super) fn create() -> Option<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "agentdeck-login-browser-{}-{id}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).ok()?;
+        let url_file = dir.join("urls.txt");
+
+        #[cfg(unix)]
+        let browser_bin = {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+            let script = "#!/bin/sh\nfor arg in \"$@\"; do\n  case \"$arg\" in\n    http://*|https://*)\n      [ -n \"$AGENTDECK_LOGIN_URL_FILE\" ] && printf '%s\\n' \"$arg\" >> \"$AGENTDECK_LOGIN_URL_FILE\"\n      printf '\\n%s\\n' \"$arg\" >&2\n      ;;\n  esac\ndone\nexit 0\n";
+            let bin = dir.join("browser");
+            std::fs::write(&bin, script).ok()?;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).ok()?;
+            for alias in ["open", "xdg-open"] {
+                let path = dir.join(alias);
+                let _ = std::fs::write(&path, script);
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+            }
+            bin
+        };
+
+        #[cfg(windows)]
+        let browser_bin = std::env::current_exe().ok()?;
+
+        Some(Self {
+            dir,
+            browser_bin,
+            url_file,
+        })
+    }
+
+    pub(super) fn url_file(&self) -> &Path {
+        &self.url_file
+    }
+
+    #[cfg(unix)]
+    fn joined_path(&self, base_path: Option<&OsStr>) -> Option<std::ffi::OsString> {
+        let mut paths = vec![self.dir.clone()];
+        if let Some(existing) = base_path {
+            paths.extend(std::env::split_paths(existing));
+        } else if let Some(existing) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&existing));
+        }
+        std::env::join_paths(paths).ok()
+    }
+
+    pub(super) fn apply(&self, command: &mut tokio::process::Command, env: &[(String, String)]) {
+        command.env("BROWSER", &self.browser_bin);
+        command.env(LOGIN_URL_FILE_ENV, &self.url_file);
+        #[cfg(windows)]
+        {
+            let _ = env;
+            command.env(BROWSER_INTERCEPTOR_ENV, "1");
+        }
+        #[cfg(unix)]
+        {
+            let custom_path = env
+                .iter()
+                .rev()
+                .find(|(k, _)| k == "PATH")
+                .map(|(_, v)| OsStr::new(v.as_str()));
+            if let Some(joined) = self.joined_path(custom_path) {
+                command.env("PATH", joined);
+            }
+        }
+    }
+
+    /// Injects `BROWSER`, `AGENTDECK_LOGIN_URL_FILE` (and on Unix, a prepended
+    /// `PATH`) into leading `NAME=value` overrides understood by
+    /// `AcpAgent::from_args`.
+    pub(super) fn apply_to_acp_args(&self, command: &[String]) -> Vec<String> {
+        let mut out = Vec::with_capacity(command.len() + 4);
+        let mut idx = 0;
+        let mut custom_path: Option<String> = None;
+        while idx < command.len() && is_env_override(&command[idx]) {
+            let (k, v) = command[idx].split_once('=').expect("env override has =");
+            if k.eq_ignore_ascii_case("PATH") {
+                custom_path = Some(v.to_string());
+                #[cfg(windows)]
+                out.push(command[idx].clone());
+            } else if !k.eq_ignore_ascii_case("BROWSER")
+                && !k.eq_ignore_ascii_case(LOGIN_URL_FILE_ENV)
+                && !k.eq_ignore_ascii_case(BROWSER_INTERCEPTOR_ENV)
+            {
+                out.push(command[idx].clone());
+            }
+            idx += 1;
+        }
+        out.push(format!("BROWSER={}", self.browser_bin.display()));
+        out.push(format!("{LOGIN_URL_FILE_ENV}={}", self.url_file.display()));
+        #[cfg(windows)]
+        {
+            let _ = custom_path;
+            out.push(format!("{BROWSER_INTERCEPTOR_ENV}=1"));
+        }
+        #[cfg(unix)]
+        if let Some(joined) = self.joined_path(custom_path.as_deref().map(OsStr::new))
+            && let Some(path_str) = joined.to_str()
+        {
+            out.push(format!("PATH={path_str}"));
+        }
+        out.extend_from_slice(&command[idx..]);
+        out
+    }
+}
+
+impl Drop for BrowserInterceptor {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+
+    use agent_client_protocol::AcpAgent;
+
+    use super::*;
+
+    #[test]
+    fn browser_interceptor_injects_acp_args_and_captures_url_to_file() {
+        let interceptor = BrowserInterceptor::create().unwrap();
+        let raw = vec![
+            "FOO=bar".to_string(),
+            "PATH=/usr/bin:/bin".to_string(),
+            "/managed/codex-acp".to_string(),
+            "--flag".to_string(),
+        ];
+        let args = interceptor.apply_to_acp_args(&raw);
+        assert_eq!(args[0], "FOO=bar");
+        assert!(args.iter().any(|arg| arg.starts_with("BROWSER=")));
+        assert!(
+            args.iter()
+                .any(|arg| arg.starts_with(&format!("{LOGIN_URL_FILE_ENV}=")))
+        );
+        #[cfg(windows)]
+        {
+            assert!(
+                args.iter()
+                    .any(|arg| arg == &format!("{BROWSER_INTERCEPTOR_ENV}=1"))
+            );
+            assert!(args.iter().any(|arg| arg == "PATH=/usr/bin:/bin"));
+        }
+        #[cfg(unix)]
+        {
+            let path_arg = args.iter().find(|arg| arg.starts_with("PATH=")).unwrap();
+            assert!(path_arg.starts_with(&format!("PATH={}", interceptor.dir.display())));
+            assert!(path_arg.ends_with("/usr/bin:/bin"));
+        }
+        assert_eq!(&args[args.len() - 2..], &["/managed/codex-acp", "--flag"]);
+        assert!(AcpAgent::from_args(args).is_ok());
+
+        let query_url =
+            "https://copilot.tencent.com/login?platform=CLI&state=658ecd29&version=2.189.0";
+        capture_browser_interceptor_urls(
+            &["--new-window".to_string(), query_url.to_string()],
+            Some(interceptor.url_file()),
+        );
+        let captured = std::fs::read_to_string(interceptor.url_file()).unwrap();
+        assert_eq!(captured.trim(), query_url);
+
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(interceptor.url_file());
+            let oauth_url = "https://auth.openai.com/oauth/authorize?client_id=abc&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback";
+            let status = Command::new(interceptor.dir.join("open"))
+                .arg(oauth_url)
+                .env(LOGIN_URL_FILE_ENV, interceptor.url_file())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let captured = std::fs::read_to_string(interceptor.url_file()).unwrap();
+            assert_eq!(captured.trim(), oauth_url);
+        }
+    }
+}

@@ -92,12 +92,15 @@ fn executable_candidates(name: &str) -> Vec<PathBuf> {
     candidates
 }
 
-fn executable_command(executable: &Path) -> Command {
-    if cfg!(windows)
-        && executable.extension().is_some_and(|extension| {
+fn is_windows_batch_script(path: &Path) -> bool {
+    cfg!(windows)
+        && path.extension().is_some_and(|extension| {
             extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
         })
-    {
+}
+
+fn executable_command(executable: &Path) -> Command {
+    if is_windows_batch_script(executable) {
         let mut cmd = Command::new("cmd");
         cmd.args(["/D", "/C"]).arg(executable);
         return cmd;
@@ -128,11 +131,7 @@ fn find_working_command(name: &str) -> Option<PathBuf> {
 }
 
 fn append_program(command: &mut Vec<String>, executable: &Path, args: &[String]) {
-    if cfg!(windows)
-        && executable.extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-        })
-    {
+    if is_windows_batch_script(executable) {
         command.extend(["cmd".to_string(), "/D".to_string(), "/C".to_string()]);
     }
     command.push(executable.to_string_lossy().into_owned());
@@ -155,9 +154,7 @@ pub(super) fn resolve_program_for_spawn(program: &str, args: &[String]) -> (Stri
         } else {
             PathBuf::from(program)
         };
-        if resolved.extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-        }) {
+        if is_windows_batch_script(&resolved) {
             let mut wrapped_args = Vec::with_capacity(args.len() + 3);
             wrapped_args.extend([
                 "/D".to_string(),

@@ -25,49 +25,17 @@ use serde::Serialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
-use super::command::{
-    LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, is_env_override,
-    needs_api_key, resolve_terminal_login, split_prepared_command,
+use super::{
+    browser::BrowserInterceptor,
+    command::{
+        LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, needs_api_key,
+        resolve_terminal_login, split_prepared_command,
+    },
 };
 use crate::{
     acp_agent::{AgentSessionManager, catalog, prepare_agent_command, provision},
     screen_capture::{close_browser_tab, list_browser_tabs, open_browser_tab},
 };
-
-const BROWSER_INTERCEPTOR_ENV: &str = "AGENTDECK_BROWSER_INTERCEPTOR";
-const LOGIN_URL_FILE_ENV: &str = "AGENTDECK_LOGIN_URL_FILE";
-
-/// Runs in place of the daemon when `agentdeckd` is invoked via `BROWSER` by a
-/// login subprocess on Windows: records any `http://` / `https://` argument to
-/// `AGENTDECK_LOGIN_URL_FILE` and returns an exit code immediately.
-pub fn maybe_run_browser_interceptor() -> Option<i32> {
-    if std::env::var_os(BROWSER_INTERCEPTOR_ENV).as_deref() != Some(std::ffi::OsStr::new("1")) {
-        return None;
-    }
-    let url_file = std::env::var_os(LOGIN_URL_FILE_ENV).map(std::path::PathBuf::from);
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    capture_browser_interceptor_urls(&args, url_file.as_deref());
-    Some(0)
-}
-
-fn capture_browser_interceptor_urls(args: &[String], url_file: Option<&std::path::Path>) {
-    use std::io::Write;
-    for arg in args {
-        let trimmed = arg.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") {
-            if let Some(path) = url_file
-                && let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-            {
-                let _ = writeln!(file, "{trimmed}");
-            }
-            eprintln!("\n{trimmed}");
-        }
-    }
-}
 
 const REMOTE_LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const TAB_POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -561,7 +529,7 @@ impl LoginWatchers {
         let mut tasks = Vec::new();
         if let Some(interceptor) = interceptor {
             tasks.push(spawn_url_file_watcher(
-                interceptor.url_file.clone(),
+                interceptor.url_file().to_path_buf(),
                 dispatch_ctx.clone(),
             ));
         }
@@ -625,119 +593,6 @@ impl LoginWatchers {
         if let Some(tab_id) = tab_id {
             close_browser_tab(tab_id).await;
         }
-    }
-}
-
-/// Temporary `BROWSER` and `PATH` shims (`open` / `xdg-open`) that capture any
-/// URL a login process tries to launch in the system default browser into a
-/// file (and stderr) instead of popping a window on the host desktop.
-struct BrowserInterceptor {
-    dir: std::path::PathBuf,
-    browser_bin: std::path::PathBuf,
-    url_file: std::path::PathBuf,
-}
-
-impl BrowserInterceptor {
-    fn create() -> Option<Self> {
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let id = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "agentdeck-login-browser-{}-{id}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).ok()?;
-        let url_file = dir.join("urls.txt");
-
-        #[cfg(unix)]
-        let browser_bin = {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-            let script = "#!/bin/sh\nfor arg in \"$@\"; do\n  case \"$arg\" in\n    http://*|https://*)\n      [ -n \"$AGENTDECK_LOGIN_URL_FILE\" ] && printf '%s\\n' \"$arg\" >> \"$AGENTDECK_LOGIN_URL_FILE\"\n      printf '\\n%s\\n' \"$arg\" >&2\n      ;;\n  esac\ndone\nexit 0\n";
-            let bin = dir.join("browser");
-            std::fs::write(&bin, script).ok()?;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).ok()?;
-            for alias in ["open", "xdg-open"] {
-                let path = dir.join(alias);
-                let _ = std::fs::write(&path, script);
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-            }
-            bin
-        };
-
-        // On Windows, Node.js rejects spawning `.cmd`/`.bat` via `BROWSER`
-        // without a shell (`EINVAL`) and `cmd.exe` splits URLs on `&`. Reuse
-        // the `agentdeckd.exe` binary itself, gated by
-        // `BROWSER_INTERCEPTOR_ENV`.
-        #[cfg(windows)]
-        let browser_bin = std::env::current_exe().ok()?;
-
-        Some(Self {
-            dir,
-            browser_bin,
-            url_file,
-        })
-    }
-
-    fn joined_path(&self, base_path: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
-        let mut paths = vec![self.dir.clone()];
-        if let Some(existing) = base_path {
-            paths.extend(std::env::split_paths(existing));
-        } else if let Some(existing) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&existing));
-        }
-        std::env::join_paths(paths).ok()
-    }
-
-    fn apply(&self, command: &mut tokio::process::Command, env: &[(String, String)]) {
-        let custom_path = env
-            .iter()
-            .rev()
-            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
-            .map(|(_, v)| std::ffi::OsStr::new(v.as_str()));
-        command.env("BROWSER", &self.browser_bin);
-        command.env(LOGIN_URL_FILE_ENV, &self.url_file);
-        #[cfg(windows)]
-        command.env(BROWSER_INTERCEPTOR_ENV, "1");
-        if let Some(joined) = self.joined_path(custom_path) {
-            command.env("PATH", joined);
-        }
-    }
-
-    /// Injects `BROWSER`, `AGENTDECK_LOGIN_URL_FILE`, and a prepended `PATH`
-    /// into leading `NAME=value` overrides understood by `AcpAgent::from_args`.
-    fn apply_to_acp_args(&self, command: &[String]) -> Vec<String> {
-        let mut out = Vec::with_capacity(command.len() + 4);
-        let mut idx = 0;
-        let mut custom_path: Option<String> = None;
-        while idx < command.len() && is_env_override(&command[idx]) {
-            let (k, v) = command[idx].split_once('=').expect("env override has =");
-            if k.eq_ignore_ascii_case("PATH") {
-                custom_path = Some(v.to_string());
-            } else if !k.eq_ignore_ascii_case("BROWSER")
-                && !k.eq_ignore_ascii_case(LOGIN_URL_FILE_ENV)
-                && !k.eq_ignore_ascii_case(BROWSER_INTERCEPTOR_ENV)
-            {
-                out.push(command[idx].clone());
-            }
-            idx += 1;
-        }
-        out.push(format!("BROWSER={}", self.browser_bin.display()));
-        out.push(format!("{LOGIN_URL_FILE_ENV}={}", self.url_file.display()));
-        #[cfg(windows)]
-        out.push(format!("{BROWSER_INTERCEPTOR_ENV}=1"));
-        if let Some(joined) = self.joined_path(custom_path.as_deref().map(std::ffi::OsStr::new))
-            && let Some(path_str) = joined.to_str()
-        {
-            out.push(format!("PATH={path_str}"));
-        }
-        out.extend_from_slice(&command[idx..]);
-        out
-    }
-}
-
-impl Drop for BrowserInterceptor {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -1065,8 +920,6 @@ fn is_device_code(token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
-
     use super::*;
 
     #[test]
@@ -1104,62 +957,5 @@ mod tests {
 
         let bare_local = "Callback listening on http://127.0.0.1:8080/callback";
         assert_eq!(extract_login_url(bare_local), None);
-    }
-
-    #[test]
-    fn browser_interceptor_injects_acp_args_and_captures_url_to_file() {
-        let interceptor = BrowserInterceptor::create().unwrap();
-        let raw = vec![
-            "FOO=bar".to_string(),
-            "PATH=/usr/bin:/bin".to_string(),
-            "/managed/codex-acp".to_string(),
-            "--flag".to_string(),
-        ];
-        let args = interceptor.apply_to_acp_args(&raw);
-        assert_eq!(args[0], "FOO=bar");
-        assert!(args.iter().any(|arg| arg.starts_with("BROWSER=")));
-        assert!(
-            args.iter()
-                .any(|arg| arg.starts_with(&format!("{LOGIN_URL_FILE_ENV}=")))
-        );
-        #[cfg(windows)]
-        assert!(
-            args.iter()
-                .any(|arg| arg == &format!("{BROWSER_INTERCEPTOR_ENV}=1"))
-        );
-        let path_arg = args.iter().find(|arg| arg.starts_with("PATH=")).unwrap();
-        assert!(path_arg.starts_with(&format!("PATH={}", interceptor.dir.display())));
-        assert!(path_arg.ends_with("/usr/bin:/bin"));
-        assert_eq!(&args[args.len() - 2..], &["/managed/codex-acp", "--flag"]);
-        assert!(AcpAgent::from_args(args).is_ok());
-
-        let query_url =
-            "https://copilot.tencent.com/login?platform=CLI&state=658ecd29&version=2.189.0";
-        capture_browser_interceptor_urls(
-            &["--new-window".to_string(), query_url.to_string()],
-            Some(&interceptor.url_file),
-        );
-        let captured = std::fs::read_to_string(&interceptor.url_file).unwrap();
-        assert_eq!(captured.trim(), query_url);
-
-        #[cfg(unix)]
-        {
-            let _ = std::fs::remove_file(&interceptor.url_file);
-            let status = Command::new(interceptor.dir.join("open"))
-                .arg("https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback")
-                .env(LOGIN_URL_FILE_ENV, &interceptor.url_file)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .unwrap();
-            assert!(status.success());
-            let captured = std::fs::read_to_string(&interceptor.url_file).unwrap();
-            assert_eq!(
-                extract_login_url(&captured).as_deref(),
-                Some(
-                    "https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback"
-                )
-            );
-        }
     }
 }
