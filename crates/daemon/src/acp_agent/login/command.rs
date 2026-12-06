@@ -1,7 +1,7 @@
 //! Command & ACP `AuthMethod` resolution shared by local CLI (`login_agent`,
 //! `logout_agent`, `open_agent`) and remote login (`RemoteLoginManager`).
 
-use std::{collections::HashMap, path::Path};
+use std::collections::HashMap;
 
 use agent_client_protocol::schema::v1::{AuthMethod, Meta};
 use anyhow::{Context, Result};
@@ -46,6 +46,50 @@ pub(super) fn is_env_override(arg: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+fn file_stem(path: &str) -> &str {
+    let name = file_name(path);
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => name,
+    }
+}
+
+fn is_cmd_wrapper(program: &str, args: &[String]) -> bool {
+    let program_name = file_name(program).to_ascii_lowercase();
+    (program_name == "cmd" || program_name == "cmd.exe")
+        && args.len() >= 3
+        && args[0].eq_ignore_ascii_case("/d")
+        && args[1].eq_ignore_ascii_case("/c")
+}
+
+/// Length of the leading launcher arguments, keeping the package (and not just
+/// the executable) out of the agent's ACP arguments. `cmd /D /C` wraps `.cmd`
+/// shims such as `npx.cmd` on Windows, so the wrapped script is inspected too.
+fn launcher_prefix_len(program: &str, args: &[String]) -> usize {
+    if is_cmd_wrapper(program, args) {
+        return 3 + package_prefix_len(&args[2], &args[3..]);
+    }
+    package_prefix_len(program, args)
+}
+
+/// `npx [-y] <pkg>` / `uvx <pkg>`: the package name is part of the launcher.
+fn package_prefix_len(program: &str, args: &[String]) -> usize {
+    let program_name = file_name(program).to_ascii_lowercase();
+    if !matches!(
+        program_name.as_str(),
+        "npx" | "npx.cmd" | "uvx" | "uvx.exe" | "uvx.cmd"
+    ) {
+        return 0;
+    }
+    args.iter()
+        .position(|arg| !arg.starts_with('-'))
+        .map_or(0, |pos| pos + 1)
+}
+
 /// Splits `prepare_agent_command`'s `[ENV=val..., program, args...]` output
 /// into env overrides, executable, wrapper prefix (e.g. `npx -y pkg`), and
 /// trailing ACP flags.
@@ -64,35 +108,7 @@ pub(super) fn split_prepared_command(command: &[String]) -> Result<PreparedComma
         .context("prepared agent command is empty")?;
     let rest = &command[index + 1..];
 
-    let program_name = Path::new(&program)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    // Keep launcher prefixes (`npx -y <pkg>`, `uvx <pkg>`, `cmd /D /C <bat>`)
-    // intact so terminal-auth or fallback subcommands target the package
-    // itself.
-    let prefix_len = if program_name == "cmd" || program_name == "cmd.exe" {
-        if rest.len() >= 3
-            && rest[0].eq_ignore_ascii_case("/d")
-            && rest[1].eq_ignore_ascii_case("/c")
-        {
-            3
-        } else {
-            0
-        }
-    } else if program_name == "npx" || program_name == "npx.cmd" {
-        rest.iter()
-            .position(|arg| !arg.starts_with('-'))
-            .map_or(0, |pos| pos + 1)
-    } else if program_name == "uvx" || program_name == "uvx.exe" {
-        rest.iter()
-            .position(|arg| !arg.starts_with('-'))
-            .map_or(0, |pos| pos + 1)
-    } else {
-        0
-    };
+    let prefix_len = launcher_prefix_len(&program, rest);
 
     Ok(PreparedCommand {
         env,
@@ -254,10 +270,12 @@ pub(super) fn resolve_terminal_login(
             let (command, meta_args, meta_env) = parse_meta_terminal_auth(agent.meta.as_ref())?;
             env.extend(meta_env);
             let is_short_name = !command.contains('/') && !command.contains('\\');
-            let prepared_stem = Path::new(&prepared.program)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default();
+            let target_program = if is_cmd_wrapper(&prepared.program, &prepared.prefix_args) {
+                prepared.prefix_args[2].as_str()
+            } else {
+                prepared.program.as_str()
+            };
+            let prepared_stem = file_stem(target_program);
             if is_short_name && prepared_stem.eq_ignore_ascii_case(&command) {
                 let mut args = prepared.prefix_args.clone();
                 args.extend(meta_args);
@@ -652,6 +670,146 @@ mod tests {
         assert_eq!(
             meta["api-key"],
             serde_json::json!({ "provider": "deepseek-official", "apiKey": "sk-test-123" })
+        );
+    }
+
+    #[test]
+    fn splits_cmd_wrapped_npx_and_managed_scripts() {
+        let npx_with_acp = vec![
+            "PATH=C:\\Program Files\\nodejs".to_string(),
+            "cmd".to_string(),
+            "/D".to_string(),
+            "/C".to_string(),
+            "C:\\Program Files\\nodejs\\npx.CMD".to_string(),
+            "-y".to_string(),
+            "@tencent-ai/codebuddy-code@2.189.0".to_string(),
+            "--acp".to_string(),
+        ];
+        let prepared = split_prepared_command(&npx_with_acp).unwrap();
+        assert_eq!(
+            prepared,
+            PreparedCommand {
+                env: vec![("PATH".into(), "C:\\Program Files\\nodejs".into())],
+                program: "cmd".into(),
+                prefix_args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\Program Files\\nodejs\\npx.CMD".into(),
+                    "-y".into(),
+                    "@tencent-ai/codebuddy-code@2.189.0".into(),
+                ],
+                acp_args: vec!["--acp".into()],
+            }
+        );
+        assert_eq!(
+            resolve_open_command("codebuddy-code", &prepared, &["--version".into()]),
+            Some(LoginCommand {
+                env: vec![("PATH".into(), "C:\\Program Files\\nodejs".into())],
+                program: "cmd".into(),
+                args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\Program Files\\nodejs\\npx.CMD".into(),
+                    "-y".into(),
+                    "@tencent-ai/codebuddy-code@2.189.0".into(),
+                    "--version".into(),
+                ],
+            })
+        );
+
+        let claude_npx = vec![
+            "cmd".to_string(),
+            "/D".to_string(),
+            "/C".to_string(),
+            "C:\\Program Files\\nodejs\\npx.CMD".to_string(),
+            "-y".to_string(),
+            "@agentclientprotocol/claude-agent-acp@0.1.0".to_string(),
+        ];
+        let prepared = split_prepared_command(&claude_npx).unwrap();
+        assert_eq!(
+            resolve_open_command("claude-acp", &prepared, &["--version".into()]),
+            Some(LoginCommand {
+                env: vec![],
+                program: "cmd".into(),
+                args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\Program Files\\nodejs\\npx.CMD".into(),
+                    "-y".into(),
+                    "@agentclientprotocol/claude-agent-acp@0.1.0".into(),
+                    "--cli".into(),
+                    "--version".into(),
+                ],
+            })
+        );
+
+        let cursor_cmd = vec![
+            "cmd".to_string(),
+            "/D".to_string(),
+            "/C".to_string(),
+            "C:\\managed\\cursor-agent.cmd".to_string(),
+            "acp".to_string(),
+        ];
+        let prepared = split_prepared_command(&cursor_cmd).unwrap();
+        assert_eq!(
+            prepared,
+            PreparedCommand {
+                env: vec![],
+                program: "cmd".into(),
+                prefix_args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\managed\\cursor-agent.cmd".into(),
+                ],
+                acp_args: vec!["acp".into()],
+            }
+        );
+        assert_eq!(
+            fallback_cli_login("cursor", &prepared),
+            Some(LoginCommand {
+                env: vec![],
+                program: "cmd".into(),
+                args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\managed\\cursor-agent.cmd".into(),
+                    "login".into(),
+                ],
+            })
+        );
+
+        let opencode_cmd = vec![
+            "cmd".to_string(),
+            "/D".to_string(),
+            "/C".to_string(),
+            "C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd".to_string(),
+            "acp".to_string(),
+        ];
+        let prepared = split_prepared_command(&opencode_cmd).unwrap();
+        let opencode_auth: AuthMethod = serde_json::from_value(serde_json::json!({
+            "id": "opencode-login",
+            "name": "Login with opencode",
+            "_meta": {
+                "terminal-auth": {
+                    "command": "opencode",
+                    "args": ["auth", "login"]
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            resolve_terminal_login(&prepared, &opencode_auth),
+            Some(LoginCommand {
+                env: vec![],
+                program: "cmd".into(),
+                args: vec![
+                    "/D".into(),
+                    "/C".into(),
+                    "C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd".into(),
+                    "auth".into(),
+                    "login".into(),
+                ],
+            })
         );
     }
 }
