@@ -29,6 +29,7 @@ use crate::render_skills::SkillSelection;
 mod catalog;
 mod login;
 mod meta;
+mod process;
 mod provision;
 mod runtime;
 mod session;

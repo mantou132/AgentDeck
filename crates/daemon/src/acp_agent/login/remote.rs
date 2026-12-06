@@ -11,7 +11,7 @@ use std::{
 };
 
 use agent_client_protocol::{
-    AcpAgent, Agent, Client, ConnectionTo,
+    Agent, Client, ConnectionTo,
     schema::{
         ProtocolVersion,
         v1::{
@@ -33,7 +33,11 @@ use super::{
     },
 };
 use crate::{
-    acp_agent::{AgentSessionManager, catalog, prepare_agent_command, provision},
+    acp_agent::{
+        AgentSessionManager, catalog, prepare_agent_command,
+        process::{ManagedAcpAgent, ProcessTreeGuard, prepare_process_group},
+        provision,
+    },
     screen_capture::{close_browser_tab, list_browser_tabs, open_browser_tab},
 };
 
@@ -610,7 +614,7 @@ async fn run_remote_authenticate(
         .as_ref()
         .map(|i| i.apply_to_acp_args(&command))
         .unwrap_or(command);
-    let acp_agent = match AcpAgent::from_args(launch_args) {
+    let acp_agent = match ManagedAcpAgent::from_args(launch_args) {
         Ok(acp_agent) => acp_agent,
         Err(err) => {
             notify(LoginStateUpdate::Failed {
@@ -688,6 +692,7 @@ async fn run_remote_terminal(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    prepare_process_group(&mut command);
     for (key, value) in &cmd.env {
         command.env(key, value);
     }
@@ -704,6 +709,7 @@ async fn run_remote_terminal(
             return;
         }
     };
+    let mut tree_guard = ProcessTreeGuard::for_child(&child);
 
     let output_buf = Arc::new(Mutex::new(String::new()));
     let mut watchers = LoginWatchers::new(
@@ -723,11 +729,13 @@ async fn run_remote_terminal(
 
     let outcome = tokio::select! {
         _ = cancel.cancelled() => {
-            kill_process_tree(&mut child).await;
+            tree_guard.terminate();
+            let _ = child.kill().await;
             LoginStateUpdate::Cancelled { agent: agent.to_string() }
         }
         _ = watchers.wait_cli_fallback() => {
-            kill_process_tree(&mut child).await;
+            tree_guard.terminate();
+            let _ = child.kill().await;
             LoginStateUpdate::cli(agent)
         }
         result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, child.wait()) => match result {
@@ -749,31 +757,17 @@ async fn run_remote_terminal(
             }
             Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
             Err(_) => {
-                kill_process_tree(&mut child).await;
+                tree_guard.terminate();
+                let _ = child.kill().await;
                 LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() }
             }
         }
     };
 
+    tree_guard.terminate();
     watchers.cleanup().await;
     drop(interceptor);
     notify(outcome);
-}
-
-/// Terminates a login child process along with any descendants (e.g. `node`
-/// spawned under `cmd /D /C npx.cmd` on Windows).
-async fn kill_process_tree(child: &mut tokio::process::Child) {
-    #[cfg(windows)]
-    if let Some(pid) = child.id() {
-        let _ = tokio::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await;
-    }
-    let _ = child.kill().await;
 }
 
 /// Strips ANSI CSI (`\x1b[...m`) and OSC (`\x1b]...BEL/ST`) escape sequences so

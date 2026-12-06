@@ -10,7 +10,7 @@ use std::{
 };
 
 use agent_client_protocol::{
-    AcpAgent, ActiveSession, Agent, Client, ConnectionTo, Handled, JsonRpcNotification,
+    ActiveSession, Agent, Client, ConnectionTo, Handled, JsonRpcNotification,
     schema::{
         ProtocolVersion,
         v1::{
@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate,
     RUNTIME_SHUTDOWN_TIMEOUT, SessionCommand, SessionContext, SessionMap, SessionReady, UserInput,
-    catalog, prepare_agent_command, to_json,
+    catalog, prepare_agent_command, process::ManagedAcpAgent, to_json,
 };
 use crate::render_skills;
 
@@ -230,8 +230,7 @@ impl AcpRuntime {
         tracing::info!("Starting {} ACP agent: {}", self.agent, command.join(" "));
         // `from_args` treats leading `NAME=value` args as env overrides for the
         // spawned subprocess.
-        let acp_agent =
-            AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
+        let acp_agent = ManagedAcpAgent::from_args(command)?;
         self.connect_agent(generation, acp_agent).await
     }
 

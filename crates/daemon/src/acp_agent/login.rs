@@ -11,7 +11,7 @@ use std::{
 };
 
 use agent_client_protocol::{
-    AcpAgent, Agent, Client, ConnectionTo,
+    Agent, Client, ConnectionTo,
     schema::{
         ProtocolVersion,
         v1::{
@@ -29,7 +29,7 @@ use self::command::{
     derive_terminal_logout, fallback_cli_login, fallback_cli_logout, find_auth_method,
     needs_api_key, resolve_open_command, resolve_terminal_login, split_prepared_command,
 };
-use super::{catalog, prepare_agent_command, provision};
+use super::{catalog, prepare_agent_command, process::ManagedAcpAgent, provision};
 use crate::ui;
 
 enum ProbeOutcome {
@@ -60,8 +60,7 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
 
     let prepared = split_prepared_command(&command)?;
     let launch_line = prepared.line();
-    let acp_agent =
-        AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
+    let acp_agent = ManagedAcpAgent::from_args(command)?;
 
     let method_owned = method.map(str::to_string);
     let prepared_for_probe = prepared.clone();
@@ -186,8 +185,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
 
     let prepared = split_prepared_command(&command)?;
     let launch_line = prepared.line();
-    let acp_agent =
-        AcpAgent::from_args(command).context("failed to configure ACP agent command")?;
+    let acp_agent = ManagedAcpAgent::from_args(command)?;
     let prepared_for_probe = prepared.clone();
     let agent_for_probe = agent.to_string();
 
