@@ -362,7 +362,7 @@ docker run -d \
   -e PAIRING_ID="${PAIRING_ID}" \
   agentdeck-env:latest
 ```
-> **Note**: Leaving `RELAY_URL` unset uses `agentdeckd`'s default Relay (`wss://agentdeck.xianqiao.wang/ws`). If you want browser support in the sandbox, set `ENABLE_BROWSER=1` and raise `--memory` to at least `3g`–`4g` and `--pids-limit` to `1024`.
+> **Note**: Leaving `RELAY_URL` unset uses `agentdeckd`'s default Relay (`wss://api.xianqiao.wang/agentdeck/ws`). If you want browser support in the sandbox, set `ENABLE_BROWSER=1` and raise `--memory` to at least `3g`–`4g` and `--pids-limit` to `1024`.
 
 #### Option B: Persistent Multi-Tenant Workspace
 Mount the tenant's quota-enforced volume (containing `workspace/` and `home/`):
@@ -395,7 +395,7 @@ docker run -d \
   -v "${USER_MNT}/home:/home/sandbox" \
   -e ENABLE_BROWSER=1 \
   -e PAIRING_ID="${PAIRING_ID}" \
-  -e RELAY_URL="wss://agentdeck.xianqiao.wang/ws" \
+  -e RELAY_URL="wss://api.xianqiao.wang/agentdeck/ws" \
   -e CLAUDE_CODE_OAUTH_TOKEN="${USER_TOKEN}" \
   agentdeck-env:latest
 ```

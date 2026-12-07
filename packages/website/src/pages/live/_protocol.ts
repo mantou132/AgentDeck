@@ -36,8 +36,8 @@ export type RelayFrame =
   | { type: 'undeliverable'; message_id: string }
   | { type: 'error'; message?: string };
 
-/** The relay serves `/ws` on the site's own host (see CLAUDE.md, Deployment). */
-export const relayUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+/** Default AgentDeck Relay endpoint (see CLAUDE.md, Deployment). */
+export const relayUrl = () => 'wss://api.xianqiao.wang/agentdeck/ws';
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))

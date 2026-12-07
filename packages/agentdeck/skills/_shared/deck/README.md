@@ -41,7 +41,7 @@
 大屏显示二维码，观众（学生）用手机或平板的浏览器扫码打开 AgentDeck 官网的观众页 `https://agentdeck.xianqiao.wang/zh/live`（代码在 `packages/website/src/pages/live/`），作答结果实时回到大屏。
 
 - **房间**：每个课件一个房间，按 `location.pathname` 存在 `localStorage['cw-live:<路径>']`（`room`、`key`、`numbers`），刷新或重开课件后二维码和编号都不变。二维码链接是 `…/zh/live#<room>.<key>`，`#` 后面不发给服务器。
-- **传输**：复用 AgentDeck 的 Relay（`wss://agentdeck.xianqiao.wang/ws`），relayId 为 `live_<room>`。大屏连 endpoint 1，每台学生设备连 endpoint 2，`device_id` 是该设备在这个房间的固定 id（存在观众页的 localStorage）。全部用 ephemeral 消息（不落库、不 ack，只发给当时在线的设备）：广播的可靠消息要所有登记过的设备都 ack 才清除，学生离开会让消息一直挂着。Relay 不校验 Origin，`file://` 打开的课件也能连。
+- **传输**：复用 AgentDeck 的 Relay（`wss://api.xianqiao.wang/agentdeck/ws`），relayId 为 `live_<room>`。大屏连 endpoint 1，每台学生设备连 endpoint 2，`device_id` 是该设备在这个房间的固定 id（存在观众页的 localStorage）。全部用 ephemeral 消息（不落库、不 ack，只发给当时在线的设备）：广播的可靠消息要所有登记过的设备都 ack 才清除，学生离开会让消息一直挂着。Relay 不校验 Origin，`file://` 打开的课件也能连。
 - **加密**：消息体是 `{ iv, c }`，用链接里的 32 字节密钥做 AES-GCM，Relay 只看到密文。解不开的消息直接丢弃。
 - **消息**（加密前）：学生 → 大屏 `{ t: 'join', from }`、`{ t: 'data', from, value }`；大屏 → 学生 `{ t: 'present' }`（大屏连上时广播，在线设备回 `join`）、`{ t: 'hello', n }`（编号）、`{ t: 'view', html }`（要显示的界面）、`{ t: 'data', value }`、`{ t: 'notice', text }`（弹出提示）。大屏收到 `join` 就给该设备单发编号和当前界面，所以学生中途加入、刷新、大屏刷新都能恢复。观众页的类型定义在 `packages/website/src/pages/live/_protocol.ts`，两边要同步改。
 - **编号**：设备第一次 `join` 或作答时按顺序分配，永久保存在房间里。点名从所有编号里抽，不管是否在线（手机切到别的应用就会断开）；抽中的设备在线时弹出「你被抽到了！」。

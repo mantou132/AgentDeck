@@ -111,7 +111,7 @@ agentdeckd restart --relay-url wss://your-relay.example/ws
 agentdeckd reset --pairing-id <NEW_PAIRING_ID>
 ```
 
-When you use a custom relay, the QR code carries both the Pairing ID and the relay URL. If you type the Pairing ID in manually, the app uses the default relay (`wss://agentdeck.xianqiao.wang/ws`).
+When you use a custom relay, the QR code carries both the Pairing ID and the relay URL. If you type the Pairing ID in manually, the app uses the default relay (`wss://api.xianqiao.wang/agentdeck/ws`).
 
 ## Custom agents
 
@@ -158,7 +158,7 @@ Logs are written to `logs/agentdeckd.YYYY-MM-DD.log`, one file per day, and the 
 
 ## Privacy
 
-Android completion notifications are sent through a forwarder (`agentdeck.xianqiao.wang/push`) to Firebase Cloud Messaging. The payload contains only the agent and session IDs, never prompts or replies. Legacy UUID Pairing IDs use plaintext transport; new installs always use encrypted `adk1_` IDs. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for details.
+Android completion notifications are sent through a forwarder (`api.xianqiao.wang/agentdeck/push`) to Firebase Cloud Messaging. The payload contains only the agent and session IDs, never prompts or replies. Legacy UUID Pairing IDs use plaintext transport; new installs always use encrypted `adk1_` IDs. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for details.
 
 ## For teams
 

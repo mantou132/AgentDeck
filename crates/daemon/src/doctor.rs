@@ -1540,8 +1540,8 @@ mod tests {
     #[test]
     fn relay_health_url_maps_ws_and_strips_secrets() {
         assert_eq!(
-            relay_health_url("wss://agentdeck.xianqiao.wang/ws").as_deref(),
-            Some("https://agentdeck.xianqiao.wang/health")
+            relay_health_url("wss://api.xianqiao.wang/agentdeck/ws").as_deref(),
+            Some("https://api.xianqiao.wang/agentdeck/health")
         );
         assert_eq!(
             relay_health_url("ws://127.0.0.1:8787/custom/ws?token=secret").as_deref(),

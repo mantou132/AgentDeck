@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub const PUSH_URL: &str = "https://agentdeck.xianqiao.wang/push";
+pub const PUSH_URL: &str = "https://api.xianqiao.wang/agentdeck/push";
 
 /// What a push tells the user. The body is localized by the app (the loc key in
 /// the Android strings and the iOS `Localizable.strings`).

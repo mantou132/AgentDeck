@@ -15,7 +15,7 @@
 (() => {
   const isEn = (document.documentElement.lang || '').toLowerCase().startsWith('en');
   const SITE = 'https://agentdeck.xianqiao.wang';
-  const RELAY_URL = 'wss://agentdeck.xianqiao.wang/ws';
+  const RELAY_URL = 'wss://api.xianqiao.wang/agentdeck/ws';
   const QR_MODULE = 'https://esm.sh/qrcode-generator@2.0.4';
 
   const b64url = (bytes) =>

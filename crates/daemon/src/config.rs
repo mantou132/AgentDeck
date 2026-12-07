@@ -7,10 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::app_data::{self, AppPaths};
 
-pub(crate) const DEFAULT_RELAY_URL: &str = "wss://agentdeck.xianqiao.wang/ws";
-/// Earlier `reset` saved the default relay explicitly; treat it as unset so it
-/// follows `DEFAULT_RELAY_URL`.
-const LEGACY_DEFAULT_RELAY_URL: &str = "wss://agent-deck.xianqiao.wang/ws";
+pub(crate) const DEFAULT_RELAY_URL: &str = "wss://api.xianqiao.wang/agentdeck/ws";
+/// Earlier `reset` saved the default relay explicitly; treat legacy defaults as
+/// unset so they follow `DEFAULT_RELAY_URL`.
+const LEGACY_DEFAULT_RELAY_URLS: &[&str] = &[
+    "wss://agent-deck.xianqiao.wang/ws",
+    "wss://agentdeck.xianqiao.wang/ws",
+];
 
 #[derive(Default)]
 pub(crate) struct ConfigOptions {
@@ -69,7 +72,7 @@ impl DaemonConfig {
     pub fn relay_url(&self) -> &str {
         self.relay_url
             .as_deref()
-            .filter(|url| *url != LEGACY_DEFAULT_RELAY_URL)
+            .filter(|url| !LEGACY_DEFAULT_RELAY_URLS.contains(url))
             .unwrap_or(DEFAULT_RELAY_URL)
     }
 
@@ -293,11 +296,13 @@ mod tests {
 
     #[test]
     fn legacy_default_relay_follows_current_default() {
-        let config: DaemonConfig = serde_json::from_str(&format!(
-            r#"{{"relay_id":"existing-id","relay_url":"{LEGACY_DEFAULT_RELAY_URL}"}}"#
-        ))
-        .unwrap();
-        assert_eq!(config.relay_url(), DEFAULT_RELAY_URL);
+        for legacy_url in LEGACY_DEFAULT_RELAY_URLS {
+            let config: DaemonConfig = serde_json::from_str(&format!(
+                r#"{{"relay_id":"existing-id","relay_url":"{legacy_url}"}}"#
+            ))
+            .unwrap();
+            assert_eq!(config.relay_url(), DEFAULT_RELAY_URL);
+        }
     }
 
     #[test]

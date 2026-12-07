@@ -40,7 +40,7 @@ export const DATABASES = {
 } as const;
 
 export const WEBSITE_URL = 'https://agentdeck.xianqiao.wang';
-export const RELAY_URL = 'wss://agentdeck.xianqiao.wang/ws';
+export const RELAY_URL = 'wss://api.xianqiao.wang/agentdeck/ws';
 export const FEEDBACK_URL = 'https://github.com/mantou132/AgentDeck/issues/new';
 
 /** Raise when the app needs a newer agentdeckd; older hosts get an upgrade toast once per launch. */
