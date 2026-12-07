@@ -18,6 +18,7 @@ mod pair;
 mod peer;
 mod push;
 mod relay;
+mod remote_auth;
 mod render_skills;
 mod screen_capture;
 mod startup_hints;
@@ -412,7 +413,7 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    if let Some(code) = acp_agent::maybe_run_browser_interceptor() {
+    if let Some(code) = remote_auth::maybe_run_browser_interceptor() {
         std::process::exit(code);
     }
     tokio::runtime::Builder::new_multi_thread()

@@ -25,12 +25,9 @@ use serde::Serialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    browser::BrowserInterceptor,
-    command::{
-        LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, needs_api_key,
-        resolve_terminal_login, split_prepared_command,
-    },
+use super::command::{
+    LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, needs_api_key,
+    resolve_terminal_login, split_prepared_command,
 };
 use crate::{
     acp_agent::{
@@ -38,7 +35,11 @@ use crate::{
         process::{ManagedAcpAgent, ProcessTreeGuard, prepare_process_group},
         provision,
     },
-    screen_capture::{close_browser_tab, list_browser_tabs, open_browser_tab},
+    remote_auth::{
+        AuthHandoff, BrowserInterceptor, extract_auth_url, extract_device_code,
+        is_localhost_url_host, route_auth_url, url_needs_host_localhost,
+    },
+    screen_capture::{close_browser_tab, list_browser_tabs},
 };
 
 const REMOTE_LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -351,17 +352,17 @@ fn dispatch_captured_url(url: String, ctx: &UrlDispatchCtx) {
         }
         let ctx = ctx.clone();
         tokio::spawn(async move {
-            let tab_id = tokio::select! {
-                _ = ctx.cancel.cancelled() => return,
-                id = open_browser_tab(&url) => id,
-            };
-            match tab_id {
-                Some(tab_id) => {
+            match route_auth_url(url, ctx.allow_browser, &ctx.cancel).await {
+                Some(AuthHandoff::Browser {
+                    tab_id,
+                    target,
+                    url,
+                }) => {
                     if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
                         *ctx.opened_tab_id.lock().expect("lock poisoned") = Some(tab_id);
                         (ctx.notify)(LoginStateUpdate::Browser {
                             agent: ctx.agent,
-                            target: format!("browser:{tab_id}"),
+                            target,
                             url,
                         });
                     } else {
@@ -372,11 +373,20 @@ fn dispatch_captured_url(url: String, ctx: &UrlDispatchCtx) {
                         }
                     }
                 }
-                None => {
+                Some(AuthHandoff::Unavailable { .. }) => {
                     if !ctx.guided.load(std::sync::atomic::Ordering::Acquire) {
                         ctx.cli_fallback.cancel();
                     }
                 }
+                Some(AuthHandoff::Url { url }) => {
+                    if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                        (ctx.notify)(LoginStateUpdate::Url {
+                            agent: ctx.agent,
+                            url,
+                        });
+                    }
+                }
+                None => {}
             }
         });
     } else if let Some(output_buf) = ctx.output_buf.clone() {
@@ -428,7 +438,7 @@ fn inspect_pipe_output(text: &str, ctx: &UrlDispatchCtx) {
         }
         return;
     }
-    if let Some(url) = extract_login_url(text) {
+    if let Some(url) = extract_auth_url(text) {
         dispatch_captured_url(url, ctx);
     }
 }
@@ -768,188 +778,4 @@ async fn run_remote_terminal(
     watchers.cleanup().await;
     drop(interceptor);
     notify(outcome);
-}
-
-/// Strips ANSI CSI (`\x1b[...m`) and OSC (`\x1b]...BEL/ST`) escape sequences so
-/// URLs and device codes printed with terminal styling parse cleanly.
-fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
-            match chars.peek().copied() {
-                Some('[') => {
-                    chars.next();
-                    for c in chars.by_ref() {
-                        if ('@'..='~').contains(&c) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    chars.next();
-                    while let Some(c) = chars.next() {
-                        if c == '\x07' || (c == '\x1b' && chars.peek() == Some(&'\\')) {
-                            if c == '\x1b' {
-                                chars.next();
-                            }
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-fn is_localhost_url_host(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .unwrap_or("");
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    host.eq_ignore_ascii_case("localhost")
-        || host.starts_with("localhost:")
-        || host == "127.0.0.1"
-        || host.starts_with("127.0.0.1:")
-        || host == "[::1]"
-        || host.starts_with("[::1]:")
-}
-
-fn percent_decode_ascii(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (
-                (bytes[i + 1] as char).to_digit(16),
-                (bytes[i + 2] as char).to_digit(16),
-            )
-        {
-            out.push(((hi << 4) | lo) as u8);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Whether `url` relies on a localhost callback on the host machine (e.g.
-/// `redirect_uri=http%3A%2F%2Flocalhost%3A54321%2Fcallback`), so it must be
-/// opened in the host browser (`browser4agent`) rather than the phone browser.
-fn url_needs_host_localhost(url: &str) -> bool {
-    let decoded = percent_decode_ascii(url).to_ascii_lowercase();
-    decoded.contains("://localhost")
-        || decoded.contains("://127.0.0.1")
-        || decoded.contains("://[::1]")
-}
-
-/// Extracts the first non-localhost HTTP(S) login URL from CLI output.
-fn extract_login_url(text: &str) -> Option<String> {
-    let clean = strip_ansi(text);
-    clean
-        .split_whitespace()
-        .map(|token| {
-            token.trim_matches(|ch: char| {
-                matches!(
-                    ch,
-                    '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.' | ';'
-                )
-            })
-        })
-        .find(|token| {
-            (token.starts_with("https://") || token.starts_with("http://"))
-                && !is_localhost_url_host(token)
-        })
-        .map(str::to_string)
-}
-
-/// Extracts a non-localhost Device Code verification `(url, code)` pair from
-/// CLI output (e.g. `https://github.com/login/device` + `ABCD-1234`), so the
-/// user can complete login directly in their phone's browser.
-fn extract_device_code(text: &str) -> Option<(String, String)> {
-    let clean = strip_ansi(text);
-    let url = extract_login_url(&clean)?;
-    if url_needs_host_localhost(&url) {
-        return None;
-    }
-
-    let code = clean
-        .split_whitespace()
-        .map(|token| {
-            token.trim_matches(|ch: char| {
-                matches!(
-                    ch,
-                    '"' | '\'' | '(' | ')' | '[' | ']' | ':' | ',' | '.' | '`' | '*'
-                )
-            })
-        })
-        .find(|token| is_device_code(token))?
-        .to_string();
-
-    Some((url, code))
-}
-
-fn is_device_code(token: &str) -> bool {
-    let parts: Vec<&str> = token.split('-').collect();
-    if !(2..=3).contains(&parts.len()) {
-        return false;
-    }
-    let has_upper_or_digit = parts.iter().all(|part| {
-        (3..=5).contains(&part.len())
-            && part
-                .chars()
-                .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
-    });
-    has_upper_or_digit && token.chars().any(|ch| ch.is_ascii_uppercase())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extracts_device_code_and_ignores_localhost_urls() {
-        let output = "Open https://github.com/login/device and enter code ABCD-1234 to continue.";
-        assert_eq!(
-            extract_device_code(output),
-            Some((
-                "https://github.com/login/device".to_string(),
-                "ABCD-1234".to_string()
-            ))
-        );
-
-        let local_only = "Visit http://localhost:1455/auth/callback with code ABCD-1234";
-        assert_eq!(extract_device_code(local_only), None);
-    }
-
-    #[test]
-    fn extracts_login_url_and_classifies_localhost_callbacks() {
-        let claude = "\x1b[36mhttps://claude.ai/oauth/authorize?client_id=abc&redirect_uri=http%3A%2F%2Flocalhost%3A54321%2Fcallback\x1b[0m";
-        let url = extract_login_url(claude).unwrap();
-        assert_eq!(
-            url,
-            "https://claude.ai/oauth/authorize?client_id=abc&redirect_uri=http%3A%2F%2Flocalhost%3A54321%2Fcallback"
-        );
-        assert!(url_needs_host_localhost(&url));
-
-        let cursor = "Open https://cursor.com/loginDeepControl?challenge=xyz to sign in.";
-        let cursor_url = extract_login_url(cursor).unwrap();
-        assert_eq!(
-            cursor_url,
-            "https://cursor.com/loginDeepControl?challenge=xyz"
-        );
-        assert!(!url_needs_host_localhost(&cursor_url));
-
-        let bare_local = "Callback listening on http://127.0.0.1:8080/callback";
-        assert_eq!(extract_login_url(bare_local), None);
-    }
 }

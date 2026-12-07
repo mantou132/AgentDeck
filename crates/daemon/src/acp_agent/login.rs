@@ -1,7 +1,6 @@
 //! `agentdeckd agent login <agent>` / `logout <agent>` / `open <agent>` and
 //! remote login (`RemoteLoginManager`) entry point.
 
-mod browser;
 mod command;
 mod remote;
 
@@ -21,7 +20,6 @@ use agent_client_protocol::{
     },
 };
 use anyhow::{Context, Result};
-pub use browser::maybe_run_browser_interceptor;
 pub use remote::{LoginNotifier, RemoteLoginManager};
 
 use self::command::{

@@ -38,10 +38,7 @@ mod session;
 mod lifecycle_tests;
 
 pub use catalog::custom_agent_list;
-pub use login::{
-    LoginNotifier, RemoteLoginManager, login_agent, logout_agent, maybe_run_browser_interceptor,
-    open_agent,
-};
+pub use login::{LoginNotifier, RemoteLoginManager, login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
 pub(crate) use provision::{find_command_file, inspect_managed_binary};
