@@ -50,7 +50,6 @@ export class DeckComposerElement extends GemElement {
   /** Slash commands offered while the input is a single `/word`. */
   @property commands: AvailableCommand[] = [];
   @property submit?: (input: ComposerInput) => boolean | Promise<boolean>;
-  @boolattribute disabled: boolean;
   @boolattribute ready: boolean;
   @boolattribute pending: boolean;
   @boolattribute steerable: boolean;
@@ -84,7 +83,7 @@ export class DeckComposerElement extends GemElement {
     // Does not handle race conditions from rapid session switching while reading local drafts.
     try {
       const draft = await readDraft(this.draftKey);
-      if (draft) this.#restoreInput(draft, false);
+      if (draft && this.#isEmpty) this.#restoreInput(draft, false);
     } finally {
       this.#state({ loadingDraft: false });
     }
@@ -476,7 +475,6 @@ export class DeckComposerElement extends GemElement {
             @beforeinput=${this.#onBeforeInput}
             @paste=${this.#onPaste}
             @keydown=${this.#onKeydown}
-            ?disabled=${this.disabled || this.#state.submitting || this.#state.loadingDraft}
           ></textarea>
           <div class="flex min-h-11 items-center justify-between gap-2.5 px-2 pt-1 pb-2">
             <div class="flex min-w-0 items-center gap-2 text-sm font-medium text-describe">

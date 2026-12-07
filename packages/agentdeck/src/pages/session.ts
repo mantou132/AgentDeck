@@ -570,7 +570,6 @@ export class AgentDeckSessionPageElement extends GemElement {
             .suggestion=${ready ? (runtime.suggestion ?? '') : ''}
             .commands=${agentdeckStore.commandsByAgent[session.agent] ?? []}
             .submit=${this.#send}
-            ?disabled=${!loaded}
             ?ready=${ready}
             ?pending=${pending}
             ?steerable=${Boolean(runtime.steeringSupported)}
