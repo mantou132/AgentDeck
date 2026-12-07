@@ -272,8 +272,32 @@ pub(super) fn git_status(cwd: Option<&Path>) -> Result<Value, String> {
     }))
 }
 
+fn unpushed_commits(repo: &git2::Repository) -> std::collections::HashSet<git2::Oid> {
+    let Ok(head) = repo.head() else {
+        return Default::default();
+    };
+    if !head.is_branch() {
+        return Default::default();
+    }
+    let branch = git2::Branch::wrap(head);
+    let Ok(upstream) = branch.upstream() else {
+        return Default::default();
+    };
+    let Ok(upstream_commit) = upstream.get().peel_to_commit() else {
+        return Default::default();
+    };
+    let Ok(mut revwalk) = repo.revwalk() else {
+        return Default::default();
+    };
+    if revwalk.push_head().is_err() || revwalk.hide(upstream_commit.id()).is_err() {
+        return Default::default();
+    }
+    revwalk.flatten().collect()
+}
+
 pub(super) fn git_log(cwd: Option<&Path>, limit: usize) -> Result<Value, String> {
     let repo = open_repo(cwd)?;
+    let unpushed = unpushed_commits(&repo);
     let mut revwalk = repo
         .revwalk()
         .map_err(|err| format!("Failed to walk history: {err}"))?;
@@ -291,7 +315,13 @@ pub(super) fn git_log(cwd: Option<&Path>, limit: usize) -> Result<Value, String>
             let commit = repo
                 .find_commit(oid)
                 .map_err(|err| format!("Failed to read commit {oid}: {err}"))?;
-            Ok(commit_json(&commit))
+            let mut item = commit_json(&commit);
+            if unpushed.contains(&oid) {
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("unpushed".to_string(), json!(true));
+                }
+            }
+            Ok(item)
         })
         .collect::<Result<Vec<_>, String>>()?;
 
@@ -621,6 +651,66 @@ line3
         let commit_diff_text = commit_diff["diff"].as_str().expect("diff string");
         assert!(commit_diff_text.contains("+line2"));
         assert!(!commit_diff_text.contains("line2 modified"));
+
+        std::fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn git_log_marks_unpushed_commits_only_when_upstream_is_set() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("agentdeck-git-unpushed-{unique}"));
+        std::fs::create_dir_all(&root).expect("create root directory");
+
+        let repo = git2::Repository::init(&root).expect("git init");
+        let sig = git2::Signature::now("tester", "tester@example.com").expect("create signature");
+
+        let commit_file = |name: &str, content: &[u8], msg: &str, parents: &[&git2::Commit]| {
+            std::fs::write(root.join(name), content).expect("write file");
+            let mut index = repo.index().expect("index");
+            index.add_path(std::path::Path::new(name)).expect("add");
+            index.write().expect("write index");
+            let tree = repo
+                .find_tree(index.write_tree().expect("write tree"))
+                .expect("tree");
+            repo.commit(Some("HEAD"), &sig, &sig, msg, &tree, parents)
+                .expect("commit")
+        };
+
+        let first_oid = commit_file("a.txt", b"one\n", "first commit", &[]);
+        let first_commit = repo.find_commit(first_oid).expect("find first");
+        let second_oid = commit_file("a.txt", b"two\n", "second commit", &[&first_commit]);
+
+        // Without upstream, nothing is marked unpushed
+        let log_no_upstream = super::git_log(Some(&root), 10).expect("git_log without upstream");
+        let commits = log_no_upstream["commits"].as_array().expect("commits");
+        assert_eq!(commits.len(), 2);
+        assert!(commits[0].get("unpushed").is_none());
+        assert!(commits[1].get("unpushed").is_none());
+
+        // Set upstream to origin/<branch> pointing at first_oid
+        let branch_name = super::repo_branch(&repo).expect("branch name");
+        repo.remote("origin", "https://example.com/repo.git")
+            .expect("add remote");
+        let remote_ref = format!("refs/remotes/origin/{branch_name}");
+        repo.reference(&remote_ref, first_oid, true, "mock remote tracking branch")
+            .expect("create remote ref");
+        let mut branch = repo
+            .find_branch(&branch_name, git2::BranchType::Local)
+            .expect("find local branch");
+        branch
+            .set_upstream(Some(&format!("origin/{branch_name}")))
+            .expect("set upstream");
+
+        let log_with_upstream = super::git_log(Some(&root), 10).expect("git_log with upstream");
+        let commits = log_with_upstream["commits"].as_array().expect("commits");
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0]["id"], second_oid.to_string());
+        assert_eq!(commits[0]["unpushed"], true);
+        assert_eq!(commits[1]["id"], first_oid.to_string());
+        assert!(commits[1].get("unpushed").is_none());
 
         std::fs::remove_dir_all(&root).expect("cleanup");
     }

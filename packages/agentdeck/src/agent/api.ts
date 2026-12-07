@@ -85,6 +85,7 @@ export type GitCommit = {
   author: string;
   /** Millisecond timestamp */
   time: number;
+  unpushed?: boolean;
 };
 
 export type GitLogResult = {

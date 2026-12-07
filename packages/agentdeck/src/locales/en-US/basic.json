@@ -300,6 +300,7 @@
   "changes.loadingHistory": "Loading history…",
   "changes.historyFailed": "Failed to get history",
   "changes.noCommits": "No commits yet",
+  "changes.unpushed": "Not pushed",
   "error.gitStatusTimeout": "Checking git status timed out. Please retry.",
   "error.gitDiffTimeout": "Computing git diff timed out. Please retry.",
   "error.gitLogTimeout": "Loading git history timed out. Please retry.",

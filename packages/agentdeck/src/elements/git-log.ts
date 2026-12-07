@@ -106,6 +106,13 @@ export class DeckGitLogPageElement extends GemElement {
                       <span class="shrink-0">
                         ${new Time().relativeTimeFormat(new Time(commit.time), { lang: i18n.currentLanguage })}
                       </span>
+                      <tap-use
+                        v-if=${!!commit.unpushed}
+                        class="size-3 shrink-0 text-primary-strong"
+                        title=${i18n.get('changes.unpushed')}
+                        aria-label=${i18n.get('changes.unpushed')}
+                        .element=${icons.arrowUp}
+                      ></tap-use>
                     </div>
                   </div>
                   <tap-use class="size-3.5 shrink-0 text-disabled" .element=${icons.right}></tap-use>

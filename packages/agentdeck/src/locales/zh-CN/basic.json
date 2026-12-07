@@ -300,6 +300,7 @@
   "changes.loadingHistory": "正在加载提交记录…",
   "changes.historyFailed": "无法获取提交记录",
   "changes.noCommits": "暂无提交",
+  "changes.unpushed": "未推送",
   "error.gitStatusTimeout": "获取 Git 状态超时，请重试。",
   "error.gitDiffTimeout": "获取 Git 差异超时，请重试。",
   "error.gitLogTimeout": "获取 Git 提交记录超时，请重试。",
