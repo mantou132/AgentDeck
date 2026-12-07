@@ -33,8 +33,8 @@ sudo loginctl enable-linger $USER
 # 3. Register autostart service and start immediately
 agentdeckd start
 
-# 4. Check status and view Pairing QR code
-agentdeckd status
+# 4. Display the Pairing QR code
+agentdeckd pair
 ```
 Scan the terminal pairing QR code with your mobile AgentDeck app to complete pairing.
 

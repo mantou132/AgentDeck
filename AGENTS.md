@@ -2,7 +2,7 @@
 
 1. 遇到没有明确的事情不要自由发挥，应该询问确定。
 2. 始终根据目的站在全局视角下考虑问题，如果有更简洁的方案应该提出来。
-3. 结构、入口或构建方式变化时同步更新本文档及对应子目录 CLAUDE.md，仍要保持精简；外层只保留导航、公用运行约束和全局开发规范，各子项目的实现细节下沉到各自目录。
+3. 结构、入口或构建方式变化时同步更新本文档及对应子目录 CLAUDE.md，用户可见的 CLI 或功能变化时同步更新 `README.md` 及对应 `docs/` 用户文档，仍要保持精简；外层只保留导航、公用运行约束和全局开发规范，各子项目的实现细节下沉到各自目录。
 4. 只处理有实际依据的场景；不为不会发生的情况增加防御逻辑或不必要的复杂度。
 5. 测试文件是服务于业务代码的，不要为了测试去明显增加业务代码复杂度。
 
@@ -15,7 +15,7 @@ monorepo（pnpm workspace + Cargo workspace）：
 - `packages/website/`：官网（`https://agentdeck.xianqiao.wang`），Gemkit，中英双语，见 [CLAUDE.md](packages/website/CLAUDE.md)。
 - `crates/daemon/`：后台守护服务 `agentdeckd`（CLI、存储布局、Relay 配置、防睡眠、重置），见 [CLAUDE.md](crates/daemon/CLAUDE.md)。
 - `crates/agentdeck/`：Tauri 2 原生入口、配置和 Android / iOS 原生工程。
-- `docs/`：内部资料，如发布流程 `release.md`、竞品对比 `comparison.md`、云端无头环境部署 `cloud-setup.md`、Agent 登录与认证 `agent-login.md`。
+- `docs/`：用户专题文档（`skills.md` 内置技能、`agent-login.md` Agent 登录与认证、`cloud-setup.md` 云端无头部署，由 `README.md` 索引）与内部资料（`release.md` 发布流程、`comparison.md` 竞品对比）。
 - `.github/workflows/`：`ci.yml`（push main 与 PR 的全局检查，Rust 跑在 macOS，因 Tauri 需前端产物与系统 WebView）、`release.yml`（Daemon / 扩展发布）、`release-android.yml`、`release-ios.yml`、`bump-packages.yml`。
 - `biome.json`：格式化与 Lint 配置。
 
@@ -27,7 +27,7 @@ monorepo（pnpm workspace + Cargo workspace）：
 - **E2EE**：普通 UUID 明文；`adk1_` 配对 ID 只留在两端，Relay 使用派生路由 ID。加密层不保存消息状态，不允许自动退回明文。
 - **会话状态**：新会话先建本地 pending session，首次发送才 create。运行状态、未作答请求与 `(epoch, seq)` 事件日志由 daemon 持有；App 离开页面或切换 host 只退订，只有用户显式关闭或删除才 `agent_session_close`。
 - **连接**：host 握手成功才算 connected；host 离线时进入 `unavailable`，运行中回合保留，重连后经 `agent_active_sessions` 对账并多端同步。
-- **投递**：只有 `file_read`、`screen_capture` 与 `host_reconnected` 走 Relay ephemeral，其余一律可靠投递。
+- **投递**：只有 `file_read`、`screen_*` 与 `host_reconnected` 走 Relay ephemeral，其余一律可靠投递。
 - **重置**：异常必须保留重试或 settings 重置入口。重置清理本地 Relay 消息状态，保留配对和设备标识；不删除远端历史，不停止远端运行中的任务。
 
 # 前端开发（Gem 规范）

@@ -14,7 +14,7 @@ No Google Play? Download the APK from the [latest release](https://github.com/ma
 **1. Install the daemon** on the computer where your agents run:
 
 ```sh
-npm install -g agentdeckd          # Node.js 22+, macOS / Linux x64 / Windows x64
+npm install -g agentdeckd               # Node.js 22+, macOS / Linux / Windows (x64 & arm64)
 brew install mantou132/tap/agentdeckd   # or Homebrew
 ```
 
@@ -24,21 +24,22 @@ brew install mantou132/tap/agentdeckd   # or Homebrew
 agentdeckd start
 ```
 
-**3. Scan the QR code** it prints with the AgentDeck app, then pick an agent. Choose **Free** to start chatting right away; no account or API key required.
+**3. Scan the QR code** shown on first run (or run `agentdeckd pair` anytime) with the AgentDeck app, then pick an agent. Choose **Free** to start chatting right away; no account or API key required.
 
 ## Why AgentDeck
 
-- **One app for every agent.** Claude Code, Codex, Cursor, GitHub Copilot, Google Antigravity, OpenCode, Qwen Code, Kimi Code and other [ACP](https://agentclientprotocol.com) agents. Switch agents and session options from your phone.
+- **One app for every agent.** Claude Code, Codex, Cursor, GitHub Copilot, Google Antigravity, OpenCode, Qwen Code, Kimi Code and other [ACP](https://agentclientprotocol.com) agents. Switch agents, sign in remotely ([guide](docs/agent-login.md)), and adjust session options from your phone.
 - **Start sessions from your phone.** The daemon runs in the background and starts with your computer, so you don't need to leave a terminal open or launch agents through a wrapper.
 - **Your code stays on your machine.** Everything is end-to-end encrypted: the relay only forwards ciphertext. You can also [self-host the relay][relay].
 - **Built for being away from the keyboard.**
-  - Get a push notification when a task finishes.
-  - Approve permission requests from your phone.
+  - Get a push notification when a task finishes or needs your approval/input.
+  - Approve permission requests and answer questions from your phone.
   - Talk to your agent with push-to-talk voice chat and hear a short spoken summary of each reply.
+  - Run unattended scheduled tasks on your computer and get notified when they finish.
 - **Review real work, not just chat.**
   - Browse files, Git changes, diffs and history.
-  - Preview the HTML pages and charts your agent produces.
-  - Watch a live view of the iOS Simulator, Android emulator or browser tab your agent is driving.
+  - Use [built-in skills](docs/skills.md) for interactive charts, maps, widgets, HTML previews, and standalone offline Mini Apps you can save and share.
+  - Watch and interact with a live view of the iOS Simulator, Android emulator or browser tab your agent is driving.
 - **Built to keep running.** Drafts survive restarts, and the daemon can keep your computer awake while agents work.
 
 ## Architecture
@@ -69,11 +70,15 @@ flowchart LR
 
 **Keep the Pairing ID secret.** Anyone who has it can use your agents. Don't include it in screenshots or issue reports. If it leaks, run `agentdeckd reset` to rotate it.
 
+## Guides
+
+- [Built-in skills & Mini Apps](docs/skills.md) — display cards, workflow skills, and agent compatibility.
+- [Agent login & authentication](docs/agent-login.md) — remote sign-in from the app and CLI login/logout.
+- [Cloud & headless setup](docs/cloud-setup.md) — running `agentdeckd` on a Linux server or VM.
+
 ## Browser extension
 
-The AgentDeck extension for Chrome, Edge and Firefox opens an agent chat in the browser's side panel or DevTools, so you can work on a web page without switching to the app. A new session carries the current tab, and when the daemon runs on the same computer as the browser, the agent can look at and debug that page directly.
-
-The extension is in maintenance mode: it gets bug fixes, but new features land in the app first.
+An extension for Chrome, Edge and Firefox is also available for chatting with agents in the side panel or DevTools (currently in maintenance mode; new features land in the app first).
 
 ---
 
@@ -88,77 +93,43 @@ scoop install agentdeckd
 cargo install --path crates/daemon
 ```
 
-To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeckd@latest`, then `agentdeckd start`. Stop the daemon before you uninstall it. If you change your Node installation or npm's global directory, run `agentdeckd restart` from the new installation so autostart uses the new path.
+To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeckd@latest`, then `agentdeckd start`. Stop the daemon before uninstalling.
 
 ## Daemon commands
 
 | Command | Description |
 | --- | --- |
-| `agentdeckd start` | Register autostart, start in the background and show the pairing QR code |
+| `agentdeckd start` | Register autostart and start in the background (shows the pairing QR code on first setup) |
 | `agentdeckd stop` | Stop the daemon and remove autostart |
 | `agentdeckd restart` | Restart the background service |
-| `agentdeckd status` | Show service status, PID, relay URL, Pairing ID and QR code |
+| `agentdeckd pair` | Show the pairing QR code and Pairing ID (auto-hides once paired or after timeout) |
+| `agentdeckd status` | Show service status, PID, and relay URL (hides Pairing ID by default) |
+| `agentdeckd doctor` | Run read-only diagnostics for config, relay connectivity, and agents |
 | `agentdeckd reset` | Rotate the Pairing ID and clear local connection state (agents and history are kept) |
 | `agentdeckd awake [mode]` | Configure automatic sleep prevention (`always`, `plugged`/`on`, `active`, `never`/`off`) or show status |
-| `agentdeckd agent list/add/remove` | Manage custom ACP agents stored in `custom_agents.json` |
+| `agentdeckd agent list/add/remove` | Manage custom ACP agents |
 | `agentdeckd agent login/logout/open` | Sign in/out of an ACP agent or launch its interactive CLI |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
 
-Options (`--pairing-id`, `--relay-url`, `--features`) apply to `run`, `start`, `restart`, and `reset` and are saved for future starts:
+Run `agentdeckd --help` for flags (`--pairing-id`, `--relay-url`, `--features`) and subcommands. When using a custom relay (`agentdeckd restart --relay-url wss://...`), scan the QR code from `agentdeckd pair` so the app picks up the relay URL (typing the Pairing ID manually uses the default relay).
+
+To add an agent from the [ACP registry](https://agentclientprotocol.com/registry) or a custom command:
 
 ```sh
-agentdeckd restart --relay-url wss://your-relay.example/ws
-agentdeckd reset --pairing-id <NEW_PAIRING_ID>
-```
-
-When you use a custom relay, the QR code carries both the Pairing ID and the relay URL. If you type the Pairing ID in manually, the app uses the default relay (`wss://api.xianqiao.wang/agentdeck/ws`).
-
-## Custom agents
-
-To add agents that aren't in the list, use `agentdeckd agent`:
-
-```sh
-agentdeckd agent list
 agentdeckd agent add amp-acp
 agentdeckd agent add omp --name "Oh My Pi" --command omp --arg acp
-agentdeckd agent remove omp
 ```
-
-An entry with only an `id` adds that agent from the [ACP registry](https://agentclientprotocol.com/registry). With `--command` it runs that command instead; the command is looked up on `PATH` unless it is a path, and it replaces any registry agent with the same `id`. `--name` is optional, and repeating `--arg` passes arguments in order. `add` updates an entry with the same id; `free` is reserved.
-
-The commands write `custom_agents.json` in the daemon data directory (see [Troubleshooting](#troubleshooting)), which can also be edited by hand:
-
-```json
-{
-  "agents": [
-    { "id": "amp-acp" },
-    { "id": "omp", "name": "Oh My Pi", "command": "omp", "args": ["acp"] }
-  ]
-}
-```
-
-The daemon reads the file when it starts an agent, so launch changes apply the next time that agent starts. The app shows the new list the next time it connects.
 
 ## Troubleshooting
 
-- **Cannot connect:** check `agentdeckd status` and make sure the app uses the same Pairing ID and relay. Then try `agentdeckd restart`, and confirm that your network allows WebSocket connections to the relay.
-- **`method unknown` error:** the app and daemon may be different versions. Check `agentdeckd --version` and update both to the latest release.
+- **Cannot connect:** run `agentdeckd doctor` to check config, data/log paths, and relay connectivity, or `agentdeckd pair` to re-scan the code. Set `RUST_LOG=debug` for more detailed logs.
+- **`method unknown` error:** check `agentdeckd --version` and update both the app and daemon to the latest release.
 - **Still stuck:** run `agentdeckd reset`, then tap **Reset App** in the app's Settings and scan the code again.
-- **Connection preempted:** close any other client that shares the same device identity.
-- **Connected, but an agent fails:** check that the agent's CLI works locally, and look at the daemon logs.
-- **Agent says its login expired** (for example Claude Code's `OAuth session expired and could not be refreshed`): agents use their own CLI's sign-in on the computer. Being signed in to a vendor's desktop app doesn't always mean the CLI is signed in too. Sign in again from the app, or in a terminal (for Claude Code: `claude auth login`, then check with `claude auth status`), and start a new session. See [Agent login and authentication](docs/agent-login.md) for all methods.
-
-| OS | Daemon data directory |
-| --- | --- |
-| macOS | `~/Library/Application Support/agentdeck/` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/agentdeck/` |
-| Windows | `%LOCALAPPDATA%\agentdeck\` |
-
-Logs are written to `logs/agentdeckd.YYYY-MM-DD.log`, one file per day, and the last 7 days are kept. Set `RUST_LOG=debug` for more detail. Save any logs you need before you run `reset`.
+- **Agent login expired:** sign in again from the app, or run `agentdeckd agent login <agent>` on the computer. See [Agent login and authentication](docs/agent-login.md).
 
 ## Privacy
 
-Android completion notifications are sent through a forwarder (`api.xianqiao.wang/agentdeck/push`) to Firebase Cloud Messaging. The payload contains only the agent and session IDs, never prompts or replies. Legacy UUID Pairing IDs use plaintext transport; new installs always use encrypted `adk1_` IDs. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for details.
+Push notifications (iOS and Android, for task completion and input requests) are sent through a forwarder (`api.xianqiao.wang/agentdeck/push`) to Firebase Cloud Messaging. The payload contains only the host key, agent and session IDs, never prompts or replies. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for details.
 
 ## For teams
 
