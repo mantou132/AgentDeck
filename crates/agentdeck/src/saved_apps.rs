@@ -61,14 +61,28 @@ impl SavedApps {
     }
 }
 
+#[cfg(mobile)]
+fn clear_push_filter<R: Runtime>(app: &AppHandle<R>) {
+    use tauri_plugin_fcm::FcmExt;
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = handle.fcm().set_foreground_filter(None);
+    });
+}
+
 /// Handler for `Builder::on_page_load`.
 pub fn on_page_load<R: Runtime>(webview: &Webview<R>, payload: &PageLoadPayload<'_>) {
     if webview.label() == MAIN_WINDOW && payload.event() == PageLoadEvent::Started {
+        let url = payload.url();
         *webview
             .state::<SavedApps>()
             .page
             .lock()
-            .expect("lock poisoned") = Some(payload.url().clone());
+            .expect("lock poisoned") = Some(url.clone());
+        #[cfg(mobile)]
+        if showing_app(url) {
+            clear_push_filter(webview.app_handle());
+        }
     }
 }
 
@@ -568,6 +582,8 @@ pub fn saved_app_open<R: Runtime>(
         .ok_or("Main window unavailable")?;
     *state.return_url.lock().expect("lock poisoned") =
         state.page().and_then(|url| url.join("/").ok());
+    #[cfg(mobile)]
+    clear_push_filter(&app);
     window.navigate(app_url(&id)).map_err(|e| e.to_string())
 }
 

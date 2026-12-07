@@ -285,12 +285,17 @@ export const selectSession = (sessionId: string) => {
 };
 
 /** A scheduled task: its runs, a run's permission request, and actions. */
-export const openTask = (taskId: string) => {
-  Stack.push({
+export const openTask = (taskId: string, options?: { replace?: boolean; keep?: number }) => {
+  const page = {
     animated: true,
     content: html`<deck-task-page .taskId=${taskId}></deck-task-page>`,
     gesture: true,
-  });
+  };
+  if (options?.replace) {
+    Stack.replace(page, options.keep === undefined ? undefined : { keep: options.keep });
+  } else {
+    Stack.push(page);
+  }
 };
 
 /** Read-only view of subagent `subagentId` of session `sessionId`: it can only be watched and, when allowed, stopped. */

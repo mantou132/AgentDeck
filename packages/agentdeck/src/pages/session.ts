@@ -4,6 +4,7 @@ import type { EndEventDetail } from '@mantou/tap-ui/elements/gesture';
 import type { TapPageElement } from '@mantou/tap-ui/elements/page';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
+import { suppressSessionPush } from 'src/agent/push';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
 import { HOME_SHORTCUT_SKILLS, SUPPORTED_SKILLS } from 'src/config';
@@ -142,6 +143,12 @@ export class AgentDeckSessionPageElement extends GemElement {
 
   @effect((instance) => [instance.sessionId])
   #trackPage = () => trackSessionPage(this.sessionId);
+
+  @effect((instance) => [instance.sessionId, agentdeckStore.settings.relayId, history.store])
+  #syncPushFilter = () => {
+    if (!this.isConnected || !Stack.inCurrentStack(this)) return;
+    return suppressSessionPush(agentdeckStore.settings.relayId, this.sessionId);
+  };
 
   // Also runs once connected: a session opened while reconnecting loads then. A session opened from a push may also
   // wait for the list to have it.
