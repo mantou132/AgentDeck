@@ -113,6 +113,106 @@ export const removeSavedApp = async (id: string) => {
 /** Asks the Android launcher to pin a shortcut opening the app. */
 export const pinSavedApp = ({ id, name }: AppManifest) => invoke('saved_app_pin', { id, name });
 
+const SHARE_API_URL = 'https://agentdeck.xianqiao.wang/api/share';
+const SHARE_S3_BASE_URL = 'https://s3.xianqiao.wang/agentdeck-shares';
+
+type SharePresignResponse = {
+  id: string;
+  shareUrl: string;
+  uploadUrl: string;
+  metaUploadUrl: string;
+  iconUploadUrl: string;
+  iconUrl: string;
+};
+
+const readSavedAppIconPng = async (id: string): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+  try {
+    const res = await fetch(savedAppIconUrl(id));
+    if (!res.ok) return;
+    const svg = new Uint8Array(await res.arrayBuffer());
+    if (svg.byteLength === 0) return;
+    return await rasterizeIcon(svg);
+  } catch {
+    return;
+  }
+};
+
+/** Packs a saved app into `.tar.gz`, uploads it to share storage, and returns the short share URL. */
+export const shareSavedApp = async (app: SavedApp): Promise<string> => {
+  const archiveBase64 = await invoke<string>('saved_app_pack', { id: app.id });
+  const archiveBytes = Uint8Array.from(atob(archiveBase64), (c) => c.charCodeAt(0));
+
+  const presignRes = await fetch(SHARE_API_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: app.name, size: archiveBytes.byteLength }),
+  });
+  if (!presignRes.ok) {
+    const err = await presignRes.text().catch(() => '');
+    throw new Error(err || `Share failed (${presignRes.status})`);
+  }
+  const { shareUrl, uploadUrl, metaUploadUrl, iconUploadUrl, iconUrl } =
+    (await presignRes.json()) as SharePresignResponse;
+
+  const iconPng = await readSavedAppIconPng(app.id);
+  const metaBody = JSON.stringify({
+    name: app.name,
+    description: app.description,
+    icon: iconPng ? iconUrl : undefined,
+    size: archiveBytes.byteLength,
+    createdAt: Date.now(),
+  });
+
+  const uploads: Promise<Response>[] = [
+    fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/gzip' },
+      body: archiveBytes,
+    }),
+    fetch(metaUploadUrl, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: metaBody,
+    }),
+  ];
+  if (iconPng) {
+    uploads.push(
+      fetch(iconUploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': 'image/png' },
+        body: iconPng,
+      }),
+    );
+  }
+  const results = await Promise.all(uploads);
+  if (results.some((r) => !r.ok)) {
+    throw new Error(`Upload failed (${results.map((r) => r.status).join('/')})`);
+  }
+  return shareUrl;
+};
+
+/** Downloads a shared app archive by share ID, unpacks it locally, rasterizes its icon, and returns it. */
+export const importSharedApp = async (shareId: string): Promise<SavedApp> => {
+  const res = await fetch(`${SHARE_S3_BASE_URL}/${encodeURIComponent(shareId)}/app.tar.gz`);
+  if (!res.ok) {
+    throw new Error(res.status === 404 ? 'Shared app not found or expired' : `Download failed (${res.status})`);
+  }
+  const archive = arrayBufferToBase64(await res.arrayBuffer());
+  const saved = await invoke<SavedApp>('saved_app_unpack', { archive });
+  try {
+    const iconRes = await fetch(savedAppIconUrl(saved.id));
+    if (iconRes.ok) {
+      const svg = new Uint8Array(await iconRes.arrayBuffer());
+      const png = await rasterizeIcon(svg);
+      await invoke('saved_app_set_icon', { id: saved.id, data: arrayBufferToBase64(png.buffer) });
+    }
+  } catch {
+    // Icon rasterization is optional; app is already installed.
+  }
+  await loadSavedApps();
+  return saved;
+};
+
 /** Leaves AgentDeck for the saved app, which takes over the window until it exits. */
 export const openSavedApp = (id: string) => invoke('saved_app_open', { id });
 

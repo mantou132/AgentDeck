@@ -93,5 +93,14 @@
   "presenterNext": "Next ▶",
   "presenterNoNotes": "(No notes for this slide)",
   "presenterTitle": "Presenter Prompter",
-  "presenterWakeLock": "Awake"
+  "presenterWakeLock": "Awake",
+  "shareAppDefaultDesc": "Open and save this mini app in AgentDeck for offline use and native experience.",
+  "shareAppNotFoundTitle": "App Not Found or Expired",
+  "shareAppNotFoundDesc": "This share link may have expired (shared apps are kept for 30 days).",
+  "shareAppLearnMore": "Learn about AgentDeck",
+  "shareAppOpen": "Open in AgentDeck",
+  "shareAppNoApp": "Don't have AgentDeck yet?",
+  "shareAppPerkOffline": "Works offline with persistent local storage",
+  "shareAppPerkNative": "Full-screen native container with home screen shortcuts",
+  "shareAppPerkNoPair": "Ready to use immediately — no computer pairing required"
 }

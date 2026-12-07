@@ -93,5 +93,14 @@
   "presenterNext": "下一页 ▶",
   "presenterNoNotes": "（本页无逐字讲稿）",
   "presenterTitle": "主讲人提词器",
-  "presenterWakeLock": "常亮"
+  "presenterWakeLock": "常亮",
+  "shareAppDefaultDesc": "在 AgentDeck 中打开并保存这个小应用，支持离线使用与原生体验。",
+  "shareAppNotFoundTitle": "应用不存在或已过期",
+  "shareAppNotFoundDesc": "该分享链接可能已失效（分享包默认保留 30 天）。",
+  "shareAppLearnMore": "了解 AgentDeck",
+  "shareAppOpen": "在 AgentDeck 中打开",
+  "shareAppNoApp": "还没有安装 AgentDeck？",
+  "shareAppPerkOffline": "离线可用，数据独立持久化保存",
+  "shareAppPerkNative": "全屏原生体验，支持桌面快捷方式 / 小组件",
+  "shareAppPerkNoPair": "无需配对电脑即可直接打开使用"
 }
