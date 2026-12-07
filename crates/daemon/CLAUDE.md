@@ -4,7 +4,8 @@
 
 ## 代码导航
 
-- `src/main.rs`：CLI 与前台运行入口，负责状态输出和配对二维码。
+- `src/main.rs`：CLI 与前台运行入口，负责状态输出。
+- `src/pair.rs`：`agentdeckd pair`（`--timeout` 默认 30s、`--json`）；交互终端在 alternate screen 中展示配对二维码与 Pairing ID，超时、按键或检测到 `remote_peers_v1.json` 有新连接时自动清屏隐藏；首次初始化（`start` / `run`）与 `reset` 在未显式传 `--pairing-id` 的交互终端下自动进入该流程。
 - `src/app_data.rs`：唯一的本地存储布局定义（`AppPaths` / `AgentPaths`）；路径方法没有文件系统副作用，写入方自行创建目录，清理复用同一套路径定义。
 - `src/config.rs`：Pairing ID 生成、Relay 默认值和 `daemon.json` 持久化。普通启动会合并已保存的配置；reset 从默认值加显式参数重建，只保留 `features`（描述主机而非配对）。
 - `src/custom_agents.rs`：`custom_agents.json` 的读写与 `agentdeckd agent list/add/remove`。`add` 对同 id 覆盖（只传 `--name` 时保留原命令与参数，传 `--command` 时替换参数），拒绝内置 id `free`；文件在启动 Agent 与 attach 时重新读取，App 下次 attach 才看到列表变化。
@@ -34,7 +35,7 @@
 - **主机级会话元数据**：`session_meta.json`（`SessionMetaStore`，reset 保留）按 `(agent, sessionId)` 记录 `title`、`updatedAt`、软删除 `deleted` 与 `unread`，补齐不返回 `updatedAt` 或只给占位标题（如 `Session <8位hex>`）的 Agent 并跨设备同步已读状态。创建、首条 prompt、回放首条用户消息、回合起止（非定时任务的正常完成置 `unread: true`，新回合清零）、标题更新与分支时更新并持久化；`agent_session_list` 用它过滤软删除项、补标题、取 `max(daemon.updatedAt, acp.updatedAt)` 并附 `unread`；`agent_session_set_unread` 修改并广播 `agent_session_unread`（不依赖 live actor）；`agent_session_delete` 关闭 actor、写入软删除并在 Agent 声明支持时尝试 ACP `session/delete`，随后广播 `agent_session_deleted` 供多端同步移除。
 - **等待用户输入**：权限请求（`session/request_permission`）与问题（`elicitation/create`，`initialize` 只声明 `elicitation.form`，claude-agent-acp 因此启用 `AskUserQuestion`）走同一套：daemon 加 `requestId` 按会话保存，向所有设备广播 `agent_permission_request` / `agent_elicitation_request`，任意设备用 `agent_user_input_respond`（`{ agent, sessionId, requestId, response }`）作答；已作答或被取消时广播 `agent_user_input_resolved` 供其余设备关闭卡片；`agent_active_sessions` 与 `agent_session_open` 快照都附带 `userInputs`。有请求等待时空闲计时暂停（用户可能比 Agent 允许的沉默时间更久才作答），作答后重新计时。默认不设作答时限，回合取消、会话关闭或空闲超时都按取消结束；`SessionContext.input_timeout`（定时任务的运行用 30 分钟）到期时由会话 actor 拒绝：权限请求选其 `reject_once` / `reject_always` 选项（直接取消在 claude-agent-acp 里会变成请求失败），问题回空响应即取消，Agent 读到拒绝后继续。
 - **子代理会话**：按 ACP Subagent Sessions RFD（`unstable_subagents`），连接级处理器把子会话（可嵌套）登记到根会话（`AcpRuntime::children`），其 update、权限与问题都经根会话转发并带 `childSessionId`。`agent_prompt_cancel` 带 `childSessionId` 时只在子会话声明了 `cancel` 时发送。不持久化子会话（claude-agent-acp 在 `session/load` 回放中重放），也不 prompt / open 子会话。OpenCode 不认标准字段，只在 `clientCapabilities._meta["opencode/child-session-updates"]` 为 `true` 时才上报子会话，因此 `initialize` 同时带这个键（其他 Agent 忽略）。
-- **配置**：`daemon.json` 自启时读取；Relay 配置变更需要重启，awake 配置会自动重载。显示 Pairing ID 时必须带安全警示边框。配对二维码为 `agentdeck://connect?pairingId=…`，使用非默认 Relay 时追加 `relayUrl`。
+- **配置**：`daemon.json` 自启时读取；Relay 配置变更需要重启，awake 配置会自动重载。`start` / `restart` / `status` / `run` 默认不输出 Pairing ID 与二维码；通过 `agentdeckd pair` 展示时必须带安全警示边框。配对二维码为 `agentdeck://connect?pairingId=…`，使用非默认 Relay 时追加 `relayUrl`。
 - **防自动睡眠**：默认和 reset 后均为 `never`。`active` 以最后一次 RPC 收发时间计时，一小时无 RPC 后释放；状态写入 `awake_status.json`，daemon 退出时清理。
 - **reset**：停止服务并持锁后，删除 `remote_peers_v1.json`、`logs/` 和 `agents/*/install/`；未传 `--pairing-id` 时生成新的 `adk1_` ID，未传 `--relay-url` 时恢复默认 Relay，`--features` 保留原值。保留已安装的 Agent 及其历史，完成后恢复原来的运行/停止状态，并输出 status。
 - **会话指令**：面板上下文等指令一律通过 `session/new` / `session/load` 的 `_meta.systemPrompt.append` 与 `_meta.antigravity.systemPrompt.append` 下发，不判断 Agent 能力。OpenCode（含 `free`）忽略该字段，面板上下文对其不生效。不要用 MCP instructions 承载客户端上下文（语义不符，Codex 也不会当作指令）。正式字段见 RFD agent-client-protocol#1237。

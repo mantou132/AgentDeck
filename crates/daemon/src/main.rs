@@ -14,6 +14,7 @@ mod custom_agents;
 pub mod daemon;
 mod doctor;
 mod logger;
+mod pair;
 mod peer;
 mod push;
 mod relay;
@@ -91,7 +92,16 @@ enum Commands {
     /// Rotate the Pairing ID, clear local state and restore the previous
     /// service state
     Reset(ServiceOptions),
-    /// Check daemon status and display Pairing ID
+    /// Temporarily display the pairing QR code and Pairing ID
+    Pair {
+        /// Seconds before the pairing code auto-hides (0 disables timeout)
+        #[arg(long, default_value_t = pair::DEFAULT_TIMEOUT_SECS)]
+        timeout: u64,
+        /// Output pairing info as JSON (non-interactive)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check daemon status
     Status {
         /// Output status as JSON
         #[arg(long)]
@@ -211,10 +221,6 @@ struct StatusOutput {
     pid: Option<u32>,
     relay_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pairing_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pairing_uri: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     features: Option<Vec<String>>,
     awake: AwakeStatusOutput,
 }
@@ -243,8 +249,6 @@ fn build_status_output(
     };
     let pid = running_pid.filter(|pid| *pid > 0);
     let relay_url = config.relay_url().to_owned();
-    let pairing_id = config.pairing_id().map(str::to_owned);
-    let pairing_uri = pairing_id.as_deref().map(|id| pairing_uri(id, &relay_url));
     let awake_runtime = pid.and_then(|pid| awake::read_status(paths, pid, config.awake));
     let awake = AwakeStatusOutput {
         mode: config.awake,
@@ -259,8 +263,6 @@ fn build_status_output(
         status_reason,
         pid,
         relay_url,
-        pairing_id,
-        pairing_uri,
         features: config.features.clone(),
         awake,
     }
@@ -281,18 +283,6 @@ fn print_daemon_status_json(paths: &AppPaths) -> Result<()> {
     let output = build_status_output(paths, status, running_pid, &config);
     std::println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())
-}
-
-/// The QR pairing URI; `relayUrl` is only included for a non-default relay so
-/// default QR codes stay unchanged.
-fn pairing_uri(relay_id: &str, relay_url: &str) -> String {
-    let mut params = vec![("pairingId", relay_id)];
-    if relay_url != config::DEFAULT_RELAY_URL {
-        params.push(("relayUrl", relay_url));
-    }
-    reqwest::Url::parse_with_params("agentdeck://connect", params)
-        .expect("valid pairing URI")
-        .into()
 }
 
 async fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status, Option<u32>)>) {
@@ -319,19 +309,11 @@ async fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status
     if let Some(features) = &config.features {
         ui::kv("Features", features.join(", "));
     }
-    if let Some(pairing_id) = config.pairing_id() {
-        ui::kv("Pairing ID", ui::cyan(pairing_id));
-        println!();
-        let uri = pairing_uri(pairing_id, config.relay_url());
-        if let Err(error) = qr2term::print_qr(&uri) {
-            tracing::debug!("Cannot print QR code: {error}");
-            ui::kv("URI", uri);
-        }
-        println!();
-        ui::print_security_warning();
+    if config.pairing_id().is_some() {
+        ui::kv("Pairing", ui::dim("hidden; run `agentdeckd pair` to show"));
     } else {
         ui::kv(
-            "Pairing ID",
+            "Pairing",
             ui::dim("not initialized; run `agentdeckd start`"),
         );
     }
@@ -394,6 +376,7 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
 
     tracing::info!("Starting AgentDeck daemon v{}", env!("CARGO_PKG_VERSION"));
 
+    let was_uninitialized = DaemonConfig::read(paths)?.pairing_id().is_none();
     let config = DaemonConfig::load_or_init(paths, options)?;
     render_skills::init_features(config.features.clone());
     let _awake_monitor = awake::Monitor::start(paths)?;
@@ -410,7 +393,16 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
 
     print_daemon_info(&config, None).await;
 
-    shutdown_signal().await?;
+    let interrupted = if was_uninitialized && options.relay_id.is_none() && pair::is_interactive() {
+        pair::show_interactive(paths, &config, pair::DEFAULT_TIMEOUT_SECS).await?
+            == pair::PairOutcome::Interrupted
+    } else {
+        false
+    };
+
+    if !interrupted {
+        shutdown_signal().await?;
+    }
     println!("\n{}", ui::dim("Shutting down AgentDeck daemon..."));
     tracing::info!("Shutting down AgentDeck daemon...");
     service.shutdown().await;
@@ -465,10 +457,14 @@ async fn async_main() -> Result<()> {
                      change its settings"
                 );
             }
+            let was_uninitialized = DaemonConfig::read(&paths)?.pairing_id().is_none();
             let config = DaemonConfig::load_or_init(&paths, &options)?;
             daemon::start_daemon()?;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             print_daemon_info(&config, None).await;
+            if was_uninitialized && options.relay_id.is_none() && pair::is_interactive() {
+                let _ = pair::show_interactive(&paths, &config, pair::DEFAULT_TIMEOUT_SECS).await?;
+            }
         }
         Some(Commands::Stop) => {
             daemon::stop_daemon()?;
@@ -488,8 +484,15 @@ async fn async_main() -> Result<()> {
             ui::success(
                 "Reset complete. Cleared local connection state, logs and temporary downloads.",
             );
-            println!("Pair your devices again using the Pairing ID and Relay URL below.\n");
+            println!("Pair your devices again with `agentdeckd pair`.\n");
             print_daemon_status(&paths).await?;
+            if options.relay_id.is_none() && pair::is_interactive() {
+                let config = DaemonConfig::read(&paths)?;
+                let _ = pair::show_interactive(&paths, &config, pair::DEFAULT_TIMEOUT_SECS).await?;
+            }
+        }
+        Some(Commands::Pair { timeout, json }) => {
+            pair::run_command(&paths, timeout, json).await?;
         }
         Some(Commands::Awake { mode }) => {
             awake::run_command(&paths, mode).await?;
@@ -536,16 +539,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pairing_uri_includes_custom_relay_only() {
-        assert_eq!(
-            pairing_uri("adk1_abc", config::DEFAULT_RELAY_URL),
-            "agentdeck://connect?pairingId=adk1_abc"
-        );
-        assert_eq!(
-            pairing_uri("adk1_abc", "wss://relay.example/ws?a=1"),
-            "agentdeck://connect?pairingId=adk1_abc&relayUrl=wss%3A%2F%2Frelay.example%2Fws%3Fa%\
-             3D1"
-        );
+    fn pair_command_parses() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "pair"]).unwrap().command,
+            Some(Commands::Pair {
+                timeout: pair::DEFAULT_TIMEOUT_SECS,
+                json: false,
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "pair", "--timeout", "60"])
+                .unwrap()
+                .command,
+            Some(Commands::Pair {
+                timeout: 60,
+                json: false,
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "pair", "--timeout", "0", "--json"])
+                .unwrap()
+                .command,
+            Some(Commands::Pair {
+                timeout: 0,
+                json: true,
+            })
+        ));
     }
 
     #[test]
@@ -753,7 +772,7 @@ mod tests {
             assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", url]).is_err());
         }
 
-        for command in ["stop", "status", "agent", "awake"] {
+        for command in ["stop", "pair", "status", "agent", "awake"] {
             let help = Cli::try_parse_from(["agentdeckd", command, "--help"]).unwrap_err();
             assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
             assert!(!help.to_string().contains("--relay-url"));
@@ -920,11 +939,8 @@ mod tests {
         assert_eq!(running["status"], "running");
         assert_eq!(running["pid"], pid);
         assert_eq!(running["relayUrl"], "wss://relay.example/ws");
-        assert_eq!(running["pairingId"], "adk1_test");
-        assert_eq!(
-            running["pairingUri"],
-            "agentdeck://connect?pairingId=adk1_test&relayUrl=wss%3A%2F%2Frelay.example%2Fws"
-        );
+        assert!(running.get("pairingId").is_none());
+        assert!(running.get("pairingUri").is_none());
         assert_eq!(running["features"], serde_json::json!(["basic"]));
         assert_eq!(
             running["awake"],
