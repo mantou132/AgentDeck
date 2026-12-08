@@ -511,3 +511,177 @@ test('enabling a skill with a prerequisite enables both and pending creation wai
     true,
   );
 });
+
+test('foreground and online skip reconnect backoff while reconnecting, but ignore hidden and preempted', async () => {
+  const fixture = documentFixture();
+  await fixture.connect();
+  fixture.sockets.at(-1).close();
+  await fixture.advance(1000);
+  fixture.sockets.at(-1).close();
+  await tick();
+  assert.equal(fixture.app.agentdeckStore.connection, 'reconnecting');
+  assert.equal(fixture.sockets.length, 2);
+
+  fixture.document.visibilityState = 'hidden';
+  fixture.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(fixture.sockets.length, 2, 'hidden does not trigger reconnect');
+
+  fixture.document.visibilityState = 'visible';
+  fixture.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(fixture.sockets.length, 3, 'visible skips backoff wait');
+
+  fixture.sockets.at(-1).close();
+  await tick();
+  assert.equal(fixture.app.agentdeckStore.connection, 'reconnecting');
+  fixture.window.dispatchEvent(new Event('online'));
+  await tick();
+  assert.equal(fixture.sockets.length, 4, 'online skips backoff wait');
+
+  fixture.sockets.at(-1).open();
+  await fixture.settleHost();
+  fixture.sockets.at(-1).frame({ type: 'error', message: 'connection_replaced: another tab' });
+  await tick();
+  assert.equal(fixture.app.agentdeckStore.connection, 'preempted');
+  fixture.window.dispatchEvent(new Event('online'));
+  fixture.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(fixture.sockets.length, 4, 'preempted does not auto-reconnect on resume');
+});
+
+test('timed-out peer_attach retries with backoff when host is online, and stops if host goes offline', async () => {
+  const fixture = documentFixture();
+  fixture.heldMethods.add('peer_attach');
+  await fixture.app.startApp();
+  fixture.sockets.at(-1).open(['host']);
+  await fixture.settleHost();
+  assert.equal(attaches(fixture), 1);
+
+  await fixture.advance(10_000);
+  assert.equal(fixture.app.agentdeckStore.connection, 'unavailable');
+  await fixture.advance(2999);
+  assert.equal(attaches(fixture), 1);
+  await fixture.advance(1);
+  assert.equal(fixture.app.agentdeckStore.connection, 'attaching');
+  assert.equal(attaches(fixture), 2);
+
+  await fixture.advance(10_000);
+  assert.equal(fixture.app.agentdeckStore.connection, 'unavailable');
+  // Second backoff is 6s; host leaving cancels the pending retry.
+  fixture.sockets.at(-1).frame({ type: 'peer_disconnected', device_id: 'host' });
+  await tick();
+  await fixture.advance(30_000);
+  assert.equal(attaches(fixture), 2, 'offline host cancels pending attach retry');
+
+  // Resume while host is explicitly offline does not send peer_attach.
+  fixture.window.dispatchEvent(new Event('online'));
+  fixture.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(attaches(fixture), 2);
+
+  // Host coming back online resets backoff and attaches cleanly.
+  fixture.heldMethods.clear();
+  fixture.sockets.at(-1).frame({ type: 'peer_connected', device_id: 'host' });
+  await fixture.settleHost();
+  assert.equal(fixture.app.agentdeckStore.connection, 'connected');
+  assert.equal(attaches(fixture), 3);
+});
+
+test('resume immediately retries timed-out peer_attach; without presence automatic retries are bounded', async () => {
+  const fixture = documentFixture();
+  fixture.heldMethods.add('peer_attach');
+  await fixture.connect();
+  assert.equal(attaches(fixture), 1);
+
+  await fixture.advance(10_000);
+  assert.equal(fixture.app.agentdeckStore.connection, 'unavailable');
+  // Resume retries immediately without waiting for the 3s timer.
+  fixture.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(fixture.app.agentdeckStore.connection, 'attaching');
+  assert.equal(attaches(fixture), 2);
+
+  // Without presence, automatic retries stop after 3 attempts (3s, 6s, 12s).
+  await fixture.advance(10_000);
+  await fixture.advance(3_000);
+  assert.equal(attaches(fixture), 3);
+  await fixture.advance(10_000);
+  await fixture.advance(6_000);
+  assert.equal(attaches(fixture), 4);
+  await fixture.advance(10_000);
+  await fixture.advance(12_000);
+  assert.equal(attaches(fixture), 5);
+  await fixture.advance(10_000);
+  await fixture.advance(60_000);
+  assert.equal(attaches(fixture), 5, 'bounded automatic retries without presence');
+
+  // Succeeding on resume connects normally.
+  fixture.heldMethods.clear();
+  fixture.window.dispatchEvent(new Event('online'));
+  await fixture.settleHost();
+  assert.equal(fixture.app.agentdeckStore.connection, 'connected');
+});
+
+test('invalidated in-flight peer_attach is withdrawn from outbox instead of replayed on reconnect', async () => {
+  const fixture = documentFixture();
+  fixture.heldMethods.add('peer_attach');
+  await fixture.app.startApp();
+  fixture.sockets.at(-1).open(['host']);
+  await fixture.settleHost();
+  const firstAttach = fixture.requests.find((request) => request.payload.method === 'peer_attach');
+  assert.equal(outbox(fixture).length, 1);
+
+  // Host replaces its connection: old attach is withdrawn before the new attach is sent.
+  fixture.sockets.at(-1).frame({ type: 'peer_connected', device_id: 'host', replaced: true });
+  await tick();
+  assert.equal(
+    outbox(fixture).some((item) => item.payload.id === firstAttach.payload.id),
+    false,
+    'superseded attach is withdrawn from outbox',
+  );
+  assert.equal(outbox(fixture).length, 1);
+
+  // Relay drops mid-attach: in-flight attach is withdrawn so reconnect does not replay it alongside the fresh attach.
+  const secondAttach = fixture.requests.at(-1);
+  fixture.sockets.at(-1).close();
+  await tick();
+  assert.equal(
+    outbox(fixture).some((item) => item.payload.id === secondAttach.payload.id),
+    false,
+    'dropped attach is withdrawn on disconnect',
+  );
+});
+
+test('Relay handshake timeout avoids disconnected flicker and backs off retries', async () => {
+  const fixture = documentFixture();
+  fixture.app.startApp();
+  const states = [];
+  const off = fixture.transport.addTransportMessageHandler((message) => {
+    if (message.type === 'connection') states.push(message.connection);
+  });
+  await fixture.advance(10_000);
+  assert.deepEqual(states, ['reconnecting'], 'timeout transitions straight to reconnecting');
+
+  await fixture.advance(1_000);
+  assert.equal(fixture.sockets.length, 2, 'first retry after 1s');
+
+  await fixture.advance(10_000);
+  await fixture.advance(1_999);
+  assert.equal(fixture.sockets.length, 2, 'second retry backs off to 2s');
+  await fixture.advance(1);
+  assert.equal(fixture.sockets.length, 3);
+  off();
+});
+
+test('startTransport with the same relayId applies updated options on reconnect', async () => {
+  const fixture = documentFixture();
+  await fixture.connect();
+  const updatedSkills = { hash: 'v2', enabled: ['chart'], groups: [], load: async () => ({ hash: 'v2', files: {} }) };
+  fixture.transport.startTransport(fixture.app.agentdeckStore.settings.relayId, { skills: updatedSkills });
+  await tick();
+  fixture.sockets.at(-1).open();
+  await fixture.settleHost();
+  const lastAttach = fixture.requests.findLast((request) => request.payload.method === 'peer_attach');
+  assert.equal(lastAttach.payload.params.skills.hash, 'v2');
+});

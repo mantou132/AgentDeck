@@ -168,6 +168,16 @@ export class RpcPeer {
     for (const id of this.#pending.keys()) this.#takePending(id)?.reject(error);
   };
 
+  /** Fails a single pending call at once and runs `#onTimeout` so callers can withdraw it from the outbox. */
+  cancel = (id: RpcId, error: Error) => {
+    const pending = this.#takePending(id);
+    if (!pending) return;
+    pending.reject(error);
+    Promise.resolve()
+      .then(() => this.#onTimeout?.(id))
+      .catch(console.error);
+  };
+
   /** Fails timed calls at once and runs `#onTimeout` so callers (e.g. Relay outbox) can withdraw them. */
   rejectTimed = (error: Error) => {
     for (const [id, pending] of this.#pending) {

@@ -16,6 +16,9 @@ import { i18n } from 'src/i18n';
 
 /** Sent before the host counts as connected. */
 const HANDSHAKE_METHODS = new Set(['peer_attach', 'skills_install']);
+const ATTACH_RETRY_MIN_MS = 3_000;
+const ATTACH_RETRY_MAX_MS = 30_000;
+const ATTACH_RETRY_MAX_WITHOUT_PRESENCE = 3;
 
 type HostSyncOptions = {
   metadataOnly: boolean;
@@ -218,10 +221,12 @@ class HostSessionManager {
     return this.#fcmToken;
   }
 
-  invalidate(): void {
+  invalidate(): RpcId | undefined {
+    const id = this.#attachId;
     this.#attachVersion++;
     this.#attaching = undefined;
     this.#attachId = undefined;
+    return id;
   }
 
   reset(): void {
@@ -327,8 +332,11 @@ class AgentTransport {
   #codec: RelayCodec | undefined;
   #outboxStore: RpcOutboxStore | undefined;
 
-  #connectTimer: ReturnType<typeof setTimeout> | undefined;
-  #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #unavailableReason: 'host_offline' | 'attach_failed' | undefined;
+  #attachRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  #attachRetryDelay = ATTACH_RETRY_MIN_MS;
+  #attachRetryAttempts = 0;
+  #unbindResume: (() => void) | undefined;
 
   constructor() {
     this.agentApi = new AgentApi(
@@ -399,6 +407,7 @@ class AgentTransport {
 
   #emitConnection(connection: ConnectionState, error = '') {
     this.#connectionState = connection;
+    if (connection !== 'unavailable') this.#unavailableReason = undefined;
     const host = connection === 'connected' ? this.hostSession : undefined;
     this.dispatchMessage({
       type: 'connection',
@@ -446,9 +455,88 @@ class AgentTransport {
     return this.#relayClient?.peers !== undefined;
   }
 
+  #hostMayBeOnline(): boolean {
+    return !this.hasPresence || (this.#relayClient?.peers?.size ?? 0) > 0;
+  }
+
+  #clearAttachRetry(resetBackoff = false) {
+    clearTimeout(this.#attachRetryTimer);
+    this.#attachRetryTimer = undefined;
+    if (resetBackoff) {
+      this.#attachRetryDelay = ATTACH_RETRY_MIN_MS;
+      this.#attachRetryAttempts = 0;
+    }
+  }
+
+  #scheduleAttachRetry(client: RelayClient, relayId: string) {
+    this.#clearAttachRetry();
+    if (this.#relayClient !== client || this.#currentRelayId !== relayId || !this.#relayConnected) return;
+    if (!this.#hostMayBeOnline()) return;
+    if (!this.hasPresence && this.#attachRetryAttempts >= ATTACH_RETRY_MAX_WITHOUT_PRESENCE) return;
+    const delay = this.#attachRetryDelay;
+    this.#attachRetryDelay = Math.min(delay * 2, ATTACH_RETRY_MAX_MS);
+    this.#attachRetryAttempts++;
+    this.#attachRetryTimer = setTimeout(() => {
+      this.#attachRetryTimer = undefined;
+      if (this.#relayClient === client && this.#relayConnected && this.#hostMayBeOnline()) {
+        this.syncHostConnection();
+      }
+    }, delay);
+  }
+
+  #invalidateAttach() {
+    const id = this.hostSession.invalidate();
+    if (id !== undefined) {
+      this.agentApi.cancel(id, new Error(i18n.get('error.remoteNotConnectedRetry')));
+    }
+  }
+
+  #handleResume = () => {
+    if (!this.#relayClient) return;
+    if (this.#connectionState === 'reconnecting') {
+      this.reconnect(false);
+      return;
+    }
+    if (this.#connectionState === 'unavailable') {
+      if (this.#relayConnected) {
+        if (this.#unavailableReason === 'attach_failed' && this.#hostMayBeOnline()) {
+          this.#clearAttachRetry(true);
+          this.syncHostConnection();
+        }
+      } else {
+        this.reconnect(false);
+      }
+    }
+  };
+
+  #bindResume() {
+    this.#unbindResume?.();
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.#handleResume();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.#handleResume);
+    }
+    this.#unbindResume = () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', this.#handleResume);
+      }
+    };
+  }
+
   /** The host left the Relay: requests sent to it now get no reply, so fail them instead of waiting. */
   #hostOffline() {
-    this.hostSession.invalidate();
+    this.#clearAttachRetry(true);
+    this.#invalidateAttach();
+    this.#unavailableReason = 'host_offline';
     this.#emitConnection('unavailable', i18n.get('error.hostOffline'));
     this.agentApi.rejectTimed(new Error(i18n.get('error.hostOffline')));
   }
@@ -456,13 +544,22 @@ class AgentTransport {
   syncHostConnection(metadataOnly = false): Promise<void> {
     if (!this.#relayConnected) return Promise.resolve();
     if (this.hostSession.attaching) return this.hostSession.attaching;
+    const client = this.#relayClient;
+    const relayId = this.#currentRelayId;
+    if (!client) return Promise.resolve();
+    this.#clearAttachRetry();
     const skills = this.#currentOptions?.skills;
     return this.hostSession.sync({
       metadataOnly: metadataOnly && this.#connectionState === 'connected',
       deviceId: this.getDeviceId(),
       skills,
       agentApi: this.agentApi,
-      onStateChange: (state, error) => this.#emitConnection(state, error),
+      onStateChange: (state, error) => {
+        if (state === 'unavailable') this.#unavailableReason = 'attach_failed';
+        this.#emitConnection(state, error);
+        if (state === 'connected') this.#clearAttachRetry(true);
+        else if (state === 'unavailable') this.#scheduleAttachRetry(client, relayId);
+      },
       // The token or the skills may have changed while this attach was on its way.
       onSynced: (sentToken) => {
         const changed = this.hostSession.fcmToken !== sentToken || this.#currentOptions?.skills !== skills;
@@ -474,7 +571,9 @@ class AgentTransport {
   start(relayId: string, options?: TransportOptions) {
     if (!isPairingId(relayId)) return;
     const sameRelay = (this.#currentOptions?.relayUrl || '') === (options?.relayUrl || '');
-    if (this.#relayClient && this.#currentRelayId === relayId && sameRelay) {
+    const sameDevice = this.#currentDeviceId === options?.deviceId;
+    if (this.#relayClient && this.#currentRelayId === relayId && sameRelay && sameDevice) {
+      this.#currentOptions = options;
       this.reconnect(true);
       return;
     }
@@ -529,7 +628,8 @@ class AgentTransport {
       onPeerConnected: () => {
         if (this.#relayClient !== client || !this.#relayConnected) return;
         // A new host connection, also one replacing a stale socket, may have dropped an earlier attach.
-        this.hostSession.invalidate();
+        this.#clearAttachRetry(true);
+        this.#invalidateAttach();
         this.syncHostConnection();
       },
       onPeerDisconnected: () => {
@@ -538,7 +638,6 @@ class AgentTransport {
       },
       onStateChange: (connection, error = '') => {
         if (this.#relayClient !== client) return;
-        clearTimeout(this.#connectTimer);
         if (connection === 'connected') {
           this.#relayConnected = true;
           // Without presence (`peers` undefined) the attach itself finds out whether the host is online.
@@ -547,40 +646,24 @@ class AgentTransport {
           return;
         }
         this.#relayConnected = false;
-        this.hostSession.invalidate();
+        this.#clearAttachRetry(true);
+        this.#invalidateAttach();
         if (connection === 'preempted') {
-          clearTimeout(this.#retryTimer);
           this.hostSession.peerId = undefined;
           this.agentApi.rejectAll(new Error(i18n.get('error.relayPreempted')));
         }
-        this.#emitConnection(connection, error || (connection === 'preempted' ? i18n.get('error.relayPreempted') : ''));
+        const message =
+          error === 'Relay connection timed out'
+            ? i18n.get('error.relayTimeout')
+            : error || (connection === 'preempted' ? i18n.get('error.relayPreempted') : '');
+        this.#emitConnection(connection, message);
         // After the state change, so callers already see the reconnection when their call fails.
         this.agentApi.rejectEphemeral(new Error(i18n.get('error.remoteNotConnectedRetry')));
-        if (connection === 'connecting') {
-          this.#connectTimer = setTimeout(() => {
-            if (this.#relayClient !== client || this.#relayConnected) return;
-            client.close();
-            this.#emitConnection('reconnecting', i18n.get('error.relayTimeout'));
-            this.#scheduleRetry(client, relayId);
-          }, 10_000);
-        }
       },
     });
 
-    const rawConnect = client.connect.bind(client);
-    client.connect = async (connectOptions?: { ackHead?: boolean }) => {
-      clearTimeout(this.#retryTimer);
-      try {
-        await rawConnect(connectOptions);
-      } catch (error) {
-        if (this.#relayClient !== client) return;
-        clearTimeout(this.#connectTimer);
-        this.#emitConnection('reconnecting', error instanceof Error ? error.message : String(error));
-        this.#scheduleRetry(client, relayId);
-      }
-    };
-
     this.#relayClient = client;
+    this.#bindResume();
     client.connect({ ackHead: options?.ackHead });
   }
 
@@ -604,35 +687,29 @@ class AgentTransport {
     await this.agentApi.dispatch(message);
   }
 
-  #scheduleRetry(client: RelayClient, relayId: string) {
-    clearTimeout(this.#retryTimer);
-    if (!this.#relayClient || this.#currentRelayId !== relayId) return;
-    this.#retryTimer = setTimeout(() => {
-      if (this.#relayClient === client) client.connect();
-    }, 3000);
-  }
-
   reconnect(force = false) {
+    this.#clearAttachRetry(true);
     if (!this.#relayClient) {
       if (isPairingId(this.#currentRelayId)) this.start(this.#currentRelayId, this.#currentOptions);
       return;
     }
-    if (force) this.#relayClient.close();
-    // No `ackHead`: one requested at start stays until a connection opens, where the client clears it.
-    this.#relayClient.connect();
+    // No `ackHead`: one requested at start stays until a connection receives `ready`, where the client clears it.
+    this.#relayClient.reconnect(force);
   }
 
   close() {
     const previous = this.#relayClient;
     this.#relayClient = undefined;
+    this.#unbindResume?.();
+    this.#unbindResume = undefined;
     this.#outboxStore?.dispose();
     this.#outboxStore = undefined;
     this.#codec = undefined;
     this.#relayConnected = false;
+    this.#unavailableReason = undefined;
     this.#currentDeviceId = undefined;
     this.hostSession.reset();
-    clearTimeout(this.#connectTimer);
-    clearTimeout(this.#retryTimer);
+    this.#clearAttachRetry(true);
     previous?.close();
     this.agentApi.rejectAll(new Error(i18n.get('error.relayClosed')));
     this.#emitConnection('disconnected');
