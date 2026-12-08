@@ -39,6 +39,22 @@ enum ProbeOutcome {
     Fallback,
 }
 
+pub(super) fn pi_needs_login() -> bool {
+    let pi_dir = dirs::home_dir().map(|h| h.join(".pi").join("agent"));
+    if let Some(dir) = pi_dir {
+        if dir.join("models.json").is_file() {
+            return false;
+        }
+        if let Ok(raw) = std::fs::read_to_string(dir.join("auth.json"))
+            && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&raw)
+            && !map.is_empty()
+        {
+            return false;
+        }
+    }
+    !std::env::vars().any(|(k, v)| k.ends_with("_API_KEY") && !v.trim().is_empty())
+}
+
 pub(super) async fn opencode_needs_login() -> bool {
     let Ok(Ok(command)) = tokio::task::spawn_blocking(|| {
         prepare_agent_command(catalog::agent_candidate("opencode")?, &|| {})

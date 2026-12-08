@@ -1223,7 +1223,9 @@ impl AgentSessionManager {
             capabilities,
             ..
         } = self.runtime(agent).connection().await?;
-        if agent == "opencode" && login::opencode_needs_login().await {
+        if (agent == "opencode" && login::opencode_needs_login().await)
+            || (agent == "pi-acp" && login::pi_needs_login())
+        {
             return Err(agent_client_protocol::Error::auth_required().into());
         }
         let session_skills_supported = capabilities

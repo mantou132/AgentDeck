@@ -191,6 +191,8 @@ impl RemoteLoginManager {
                 program: prepared.program.clone(),
                 args,
             })
+        } else if agent == "pi-acp" {
+            RemotePlan::CliOnly
         } else if methods.is_empty() {
             (agent == "cursor")
                 .then(|| fallback_cli_login(agent, &prepared))
