@@ -96,47 +96,20 @@ export const openDeviceCodeSheet = ({
 
 export const openSecretInputSheet = ({ title, description, placeholder, submitLabel }: SecretInputSheetOptions) => {
   return new Promise<string | undefined>((resolve) => {
-    let value = '';
-    const submit = (event?: Event) => {
-      event?.preventDefault();
-      const trimmed = value.trim();
-      if (!trimmed) return;
-      resolve(trimmed);
-      result.sheet.close(null);
-    };
     const result = Sheet.open({
       maskClosable: true,
       header: title,
       body: html`
-        <form class="flex flex-col gap-4" @submit=${submit}>
-          <p class="m-0 text-xs leading-relaxed text-describe">${description}</p>
-          <input
-            type="password"
-            class="box-border h-11 w-full rounded-xl border border-border-strong bg-bg px-3.5 font-mono text-sm text-highlight outline-none placeholder:text-disabled"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            placeholder=${placeholder ?? i18n.get('login.apiKeyPlaceholder')}
-            @input=${(event: InputEvent) => {
-              value = (event.target as HTMLInputElement).value;
-            }}
-          />
-          <div class="flex gap-2">
-            <button
-              type="submit"
-              class="flex-1 cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              ${submitLabel ?? i18n.get('login.action')}
-            </button>
-            <button
-              type="button"
-              class="cursor-pointer rounded-xl border border-border bg-bg-light px-4 py-2.5 text-sm font-semibold text-describe"
-              @click=${() => result.sheet.close(null)}
-            >
-              ${i18n.get('global.cancel')}
-            </button>
-          </div>
-        </form>
+        <deck-secret-input-form
+          .description=${description}
+          .placeholder=${placeholder}
+          .submitLabel=${submitLabel}
+          @submit-value=${({ detail }: CustomEvent<string>) => {
+            resolve(detail);
+            result.sheet.close(null);
+          }}
+          @cancel=${() => result.sheet.close(null)}
+        ></deck-secret-input-form>
       `,
     });
     result.finally(() => resolve(undefined));

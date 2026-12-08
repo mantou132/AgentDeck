@@ -8,7 +8,7 @@ import { hapticWarning } from 'src/lib/haptics';
 import { openAttachment } from 'src/navigation';
 import { style } from 'src/pages/session';
 import { cancelSubagent, getSession } from 'src/state/sessions';
-import { getMessages, getRuntime, messagesStore, sessionsStore } from 'src/state/store';
+import { agentdeckStore, getMessages, getRuntime, messagesStore, sessionsStore } from 'src/state/store';
 import { resolvePermission } from 'src/state/user-input';
 import { icons } from 'src/styles/icons';
 
@@ -19,6 +19,7 @@ import { icons } from 'src/styles/icons';
  */
 @customElement('agentdeck-subagent-page')
 @adoptedStyle(style)
+@connectStore(agentdeckStore)
 @connectStore(sessionsStore)
 @connectStore(messagesStore)
 export class AgentDeckSubagentPageElement extends GemElement {
@@ -91,7 +92,8 @@ export class AgentDeckSubagentPageElement extends GemElement {
           <button
             v-if=${active && !!subagent?.cancellable}
             type="button"
-            class="mx-auto mt-2 flex min-h-11 w-full max-w-[760px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-bg-light text-sm font-semibold text-negative active:scale-[0.98]"
+            class="mx-auto mt-2 flex min-h-11 w-full max-w-[760px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-bg-light text-sm font-semibold text-negative active:scale-[0.98] disabled:cursor-default disabled:opacity-45 disabled:active:scale-100"
+            ?disabled=${agentdeckStore.connection !== 'connected'}
             @click=${() => {
               hapticWarning();
               cancelSubagent(this.sessionId, this.subagentId);

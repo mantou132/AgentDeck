@@ -14,6 +14,7 @@ import {
   getElicitationContent,
   getElicitationQuestions,
 } from 'src/session/elicitation';
+import { agentdeckStore } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 
 const button =
@@ -25,6 +26,7 @@ const isSelected = (value: ElicitationValue | undefined, choice: ElicitationChoi
 /** Form elicitation (e.g. Claude's `AskUserQuestion`) in the timeline; once it has a response only the questions and answers remain. */
 @customElement('deck-elicitation')
 @adoptedStyle(blockContainer)
+@connectStore(agentdeckStore)
 export class DeckElicitationElement extends GemElement {
   @property elicitation?: Elicitation;
   @emitter respond: Emitter<ElicitationResponse>;
@@ -152,6 +154,7 @@ export class DeckElicitationElement extends GemElement {
     const { request, response } = this.elicitation;
     if (response) return this.#renderAnswered();
     const content = getElicitationContent(this.#questions, this.#state.draft);
+    const disconnected = agentdeckStore.connection !== 'connected';
     return html`
       <section class="overflow-hidden rounded-2xl border border-notice/70 bg-bg-light">
         <div class="flex flex-col gap-4 px-4 pt-3 pb-3.5">
@@ -160,12 +163,16 @@ export class DeckElicitationElement extends GemElement {
           ${this.#questions.map(this.#renderQuestion)}
         </div>
         <footer class="flex gap-2 border-t border-border px-3 py-2.5">
-          <button class="${button} border-border bg-bg-light text-describe" @click=${() => this.respond({ action: 'decline' })}>
+          <button
+            class="${button} border-border bg-bg-light text-describe"
+            ?disabled=${disconnected}
+            @click=${() => this.respond({ action: 'decline' })}
+          >
             ${i18n.get('elicitation.skip')}
           </button>
           <button
             class="${button} border-primary bg-primary text-white"
-            ?disabled=${!content}
+            ?disabled=${disconnected || !content}
             @click=${() => content && this.respond({ action: 'accept', content })}
           >
             ${i18n.get('elicitation.submit')}

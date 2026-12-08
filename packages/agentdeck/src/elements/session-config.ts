@@ -8,11 +8,15 @@ import { type ConfigSelect, getConfigSelects, isModelSelect } from 'src/session/
 import { changeSessionConfig } from 'src/state/config-options';
 import { isSplitView } from 'src/state/layout';
 import { getSession } from 'src/state/sessions';
-import { getRuntime, sessionsStore } from 'src/state/store';
+import { agentdeckStore, getRuntime, sessionsStore } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, sheetCellGroupStyle, sheetPageStyle } from 'src/styles/theme';
 
 const style = css`
+  .choices.disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
   .choice-description {
     overflow: hidden;
     color: ${agentDeckTheme.describeColor};
@@ -28,6 +32,7 @@ const style = css`
 @adoptedStyle(sheetPageStyle)
 @adoptedStyle(sheetCellGroupStyle)
 @adoptedStyle(style)
+@connectStore(agentdeckStore)
 @connectStore(sessionsStore)
 export class DeckSessionConfigElement extends GemElement {
   @property sessionId = '';
@@ -35,6 +40,14 @@ export class DeckSessionConfigElement extends GemElement {
 
   get #selects() {
     return getConfigSelects(getRuntime(this.sessionId).options);
+  }
+
+  get #canChange() {
+    const session = getSession(this.sessionId);
+    if (!session) return false;
+    if (session.pendingCreation) return true;
+    const runtime = getRuntime(this.sessionId);
+    return agentdeckStore.connection === 'connected' && runtime.load === 'loaded' && Boolean(runtime.subscribed);
   }
 
   #change = (select: ConfigSelect, value: string) => {
@@ -54,24 +67,28 @@ export class DeckSessionConfigElement extends GemElement {
   #description = ({ name, description }: ConfigChoice) =>
     description?.startsWith(`${name} · `) ? description.slice(name.length + 3) : description;
 
-  #renderChoices = (select: ConfigSelect) => html`
-    <tap-cell-group
-      class="choices"
-      aria-label=${select.name}
-      .items=${select.choices.map((choice) => {
-        const checked = choice.value === select.currentValue;
-        return {
-          label: html`
-            <div>${choice.name}</div>
-            <div v-if=${!!choice.description} class="choice-description">${this.#description(choice)}</div>
-          `,
-          action: false,
-          extra: checked ? html`<tap-use class="check" .element=${icons.check}></tap-use>` : undefined,
-          onClick: () => !checked && this.#change(select, choice.value),
-        };
-      })}
-    ></tap-cell-group>
-  `;
+  #renderChoices = (select: ConfigSelect) => {
+    const canChange = this.#canChange;
+    return html`
+      <tap-cell-group
+        class=${classMap({ choices: true, disabled: !canChange })}
+        aria-label=${select.name}
+        aria-disabled=${String(!canChange)}
+        .items=${select.choices.map((choice) => {
+          const checked = choice.value === select.currentValue;
+          return {
+            label: html`
+              <div>${choice.name}</div>
+              <div v-if=${!!choice.description} class="choice-description">${this.#description(choice)}</div>
+            `,
+            action: false,
+            extra: checked ? html`<tap-use class="check" .element=${icons.check}></tap-use>` : undefined,
+            onClick: canChange ? () => !checked && this.#change(select, choice.value) : undefined,
+          };
+        })}
+      ></tap-cell-group>
+    `;
+  };
 
   @template()
   #render = () => {

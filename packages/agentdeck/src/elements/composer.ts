@@ -526,7 +526,8 @@ export class DeckComposerElement extends GemElement {
               </button>
               <button
                 v-if=${this.pending && !(this.steerable && this.#hasContent)}
-                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-transform duration-150 active:scale-[0.92]"
+                class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
+                ?disabled=${!this.ready}
                 aria-label=${i18n.get('composer.stopAria')}
                 @click=${() => {
                   hapticWarning();
