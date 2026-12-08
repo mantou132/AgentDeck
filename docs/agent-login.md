@@ -50,10 +50,11 @@ The built-in `free` agent does not require sign-in (`login` and `logout` are no-
 
 ## Special cases
 
-Two agents need handling beyond the generic rules:
+Three agents need handling beyond the generic rules:
 
 - **Cursor** (`cursor`) advertises no `authMethods`. Both remote sign-in and `agentdeckd agent login cursor` still run `<binary> login`, and `agentdeckd agent logout cursor` runs `<binary> logout`. Other agents without `authMethods` are never given a guessed subcommand.
 - **Claude Code** (`claude-acp`) bundles the Claude Code CLI behind `--cli`. `agentdeckd agent open claude-acp` adds that flag, and its login arguments (`--cli auth login --claudeai`) are turned into `--cli auth logout` on logout.
+- **OpenCode** (`opencode`) otherwise falls back to free models without returning `AuthRequired`. When `opencode auth list` reports no authenticated providers, the daemon surfaces `AuthRequired` on session listing and remote sign-in runs `opencode auth login opencode --method device` (use `agentdeckd agent login opencode` on the computer to add other providers).
 
 ## Built-in Agent Reference
 
@@ -67,7 +68,7 @@ Use the exact agent ID with `agentdeckd agent login`, `logout`, and `open`:
 | GitHub Copilot | `github-copilot-cli` | Phone browser / Device code | — |
 | Cursor | `cursor` | Phone browser | Uses `cursor-agent login` / `logout` fallback. |
 | Google Antigravity | `antigravity-acp` | Host browser (`browser4agent`) | Uses a localhost OAuth callback; ACP-only (`open` unsupported). |
-| OpenCode | `opencode` | Computer CLI | Works with free models without returning `AuthRequired`, so the app does not show **Sign in**; run `agentdeckd agent login opencode` on the computer to add providers. |
+| OpenCode | `opencode` | Phone browser / Device code | Surfaces `AuthRequired` when no provider is signed in and signs in to the `opencode` provider via device code; run `agentdeckd agent login opencode` on the computer to add other providers. |
 | Qwen Code | `qwen-code` | Computer CLI | If `agentdeckd agent login qwen-code` fails, run `agentdeckd agent open qwen-code` and use `/auth` inside the CLI. |
 | Kimi Code | `kimi-code` | Phone browser | May continue reporting `AuthRequired` if the account has no active subscription. |
 | Junie | `junie` | Host browser (`browser4agent`) | Terminal auth replaces `--acp=true` with `--acp=false`. |

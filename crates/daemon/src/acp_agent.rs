@@ -1223,6 +1223,9 @@ impl AgentSessionManager {
             capabilities,
             ..
         } = self.runtime(agent).connection().await?;
+        if agent == "opencode" && login::opencode_needs_login().await {
+            return Err(agent_client_protocol::Error::auth_required().into());
+        }
         let session_skills_supported = capabilities
             .session_capabilities
             .additional_directories

@@ -39,6 +39,28 @@ enum ProbeOutcome {
     Fallback,
 }
 
+pub(super) async fn opencode_needs_login() -> bool {
+    let Ok(Ok(command)) = tokio::task::spawn_blocking(|| {
+        prepare_agent_command(catalog::agent_candidate("opencode")?, &|| {})
+    })
+    .await
+    else {
+        return false;
+    };
+    let Ok(mut p) = split_prepared_command(&command) else {
+        return false;
+    };
+    p.prefix_args.extend(["auth".into(), "list".into()]);
+    let (program, args) = provision::resolve_program_for_spawn(&p.program, &p.prefix_args);
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args).envs(p.env).stdin(Stdio::null());
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output()).await,
+        Ok(Ok(out)) if out.status.success()
+            && String::from_utf8_lossy(&out.stdout).contains("No authenticated integrations")
+    )
+}
+
 /// Sign into `agent` interactively in the current terminal.
 pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
     if agent == "free" {

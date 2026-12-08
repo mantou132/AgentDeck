@@ -183,7 +183,15 @@ impl RemoteLoginManager {
         .context("agent preparation task failed")??;
         let prepared = split_prepared_command(&command)?;
 
-        let plan = if methods.is_empty() {
+        let plan = if agent == "opencode" {
+            let mut args = prepared.prefix_args.clone();
+            args.extend(["auth", "login", "opencode", "--method", "device"].map(str::to_string));
+            RemotePlan::Terminal(LoginCommand {
+                env: prepared.env.clone(),
+                program: prepared.program.clone(),
+                args,
+            })
+        } else if methods.is_empty() {
             (agent == "cursor")
                 .then(|| fallback_cli_login(agent, &prepared))
                 .flatten()
