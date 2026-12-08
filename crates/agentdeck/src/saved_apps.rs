@@ -22,7 +22,10 @@ use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder, Url, Webview,
-    http::{Request, Response, StatusCode, header::CONTENT_TYPE},
+    http::{
+        Request, Response, StatusCode,
+        header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE},
+    },
     webview::{PageLoadEvent, PageLoadPayload},
 };
 
@@ -703,6 +706,7 @@ fn serve<R: Runtime>(app: &AppHandle<R>, request: &Request<Vec<u8>>) -> Response
     };
     Response::builder()
         .header(CONTENT_TYPE, content_type)
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .body(body)
         .unwrap()
 }
