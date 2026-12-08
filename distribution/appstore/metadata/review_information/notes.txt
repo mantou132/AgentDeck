@@ -2,10 +2,10 @@ PURPOSE AND AUDIENCE
 AgentDeck is a remote client for AI agents (Claude Code, Codex, Cursor, OpenCode and other ACP agents) that run on the user's own computer, connected through our open-source agentdeckd daemon. It is for people who want to start, monitor and approve agent tasks from their phone while away from the keyboard. Agents and code stay on the user's computer; the app only displays and controls them.
 
 HOW TO TEST
-No account or login is required. We keep a demo computer online for review:
+No account or login is required. We keep an isolated sandbox container online for review:
 1. Open AgentDeck and go to Settings → Connect to Remote.
 2. Paste this Pairing ID and tap "Save & Connect": {{PAIRING_ID}}
-3. Choose the "Free" agent, open the "workspace/trip-planner" folder and send a prompt such as "Add Paris to the city list".
+3. Choose the "Free" agent, open the default "/workspace" folder and send any prompt, such as "Create a short markdown checklist for a weekend trip to Paris" or "Open https://example.com in the browser and summarize it".
 Push notifications are sent when an agent finishes a task. Real users install agentdeckd on their computer (npm, Homebrew or Scoop), run "agentdeckd start" and scan the QR code it prints.
 
 EXTERNAL SERVICES

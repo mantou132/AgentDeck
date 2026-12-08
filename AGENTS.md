@@ -16,7 +16,8 @@ monorepo（pnpm workspace + Cargo workspace）：
 - `crates/daemon/`：后台守护服务 `agentdeckd`（CLI、存储布局、Relay 配置、防睡眠、重置），见 [CLAUDE.md](crates/daemon/CLAUDE.md)。
 - `crates/agentdeck/`：Tauri 2 原生入口、配置和 Android / iOS 原生工程。
 - `docs/`：用户专题文档（`skills.md` 内置技能、`agent-login.md` Agent 登录与认证、`cloud-setup.md` 云端无头部署，由 `README.md` 索引）与内部资料（`release.md` 发布流程、`comparison.md` 竞品对比）。
-- `.github/workflows/`：`ci.yml`（push main 与 PR 的全局检查，Rust 跑在 macOS，因 Tauri 需前端产物与系统 WebView）、`release.yml`（Daemon / 扩展发布）、`release-android.yml`、`release-ios.yml`、`bump-packages.yml`。
+- `docker/playground/`：隔离 Playground 容器镜像（`agentdeckd` + `free` agent + `Xvfb` + Chromium + `browser4agent`）。
+- `.github/workflows/`：`ci.yml`（push main 与 PR 的全局检查，Rust 跑在 macOS，因 Tauri 需前端产物与系统 WebView）、`release.yml`（Daemon / 扩展发布）、`release-android.yml`、`release-ios.yml`、`bump-packages.yml`、`docker-playground.yml`（自动构建推送多架构 Playground 镜像到 GHCR）。
 - `biome.json`：格式化与 Lint 配置。
 
 # 全局运行与通信约束
