@@ -7,7 +7,7 @@
 - `src/main.rs`：CLI 与前台运行入口。
 - `src/pair.rs`：`agentdeckd pair`（alternate screen 展示配对二维码与 Pairing ID，超时/按键/新设备连入自动清屏）；首次初始化与 `reset` 在未传 `--pairing-id` 的交互终端下自动进入。
 - `src/app_data.rs`：唯一的本地存储布局定义（`AppPaths` / `AgentPaths`），无文件系统副作用，写入与清理共用同一套路径。
-- `src/config.rs`：Pairing ID、Relay 默认值与 `daemon.json` 持久化。普通启动合并已有配置；`reset` 重建配置但保留 `features`。
+- `src/config.rs`：Pairing ID、Relay 默认值与 `daemon.json` 持久化。普通启动合并已有配置；`reset` 重建配置但保留 `features` 与 `agents`。
 - `src/custom_agents.rs`：`custom_agents.json` 读写与 `agentdeckd agent list/add/remove`（拒绝内置 id `free`，启动 Agent 与 attach 时重读）。
 - `src/daemon.rs`（`daemon/`）：生命周期、单例锁 `daemon.lock`、`reset` 编排与平台自启（LaunchAgent / systemd --user / Windows 计划任务）。**macOS plist 内容未变且已加载时 `start` 不重写、`restart` 用 `launchctl kickstart -k`**（重写会反复弹系统“后台项目已添加”通知）；`stop` 删除 plist。
 - `src/doctor.rs`：`agentdeckd doctor [--json]` 只读脱敏诊断，外部命令与网络探测均带超时且单项隔离。
@@ -20,7 +20,7 @@
   - `login.rs`（`login/{command,remote}.rs`）：CLI `login`/`logout`/`open` 与远端登录 `RemoteLoginManager`（复用 `remote_auth`，成功后重启 `AcpRuntime`）。
   - `session.rs` / `meta.rs`：会话 actor（`(epoch, seq)` 有界事件日志、流式 chunk 合并、多端订阅、后台回合与未作答请求）与主机级元数据 `session_meta.json`（reset 保留）。
   - `catalog.rs` / `provision.rs` / `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。
-- `src/agent_rpc.rs`（`agent_rpc/{files,git,prompt}.rs`）：远端 RPC 入口、`peer_attach`（版本与 `--features` 过滤、返回 `customAgents` 与 `restrictedFeatures`）、文件/Git 接口与 prompt 组装。
+- `src/agent_rpc.rs`（`agent_rpc/{files,git,prompt}.rs`）：远端 RPC 入口、`peer_attach`（版本与 `--features` / `--agents` 过滤、返回 `customAgents`、`allowedAgents` 与 `restrictedFeatures`）、文件/Git 接口与 prompt 组装。
 - `src/relay.rs`（`relay/{codec,encryption}.rs`）与 `src/peer.rs`：单 Relay 连接多设备复用（`remote_peers_v1.json`）、ephemeral 请求追踪、二进制帧编解码与 XChaCha20-Poly1305 + HKDF-SHA256 端到端加密。`handle_with_bytes` 将原始字节放传输层二进制帧（`result.data`，不做 base64）；ACP `AuthRequired` 统一附 `code: "auth_required"` 与 `authMethods`（含建会话与后台回合），供 App 弹出登录引导。
 - `src/push.rs`：FCM 推送（`response_complete` 与 `input_request`；正文由 App 原生本地化，新增类型需同步原生文案；`data.host` 用 Pairing ID 的 SHA-256 前 8 字节，不泄露密钥）。
 - `src/screen_capture.rs`（`screen_capture/{ios,android,browser}.rs`）：单帧、实时推流（静止帧哈希过滤 + `replace_key` 覆盖未发旧帧）与点击输入；`browser:` 通过 rmcp 连 `browser4agent`（`127.0.0.1:39271/mcp`）。Xcode 的 `simctl -` 会写出 `./-` 文件，故 iOS 截图保留短生命周期临时文件。
@@ -39,7 +39,7 @@
   - `_meta.claudeCode` 开启 `promptSuggestions` 并以 `skillOverrides` 关闭 Claude 自带 `dataviz`（与 chart 冲突），Codex 用 `CODEX_CONFIG` 关闭 `visualize`。
   - 子代理按 ACP `unstable_subagents` 归属根会话；`initialize` 附 `_meta["opencode/child-session-updates"]: true` 兼容 OpenCode。
   - 等待权限/问题时暂停空闲计时；定时任务超时拒绝权限时必须选 `reject_once` / `reject_always`（直接取消会让 `claude-agent-acp` 报错）。
-- **reset**：停服持锁后删除 `remote_peers_v1.json`、`logs/`、`agents/*/install/`，轮换 `adk1_` ID，保留已装 Agent、历史与 `--features`。
+- **reset**：停服持锁后删除 `remote_peers_v1.json`、`logs/`、`agents/*/install/`，轮换 `adk1_` ID，保留已装 Agent、历史、`--features` 与 `--agents`。
 
 ## 常用命令
 

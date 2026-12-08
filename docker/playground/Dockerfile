@@ -7,6 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV DISPLAY=:99
 ENV ENABLE_BROWSER=1
 ENV B4A_MAX_TABS=5
+ENV AGENTS=free
 ENV HOME=/home/sandbox
 
 # Core tools, Xvfb virtual screen, Chromium, CJK fonts, Python, Node.js 22, and agentdeckd

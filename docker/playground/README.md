@@ -9,6 +9,7 @@ Published automatically to `ghcr.io/mantou132/agentdeck-playground:latest`.
 - `PAIRING_ID`: Fixed `adk1_...` pairing ID (auto-generated if omitted)
 - `RELAY_URL`: Custom Relay WebSocket URL (optional)
 - `FEATURES`: Comma-separated feature/group allowlist passed to `agentdeckd --features` (optional)
+- `AGENTS`: Comma-separated agent ID allowlist passed to `agentdeckd --agents` (default `free`; set `all` to allow every agent)
 - `ENABLE_BROWSER`: `1` (default) to start `Xvfb` + `Chromium`, `0` for lightweight code-only mode
 - `B4A_MAX_TABS`: Max open Chromium tabs enforced by `browser4agent` via LRU eviction (default `5`)
 - `SCREEN_RES`: Xvfb resolution (default `1280x800x24`)

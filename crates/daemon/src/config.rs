@@ -21,6 +21,8 @@ pub(crate) struct ConfigOptions {
     pub relay_url: Option<String>,
     /// `Some(None)` lifts a saved restriction.
     pub features: Option<Option<Vec<String>>>,
+    /// `Some(None)` lifts a saved restriction.
+    pub agents: Option<Option<Vec<String>>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -32,6 +34,9 @@ pub(crate) struct DaemonConfig {
     /// Features offered to clients (see `features`); unset offers everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
+    /// Agent IDs allowed on this host (`--agents`); unset allows every agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<String>>,
 }
 
 impl DaemonConfig {
@@ -92,6 +97,10 @@ impl DaemonConfig {
             config.features = features.clone();
             changed = true;
         }
+        if let Some(agents) = &options.agents {
+            config.agents = agents.clone();
+            changed = true;
+        }
         if config
             .relay_id
             .as_deref()
@@ -114,6 +123,10 @@ impl DaemonConfig {
             Some(features) => features.clone(),
             None => Self::read(paths).ok().and_then(|config| config.features),
         };
+        let agents = match &options.agents {
+            Some(agents) => agents.clone(),
+            None => Self::read(paths).ok().and_then(|config| config.agents),
+        };
         let config = Self {
             awake: crate::awake::Mode::Never,
             relay_id: Some(
@@ -125,6 +138,7 @@ impl DaemonConfig {
             ),
             relay_url: options.relay_url.clone(),
             features,
+            agents,
         };
         config.save(paths)?;
         Ok(config)
@@ -155,7 +169,7 @@ mod tests {
             &ConfigOptions {
                 relay_id,
                 relay_url,
-                features: None,
+                ..Default::default()
             },
         )
     }
@@ -170,7 +184,7 @@ mod tests {
             &ConfigOptions {
                 relay_id,
                 relay_url,
-                features: None,
+                ..Default::default()
             },
         )
     }

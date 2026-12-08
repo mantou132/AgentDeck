@@ -59,6 +59,11 @@ struct ServiceOptions {
     /// `all` (saved for subsequent starts)
     #[arg(long, value_parser = parse_features)]
     features: Option<FeatureList>,
+
+    /// Comma-separated agent IDs allowed on this host (e.g. `free`), or `all`
+    /// (saved for subsequent starts)
+    #[arg(long, value_parser = parse_agents)]
+    agents: Option<AgentAllowList>,
 }
 
 impl From<ServiceOptions> for ConfigOptions {
@@ -67,6 +72,7 @@ impl From<ServiceOptions> for ConfigOptions {
             relay_id: options.pairing_id,
             relay_url: options.relay_url,
             features: options.features.map(|list| list.0),
+            agents: options.agents.map(|list| list.0),
         }
     }
 }
@@ -74,6 +80,10 @@ impl From<ServiceOptions> for ConfigOptions {
 /// `--features` value; `None` is `all`.
 #[derive(Clone, Debug)]
 struct FeatureList(Option<Vec<String>>);
+
+/// `--agents` value; `None` is `all`.
+#[derive(Clone, Debug)]
+struct AgentAllowList(Option<Vec<String>>);
 
 #[derive(Subcommand, Debug)]
 enum Commands {
@@ -213,6 +223,22 @@ fn parse_features(value: &str) -> std::result::Result<FeatureList, String> {
     Ok(FeatureList(Some(features)))
 }
 
+fn parse_agents(value: &str) -> std::result::Result<AgentAllowList, String> {
+    let agents: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if agents.is_empty() {
+        return Err("expected agent IDs (e.g. `free`), or `all`".into());
+    }
+    if agents.iter().any(|id| id == "all") {
+        return Ok(AgentAllowList(None));
+    }
+    Ok(AgentAllowList(Some(agents)))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StatusOutput {
@@ -226,6 +252,8 @@ struct StatusOutput {
     relay_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     features: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agents: Option<Vec<String>>,
     awake: AwakeStatusOutput,
 }
 
@@ -268,6 +296,7 @@ fn build_status_output(
         pid,
         relay_url,
         features: config.features.clone(),
+        agents: config.agents.clone(),
         awake,
     }
 }
@@ -312,6 +341,9 @@ async fn print_daemon_info(config: &DaemonConfig, status: Option<(daemon::Status
     ui::kv("Relay URL", ui::underline(config.relay_url()));
     if let Some(features) = &config.features {
         ui::kv("Features", features.join(", "));
+    }
+    if let Some(agents) = &config.agents {
+        ui::kv("Agents", agents.join(", "));
     }
     if config.pairing_id().is_some() {
         ui::kv("Pairing", ui::dim("hidden; run `agentdeckd pair` to show"));
@@ -383,6 +415,7 @@ async fn run_daemon(paths: &AppPaths, options: &ConfigOptions) -> Result<()> {
     let was_uninitialized = DaemonConfig::read(paths)?.pairing_id().is_none();
     let config = DaemonConfig::load_or_init(paths, options)?;
     render_skills::init_features(config.features.clone());
+    acp_agent::init_allowed_agents(config.agents.clone());
     let _awake_monitor = awake::Monitor::start(paths)?;
     let relay_id = config.relay_id();
 
@@ -453,7 +486,8 @@ async fn async_main() -> Result<()> {
             let options = ConfigOptions::from(options);
             if (options.relay_id.is_some()
                 || options.relay_url.is_some()
-                || options.features.is_some())
+                || options.features.is_some()
+                || options.agents.is_some())
                 && daemon::InstanceLock::check_running()?.is_some()
             {
                 anyhow::bail!(
@@ -918,6 +952,7 @@ mod tests {
                 relay_id: Some("adk1_test".into()),
                 relay_url: Some("wss://relay.example/ws".into()),
                 features: Some(Some(vec!["basic".into()])),
+                agents: None,
             },
         )
         .unwrap();

@@ -147,6 +147,8 @@ export type PairingRecord = {
   home?: string;
   /** From `custom_agents.json` on the host. */
   customAgents?: AgentInfo[];
+  /** Agent IDs allowed on the host (`agentdeckd --agents`). */
+  allowedAgents?: string[];
   /** Skills the host doesn't offer (`agentdeckd --features`). */
   restrictedFeatures?: string[];
   /** Agent last chosen for this host. */

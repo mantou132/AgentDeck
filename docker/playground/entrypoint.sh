@@ -70,5 +70,6 @@ ARGS=()
 [ -n "${PAIRING_ID:-}" ] && ARGS+=(--pairing-id "${PAIRING_ID}")
 [ -n "${RELAY_URL:-}" ] && ARGS+=(--relay-url "${RELAY_URL}")
 [ -n "${FEATURES:-}" ] && ARGS+=(--features "${FEATURES}")
+[ -n "${AGENTS:-}" ] && ARGS+=(--agents "${AGENTS}")
 
 exec agentdeckd run "${ARGS[@]}"

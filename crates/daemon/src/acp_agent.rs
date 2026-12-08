@@ -37,7 +37,7 @@ mod session;
 #[cfg(test)]
 mod lifecycle_tests;
 
-pub use catalog::custom_agent_list;
+pub use catalog::{allowed_agents, custom_agent_list, init_allowed_agents};
 pub use login::{LoginNotifier, RemoteLoginManager, login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;

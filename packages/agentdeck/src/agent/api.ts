@@ -390,6 +390,8 @@ type PeerAttachResult = {
   hostname?: string;
   home?: string;
   customAgents: AgentInfo[];
+  /** Agent IDs allowed on the host (`agentdeckd --agents`); unset allows all. */
+  allowedAgents?: string[];
   /** The host lacks the declared skills; the client sends them before using the host. */
   skillsMissing?: boolean;
   /** Declared skills the host doesn't offer; old hosts omit it. */

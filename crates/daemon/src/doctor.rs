@@ -579,6 +579,11 @@ fn check_config(
         None => details.push("features: all".into()),
     }
 
+    match &config.agents {
+        Some(agents) => details.push(format!("agents: {}", agents.join(", "))),
+        None => details.push("agents: all".into()),
+    }
+
     details.push(format!("awake: {}", config.awake.summary()));
     if let Some(pid) = running_pid.filter(|pid| *pid > 0)
         && let Some(awake_status) = awake::read_status(paths, pid, config.awake)
@@ -1707,6 +1712,7 @@ mod tests {
                 relay_id: Some(secret.into()),
                 relay_url: Some("wss://relay.example/ws?key=topsecret".into()),
                 features: Some(Some(vec!["basic".into()])),
+                agents: Some(Some(vec!["free".into()])),
             },
         )
         .unwrap();
@@ -1715,6 +1721,7 @@ mod tests {
         assert_eq!(check.status, CheckStatus::Ok);
         assert!(cfg.is_some());
         let serialized = serde_json::to_string(&check).unwrap();
+        assert!(serialized.contains("agents: free"));
         assert!(!serialized.contains(secret));
         assert!(!serialized.contains("topsecret"));
 

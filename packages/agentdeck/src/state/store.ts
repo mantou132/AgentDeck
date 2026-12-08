@@ -102,11 +102,16 @@ export const isConnecting = () => ['connecting', 'reconnecting', 'attaching'].in
 /** Home directory of the current host, remembered from its last handshake. */
 export const hostHome = () => getPairing(agentdeckStore.settings.relayId)?.home;
 
-/** `free`, the host's custom agents remembered from its last handshake, then the other built-in agents. */
+/** `free`, the host's custom agents remembered from its last handshake, then the other built-in agents (filtered by `--agents` when set). */
 export const hostAgents = (relayId = agentdeckStore.settings.relayId) => {
-  const custom = getPairing(relayId)?.customAgents ?? [];
+  const pairing = getPairing(relayId);
+  const custom = pairing?.customAgents ?? [];
   const [free, ...popular] = defaultAgents;
-  return [free, ...custom, ...popular.filter((agent) => !custom.some(({ id }) => id === agent.id))];
+  const all = [free, ...custom, ...popular.filter((agent) => !custom.some(({ id }) => id === agent.id))];
+  const allowed = pairing?.allowedAgents;
+  if (!allowed) return all;
+  const byId = new Map(all.map((agent) => [agent.id, agent]));
+  return allowed.map((id) => byId.get(id) ?? { id, name: id });
 };
 
 /** The current host doesn't offer it (`agentdeckd --features`), or a skill it requires, as remembered from its last handshake. */

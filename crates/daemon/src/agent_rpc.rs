@@ -54,7 +54,7 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, Value) {
     // The client sends this version through `skills_install` before using the
     // host.
     let skills_missing = !render_skills::select(&mut declared);
-    let info = json!({
+    let mut info = json!({
         // Clients compare it against their minimum supported host version.
         "version": env!("CARGO_PKG_VERSION"),
         // Clients label remembered pairings with it.
@@ -66,6 +66,9 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, Value) {
         "skillsMissing": skills_missing,
         "restrictedFeatures": restricted_features,
     });
+    if let Some(allowed_agents) = acp_agent::allowed_agents() {
+        info["allowedAgents"] = json!(allowed_agents);
+    }
     (declared, info)
 }
 

@@ -47,6 +47,7 @@ export type TransportMessage =
       hostname?: string;
       home?: string;
       customAgents?: AgentInfo[];
+      allowedAgents?: string[];
       restrictedFeatures?: string[];
       skillsReady?: boolean;
     }
@@ -156,6 +157,7 @@ class HostSessionManager {
   #hostname: string | undefined;
   #home: string | undefined;
   #customAgents: AgentInfo[] | undefined;
+  #allowedAgents: string[] | undefined;
   #restrictedFeatures: string[] | undefined;
   #skillsReady = false;
   #attachId: RpcId | undefined;
@@ -194,6 +196,10 @@ class HostSessionManager {
 
   get customAgents() {
     return this.#customAgents;
+  }
+
+  get allowedAgents() {
+    return this.#allowedAgents;
   }
 
   get attachId() {
@@ -266,6 +272,7 @@ class HostSessionManager {
         this.#hostname = result.hostname;
         this.#home = result.home;
         this.#customAgents = result.customAgents;
+        this.#allowedAgents = Array.isArray(result.allowedAgents) ? result.allowedAgents : undefined;
         this.#restrictedFeatures = result.restrictedFeatures;
         this.#skillsReady = skillsReady;
         this.#syncedFcmToken = sentToken;
@@ -401,6 +408,7 @@ class AgentTransport {
       hostname: host?.hostname,
       home: host?.home,
       customAgents: host?.customAgents,
+      allowedAgents: host?.allowedAgents,
       restrictedFeatures: host?.restrictedFeatures,
       skillsReady: host?.skillsReady,
     });

@@ -112,7 +112,7 @@ To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeck
 | `agentdeckd agent login/logout/open` | Sign in/out of an ACP agent or launch its interactive CLI |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
 
-Run `agentdeckd --help` for flags (`--pairing-id`, `--relay-url`, `--features`) and subcommands. When using a custom relay (`agentdeckd restart --relay-url wss://...`), scan the QR code from `agentdeckd pair` so the app picks up the relay URL (typing the Pairing ID manually uses the default relay).
+Run `agentdeckd --help` for flags (`--pairing-id`, `--relay-url`, `--features`, `--agents`) and subcommands. When using a custom relay (`agentdeckd restart --relay-url wss://...`), scan the QR code from `agentdeckd pair` so the app picks up the relay URL (typing the Pairing ID manually uses the default relay).
 
 To add an agent from the [ACP registry](https://agentclientprotocol.com/registry) or a custom command:
 
@@ -134,7 +134,7 @@ Push notifications (iOS and Android, for task completion and input requests) are
 
 ## For teams
 
-We're exploring a team edition with a self-hosted relay, SSO, an approved-agent allowlist, audit logs and device management. If your team is interested, email [contact@xianqiao.wang](mailto:contact@xianqiao.wang) and tell us which agents you use and what your security review requires.
+We're exploring a team edition with a self-hosted relay, SSO, audit logs and device management. If your team is interested, email [contact@xianqiao.wang](mailto:contact@xianqiao.wang) and tell us which agents you use and what your security review requires.
 
 ## License
 

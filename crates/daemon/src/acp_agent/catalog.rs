@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -426,7 +426,27 @@ pub(super) fn managed_binary_agent(id: &str) -> &str {
     }
 }
 
+static ALLOWED_AGENTS: OnceLock<Option<Vec<String>>> = OnceLock::new();
+
+pub fn init_allowed_agents(agents: Option<Vec<String>>) {
+    let _ = ALLOWED_AGENTS.set(agents);
+}
+
+pub fn allowed_agents() -> Option<Vec<String>> {
+    ALLOWED_AGENTS.get().and_then(|agents| agents.clone())
+}
+
+fn is_agent_allowed(id: &str) -> bool {
+    match ALLOWED_AGENTS.get().and_then(|agents| agents.as_deref()) {
+        Some(allowed) => allowed.iter().any(|entry| entry == id),
+        None => true,
+    }
+}
+
 pub(super) fn agent_candidate(id: &str) -> Result<AgentCandidate> {
+    if !is_agent_allowed(id) {
+        anyhow::bail!("Agent `{id}` is not allowed on this host");
+    }
     let custom = custom_agents::load_lenient()
         .into_iter()
         .find(|custom| custom.id == id);
@@ -513,6 +533,7 @@ pub fn custom_agent_list() -> Vec<AvailableAgent> {
     let registry = current_registry();
     custom_agents::load_lenient()
         .into_iter()
+        .filter(|custom| is_agent_allowed(&custom.id))
         .map(|custom| AvailableAgent {
             name: custom
                 .name

@@ -72,15 +72,24 @@ const savePairingHistory = (pairingHistory: PairingRecord[]) => {
   agentdeckStore({ pairingHistory });
 };
 
-type HostInfo = Pick<PairingRecord, 'hostname' | 'home' | 'customAgents' | 'restrictedFeatures'>;
+type HostInfo = Pick<PairingRecord, 'hostname' | 'home' | 'customAgents' | 'allowedAgents' | 'restrictedFeatures'>;
 
 /** Moves the connected pairing to the front; keeps the known hostname when an old daemon omits it. */
-const recordPairing = ({ hostname, home, customAgents, restrictedFeatures }: HostInfo) => {
+const recordPairing = ({ hostname, home, customAgents, allowedAgents, restrictedFeatures }: HostInfo) => {
   const { relayId, relayUrl, agent } = agentdeckStore.settings;
   const previous = agentdeckStore.pairingHistory.find((item) => item.relayId === relayId);
   const rest = agentdeckStore.pairingHistory.filter((item) => item !== previous);
   savePairingHistory([
-    { relayId, relayUrl, hostname: hostname || previous?.hostname, home, customAgents, restrictedFeatures, agent },
+    {
+      relayId,
+      relayUrl,
+      hostname: hostname || previous?.hostname,
+      home,
+      customAgents,
+      allowedAgents,
+      restrictedFeatures,
+      agent,
+    },
     ...rest,
   ]);
 };
@@ -101,7 +110,17 @@ const handleTransportMessage = (message: TransportMessage) => {
       break;
     }
     case 'connection': {
-      const { connection, error, hostVersion, hostname, home, customAgents, restrictedFeatures, skillsReady } = message;
+      const {
+        connection,
+        error,
+        hostVersion,
+        hostname,
+        home,
+        customAgents,
+        allowedAgents,
+        restrictedFeatures,
+        skillsReady,
+      } = message;
       agentdeckStore({
         connection,
         connectionError: connection === 'connected' ? '' : error || agentdeckStore.connectionError,
@@ -109,10 +128,14 @@ const handleTransportMessage = (message: TransportMessage) => {
       });
       if (connection === 'connected') {
         agentdeckStore({ hostVersion: hostVersion || '' });
-        recordPairing({ hostname, home, customAgents, restrictedFeatures });
-        refreshSessions();
+        recordPairing({ hostname, home, customAgents, allowedAgents, restrictedFeatures });
+        if (allowedAgents?.length && !allowedAgents.includes(agentdeckStore.settings.agent)) {
+          saveSettings({ ...agentdeckStore.settings, agent: allowedAgents[0] });
+        } else {
+          refreshSessions();
+          syncActiveSessions().catch(console.error);
+        }
         refreshTasks();
-        syncActiveSessions().catch(console.error);
         resyncOpenSessions();
         if (!daemonVersionChecked) {
           daemonVersionChecked = true;
