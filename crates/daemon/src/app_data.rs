@@ -6,6 +6,12 @@ use std::{
 
 use anyhow::{Context, Result};
 
+pub(crate) const BROWSER_BINARY_NAME: &str = if cfg!(windows) {
+    "browser4agent.exe"
+} else {
+    "browser4agent"
+};
+
 /// The on-disk layout. Resolving a path never creates or deletes anything.
 #[derive(Clone, Debug)]
 pub(crate) struct AppPaths {
@@ -85,6 +91,15 @@ impl AppPaths {
 
     pub fn agent(&self, id: &str) -> AgentPaths {
         AgentPaths::new(self.agents_dir().join(id))
+    }
+
+    /// Managed `browser4agent` installation directory; kept by reset.
+    pub fn browser_dir(&self) -> PathBuf {
+        self.root.join("browser4agent")
+    }
+
+    pub fn browser_binary(&self) -> PathBuf {
+        self.browser_dir().join(BROWSER_BINARY_NAME)
     }
 
     /// Caller must hold the instance lock. Configuration and installed agents

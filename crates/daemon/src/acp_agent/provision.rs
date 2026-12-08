@@ -34,7 +34,7 @@ fn agent_install_lock(root: &Path) -> Arc<StdMutex<()>> {
 /// Browsers launched from Finder/Dock only inherit macOS' minimal PATH, which
 /// hides CLIs installed under Homebrew or user-local tool managers. Extend the
 /// inherited PATH with the usual install locations before probing/launching.
-fn user_path_entries() -> Vec<PathBuf> {
+pub(crate) fn user_path_entries() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = env::var_os("PATH")
         .map(|path| env::split_paths(&path).collect())
         .unwrap_or_default();

@@ -9,6 +9,7 @@ mod acp_agent;
 mod agent_rpc;
 mod app_data;
 mod awake;
+mod browser;
 mod config;
 mod custom_agents;
 pub mod daemon;
@@ -125,6 +126,8 @@ enum Commands {
         #[arg(value_enum)]
         mode: Option<awake::Mode>,
     },
+    /// Install and configure browser4agent for browser control
+    Browser,
 }
 
 #[derive(Subcommand, Debug)]
@@ -498,6 +501,9 @@ async fn async_main() -> Result<()> {
         Some(Commands::Awake { mode }) => {
             awake::run_command(&paths, mode).await?;
         }
+        Some(Commands::Browser) => {
+            browser::run_command(&paths).await?;
+        }
         Some(Commands::Status { json }) => {
             if json {
                 print_daemon_status_json(&paths)?;
@@ -773,7 +779,7 @@ mod tests {
             assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", url]).is_err());
         }
 
-        for command in ["stop", "pair", "status", "agent", "awake"] {
+        for command in ["stop", "pair", "status", "agent", "awake", "browser"] {
             let help = Cli::try_parse_from(["agentdeckd", command, "--help"]).unwrap_err();
             assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
             assert!(!help.to_string().contains("--relay-url"));

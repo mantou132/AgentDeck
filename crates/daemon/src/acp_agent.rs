@@ -41,7 +41,7 @@ pub use catalog::custom_agent_list;
 pub use login::{LoginNotifier, RemoteLoginManager, login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
 use provision::prepare_agent_command;
-pub(crate) use provision::{find_command_file, inspect_managed_binary};
+pub(crate) use provision::{find_command_file, inspect_managed_binary, user_path_entries};
 use runtime::{AcpRuntime, AgentConnection, StartedSessionMeta};
 use session::{SessionExit, run_session_actor};
 

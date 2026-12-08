@@ -107,6 +107,7 @@ To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeck
 | `agentdeckd doctor` | Run read-only diagnostics for config, relay connectivity, and agents |
 | `agentdeckd reset` | Rotate the Pairing ID and clear local connection state (agents and history are kept) |
 | `agentdeckd awake [mode]` | Configure automatic sleep prevention (`always`, `plugged`/`on`, `active`, `never`/`off`) or show status |
+| `agentdeckd browser` | Install and configure `browser4agent` so agents can control your browser |
 | `agentdeckd agent list/add/remove` | Manage custom ACP agents |
 | `agentdeckd agent login/logout/open` | Sign in/out of an ACP agent or launch its interactive CLI |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
