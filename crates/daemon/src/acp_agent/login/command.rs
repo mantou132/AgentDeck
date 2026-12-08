@@ -85,9 +85,17 @@ fn package_prefix_len(program: &str, args: &[String]) -> usize {
     ) {
         return 0;
     }
-    args.iter()
-        .position(|arg| !arg.starts_with('-'))
-        .map_or(0, |pos| pos + 1)
+    let mut i = 0;
+    while i < args.len() {
+        if matches!(args[i].as_str(), "-p" | "--package") {
+            i += 2;
+        } else if args[i].starts_with('-') {
+            i += 1;
+        } else {
+            return i + 1;
+        }
+    }
+    0
 }
 
 /// Splits `prepare_agent_command`'s `[ENV=val..., program, args...]` output

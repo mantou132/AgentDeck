@@ -599,7 +599,18 @@ fn prepare_npx_command(
     for (k, v) in env {
         command.push(format!("{k}={v}"));
     }
-    let mut npx_args = vec!["-y".to_string(), package.to_string()];
+    let mut npx_args = if candidate.id == "pi-acp" && find_working_command("pi").is_none() {
+        vec![
+            "-y".to_string(),
+            "-p".to_string(),
+            "@earendil-works/pi-coding-agent".to_string(),
+            "-p".to_string(),
+            package.to_string(),
+            "pi-acp".to_string(),
+        ]
+    } else {
+        vec!["-y".to_string(), package.to_string()]
+    };
     npx_args.extend(args.iter().cloned());
     append_program(&mut command, &npx, &npx_args);
     Ok(command)
