@@ -174,7 +174,7 @@ Prepare the host once:
      tenant-net
    ```
 3. **Add `INPUT` and `DOCKER-USER` firewall rules** on `br-tenants`:
-   - Drop all `INPUT` traffic from `br-tenants` to the host (use `--dns 1.1.1.1` in containers; if your Relay shares the host's public IP, explicitly allow only TCP `443` to that IP).
+   - Drop all `INPUT` traffic from `br-tenants` to the host. Mount a read-only `resolv.conf` (`nameserver 1.1.1.1`) into `/etc/resolv.conf` so containers bypass Docker's embedded `127.0.0.11` resolver on custom bridges. If your Relay shares the host's public IP, explicitly allow only TCP `443` to that IP.
    - In `DOCKER-USER`, block private/LAN/sibling/metadata CIDRs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `127.0.0.0/8`, host public IP), common abuse ports (`25, 465, 587, 3333, 4444, 14444`), and cap concurrent outbound connections per container IP.
 
 > **IPv6 & Persistence**:
@@ -190,18 +190,19 @@ Always enforce three layers:
 1. **Immutable root filesystem**: pass `--read-only` to `docker run`.
 2. **Bounded container logs**: pass `--log-opt max-size=10m --log-opt max-file=3`.
 3. **Bounded writable mounts**:
-   - **Ephemeral on-demand sandboxes (simplest)**: mount `/workspace`, `/home/sandbox`, and `/tmp` as size-limited `--tmpfs` volumes (counted against container memory). Zero host disk is touched and `docker rm -f` leaves zero residue.
-     > **Important**: `agentdeckd` stores its config, logs, skills, and downloaded agent binaries (such as `opencode` for the built-in `free` agent) under `$HOME/.local/share/agentdeck`. Keep `exec` enabled on `/home/sandbox` (do not add `noexec`) so managed agents can run.
-   - **Persistent multi-tenant workspaces**: use either an XFS filesystem with `pquota` (`xfs_quota`), or a fixed-size sparse ext4 loopback image per tenant:
+   - **Recommended for both multi-tenant workspaces and browser-enabled playgrounds**: use either an XFS filesystem with `pquota` (`xfs_quota`), or a fixed-size sparse `ext4` loopback image per tenant (keep only `/tmp` on `tmpfs`). This gives gigabytes of isolated disk without consuming container/host RAM:
      ```bash
-     # Example: create a 2GB hard-capped ext4 volume for one persistent tenant
+     # Example: create a 4GB hard-capped ext4 volume for one tenant / playground
      USER_DIR="/data/tenants/${USER_ID}"
      mkdir -p "${USER_DIR}/mnt"
-     truncate -s 2G "${USER_DIR}/disk.img"
+     truncate -s 4G "${USER_DIR}/disk.img"
      mkfs.ext4 -q "${USER_DIR}/disk.img"
      sudo mount -o loop,nodev,nosuid "${USER_DIR}/disk.img" "${USER_DIR}/mnt"
+     mkdir -p "${USER_DIR}/mnt/home" "${USER_DIR}/mnt/workspace"
      sudo chown -R 1000:1000 "${USER_DIR}/mnt"
      ```
+     > **Important**: `agentdeckd` stores its config, logs, skills, and downloaded agent binaries (such as `opencode` for the built-in `free` agent) under `$HOME/.local/share/agentdeck`. Keep `exec` enabled on `/home/sandbox` (do not add `noexec`) so managed agents can run.
+   - **RAM-only `tmpfs` (lightweight, short-lived code-only demos only)**: mounting `/workspace` and `/home/sandbox` as `--tmpfs` avoids touching host disk, but every file (including Chromium profiles and agent binaries) counts against container RAM and Swap — avoid it on memory-constrained hosts or when `ENABLE_BROWSER=1`.
    - Optional IO throttling: add `--device-write-bps /dev/sda:20mb` (adjust device name) if running heavy disk workloads.
 
 ### 3. Hardened Tenant Launch Templates
