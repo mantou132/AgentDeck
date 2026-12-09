@@ -25,7 +25,7 @@
 - `src/push.rs`：FCM 推送（`response_complete` 与 `input_request`；正文由 App 原生本地化，新增类型需同步原生文案；`data.host` 用 Pairing ID 的 SHA-256 前 8 字节，不泄露密钥）。
 - `src/screen_capture.rs`（`screen_capture/{ios,android,browser}.rs`）：单帧、实时推流（静止帧哈希过滤 + `replace_key` 覆盖未发旧帧）与点击输入；`browser:` 通过 rmcp 连 `browser4agent`（`127.0.0.1:39271/mcp`）。Xcode 的 `simctl -` 会写出 `./-` 文件，故 iOS 截图保留短生命周期临时文件。
 - `src/render_skills.rs`：skill 安装（`versions/<hash>/`，保留最新 3 个版本，`{{LEARNED_PATH}}` 指向跨版本 `learned/<能力>/learned.md`，`.agents/.claude-plugin/plugin.json` 声明唯一 `agentdeck-<能力>`）与 `--features` 过滤；daemon 不内置 skill 与组名。
-- `src/tasks.rs`（`tasks/schedule.rs`）：无人值守定时任务（每 30s 对挂钟时间防睡眠漂移，错过 ≤ 6h 补跑、更早跳过；`daily` 按保存时的 IANA `timeZone` 计算，内部用 UTC；运行中任务会话拒绝 `agent_session_open`，自动放行权限、问题 30 分钟超时拒绝）。
+- `src/tasks.rs`（`tasks/schedule.rs`）：无人值守定时任务（每 30s 对挂钟时间防睡眠漂移，错过 ≤ 6h 补跑、更早跳过；`daily` 按保存时的 IANA `timeZone` 计算，内部用 UTC；运行中任务会话拒绝 `agent_session_open`，自动放行权限、问题 30 分钟超时拒绝；打开任务关联会话时经系统提示注入任务配置）。
 - `src/logger.rs`：按天滚动日志 `logs/agentdeckd.YYYY-MM-DD.log`（保留 7 天，默认 `info`，支持 `RUST_LOG`，仅 `run` 初始化）。
 
 ## 关键约束与“为什么”

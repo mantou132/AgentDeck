@@ -711,6 +711,52 @@ impl Tasks {
         }
         list
     }
+
+    /// Context about the scheduled task this session belongs to (either a run
+    /// of that task or the session that created it), appended to the session's
+    /// system prompt on open.
+    pub fn session_system_prompt(&self, session_id: &str) -> Option<String> {
+        let run_task_id = self
+            .run_sessions
+            .lock()
+            .expect("lock poisoned")
+            .get(session_id)
+            .cloned();
+        let tasks = self.tasks.lock().expect("lock poisoned");
+        let (task, is_run) = match run_task_id {
+            Some(id) => (tasks.iter().find(|task| task.id == id)?, true),
+            None => (
+                tasks
+                    .iter()
+                    .find(|task| task.origin_session_id.as_deref() == Some(session_id))?,
+                false,
+            ),
+        };
+        Some(task_context_prompt(task, is_run))
+    }
+}
+
+fn task_context_prompt(task: &Task, is_run: bool) -> String {
+    let role = if is_run {
+        "This session is a run of an AgentDeck scheduled task."
+    } else {
+        "This session owns an AgentDeck scheduled task."
+    };
+    let config = json!({
+        "id": task.id,
+        "name": task.name,
+        "enabled": task.enabled,
+        "schedule": task.schedule,
+        "timeoutMinutes": task.timeout_minutes,
+        "retries": task.retries,
+        "prompt": task.prompt,
+    });
+    let details = serde_json::to_string_pretty(&config).unwrap_or_default();
+    format!(
+        "{role} Replying with an `agentdeck-task` block updates this task when the user taps save \
+         (use its current settings below for fields the user did not ask to \
+         change):\n```json\n{details}\n```"
+    )
 }
 
 /// Tasks whose latest scheduled time passed since they last fired, with that
@@ -1022,6 +1068,55 @@ mod tests {
         tasks.running.lock().unwrap().remove(&created.id);
         assert!(!tasks.run_now(&created.id).unwrap());
         assert!(tasks.runs(&created.id).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn session_system_prompt_covers_run_and_origin_sessions() {
+        let root = std::env::temp_dir().join(format!("agentdeck-tasks-prompt-{}", new_id()));
+        let tasks = Tasks::load(
+            AppPaths::new(root.clone()),
+            Arc::new(AgentSessionManager::new(None)),
+        );
+        let created = tasks
+            .upsert(json!({
+                "name": "Inbox", "agent": "claude-acp", "cwd": "/", "prompt": "Sort",
+                "schedule": { "type": "daily", "times": ["09:00"], "timeZone": "Asia/Shanghai" },
+                "originSessionId": "orig-1",
+            }))
+            .unwrap();
+        tasks
+            .run_sessions
+            .lock()
+            .unwrap()
+            .insert("run-1".to_string(), created.id.clone());
+
+        let run_prompt = tasks.session_system_prompt("run-1").unwrap();
+        assert!(run_prompt.contains("is a run of an AgentDeck scheduled task"));
+        assert!(run_prompt.contains(&created.id));
+        assert!(run_prompt.contains("\"name\": \"Inbox\""));
+        assert!(run_prompt.contains("\"prompt\": \"Sort\""));
+
+        let origin_prompt = tasks.session_system_prompt("orig-1").unwrap();
+        assert!(origin_prompt.contains("owns an AgentDeck scheduled task"));
+        assert!(origin_prompt.contains(&created.id));
+
+        assert!(tasks.session_system_prompt("unrelated").is_none());
+
+        // Subsequent updates show up when reopening either session.
+        tasks
+            .upsert(json!({
+                "id": created.id, "name": "Inbox v2", "agent": "claude-acp", "cwd": "/",
+                "prompt": "Sort urgent",
+                "schedule": { "type": "interval", "minutes": 30 },
+                "timeoutMinutes": 90, "retries": 2, "originSessionId": "orig-1",
+            }))
+            .unwrap();
+        let updated = tasks.session_system_prompt("run-1").unwrap();
+        assert!(updated.contains("\"name\": \"Inbox v2\""));
+        assert!(updated.contains("\"prompt\": \"Sort urgent\""));
+        assert!(updated.contains("\"timeoutMinutes\": 90"));
+        assert!(updated.contains("\"retries\": 2"));
         fs::remove_dir_all(root).unwrap();
     }
 }

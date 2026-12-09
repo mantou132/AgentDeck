@@ -137,15 +137,27 @@ export const isDraftSaved = (draft: TaskDraft) =>
     (task) =>
       task.name === draft.name &&
       task.prompt === draft.prompt &&
-      JSON.stringify(task.schedule) === JSON.stringify(draft.schedule),
+      JSON.stringify(task.schedule) === JSON.stringify(draft.schedule) &&
+      (draft.timeoutMinutes === undefined || task.timeoutMinutes === draft.timeoutMinutes) &&
+      (draft.retries === undefined || task.retries === draft.retries),
+  );
+
+/** The scheduled task that `session` owns or ran for. */
+export const getSessionTask = (session: Pick<DeckSession, 'sessionId' | 'task'>) =>
+  (session.task && getTask(session.task.id)) ||
+  tasksStore.tasks.find(
+    (task) =>
+      task.originSessionId === session.sessionId ||
+      task.lastRun?.sessionId === session.sessionId ||
+      tasksStore.taskRuns[task.id]?.some((run) => run.sessionId === session.sessionId),
   );
 
 /**
- * Saves a task card of `session`: a session has one task, which later cards there update. The task runs with the
- * session's agent, directory and config options.
+ * Saves a task card of `session`: both a task's origin session and any run session of that task update it (keeping
+ * `originSessionId` intact). The task runs with the session's agent, directory and config options.
  */
 export const saveTaskFromSession = async (session: DeckSession, draft: TaskDraft) => {
-  const existing = tasksStore.tasks.find((task) => task.originSessionId === session.sessionId);
+  const existing = getSessionTask(session);
   const configOptions = Object.fromEntries(
     getConfigSelects(getRuntime(session.sessionId).options)
       .filter((select) => !select.legacyMode)
@@ -162,7 +174,7 @@ export const saveTaskFromSession = async (session: DeckSession, draft: TaskDraft
     timeoutMinutes: draft.timeoutMinutes ?? existing?.timeoutMinutes ?? 60,
     retries: draft.retries ?? existing?.retries ?? 0,
     enabled: existing?.enabled ?? true,
-    originSessionId: session.sessionId,
+    originSessionId: existing ? existing.originSessionId : session.sessionId,
   });
   await refreshTasks();
   return existing ? 'updated' : 'created';

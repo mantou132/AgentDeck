@@ -552,16 +552,27 @@ impl AgentService {
 
         let open_sessions = sessions.clone();
         let open_subscriber = subscriber.clone();
+        let open_tasks = self.tasks.clone();
         peer.handle_rpc("agent_session_open", move |params, ctx| {
             let sessions = open_sessions.clone();
             let skills = skills.clone();
             let subscriber = open_subscriber.clone();
+            let tasks = open_tasks.get().cloned();
             async move {
                 let (agent, session_id) = required_agent_session(&params, "agent_session_open")?;
                 let cwd = message_cwd(&params);
                 let since_epoch = non_empty_str(&params, "sinceEpoch").map(str::to_string);
                 let since_seq = params.get("sinceSeq").and_then(Value::as_u64).unwrap_or(0);
-                let context = session_context(&params, &skills).await?;
+                let mut context = session_context(&params, &skills).await?;
+                if let Some(task_prompt) = tasks
+                    .as_ref()
+                    .and_then(|tasks| tasks.session_system_prompt(session_id))
+                {
+                    context.system_prompt = Some(match context.system_prompt {
+                        Some(existing) => format!("{existing}\n\n{task_prompt}"),
+                        None => task_prompt,
+                    });
+                }
                 let timeout_secs = message_timeout_secs(&params);
                 prepare_agent(&sessions, agent, &ctx).await?;
 

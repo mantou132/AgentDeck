@@ -1,6 +1,6 @@
 ---
 name: scheduled-task
-description: Set up a scheduled task that AgentDeck runs on this computer at set times, in a new session of the same agent, directory and settings as this one. Use when the user wants something done regularly or later without them (every morning, on weekdays, every few hours — e.g. sort new mail, refresh a report, check for replies), or wants to change a task made in this session; answer with an `agentdeck-task` fenced block, instead of cron, launchd, systemd timers, Task Scheduler or your own scheduling tools.
+description: Set up a scheduled task that AgentDeck runs on this computer at set times, in a new session of the same agent, directory and settings as this one. Use when the user wants something done regularly or later without them (every morning, on weekdays, every few hours — e.g. sort new mail, refresh a report, check for replies), or wants to change this session's scheduled task; answer with an `agentdeck-task` fenced block, instead of cron, launchd, systemd timers, Task Scheduler or your own scheduling tools.
 ---
 
 # AgentDeck scheduled tasks
@@ -37,7 +37,7 @@ The AgentDeck client renders a fenced code block with the `agentdeck-task` langu
 
 ## Changing a task
 
-This session owns one task: a new card here replaces it (name, prompt, schedule). When the user asks for a change, answer with the complete updated card. Pausing, running now and deleting are on the task's page in the client.
+A session that created a task — or any run session of that task — updates that task when the user saves a new card (name, prompt, schedule, timeout, retries). The current task configuration is provided in the system prompt; when the user asks for a change, answer with the complete updated card keeping unchanged fields intact. Pausing, running now and deleting are on the task's page in the client.
 
 ## Rules
 
