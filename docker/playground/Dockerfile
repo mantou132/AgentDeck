@@ -9,21 +9,28 @@ ENV ENABLE_BROWSER=1
 ENV B4A_MAX_TABS=5
 ENV AGENTS=free
 ENV HOME=/home/sandbox
+ENV PATH="/home/sandbox/.local/bin:${PATH}"
 
 # Core tools, Xvfb virtual screen, Chromium, CJK fonts, Python, Node.js 22, and agentdeckd
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    ffmpeg \
     fonts-noto-cjk \
     fonts-wqy-zenhei \
+    gh \
     git \
+    imagemagick \
     jq \
+    pandoc \
+    poppler-utils \
     procps \
     python3 \
     python3-pip \
     unzip \
     wget \
     xvfb \
+    zip \
     chromium \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
