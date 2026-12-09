@@ -15,7 +15,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 
 - **会话同步**：App 不持久化 in-flight；冷启动与切换 host 传 `ackHead: true`，挂载中会话页按 `(sinceEpoch, sinceSeq)` 增量追赶。换 host 清空本地远端状态但不停远端会话；只换 Agent 保留 runtime。未创建会话以 `pendingCreation` 判断（不看 `pending-` ID）；转正时先切页面到正式 ID 再 `discardPendingSession` 防重建，并用 `creatingTokens` 防创建中取消竞态。
 - **连接与推送**：优先用 Relay presence 判断 host 在线状态（无 presence 时退回 `host_reconnected`）；自动重连期间不报连接/列表错误。`config.ts` 的 `MIN_DAEMON_VERSION` 只在需要 App 与 daemon 一起升级时调高。推送由 `@mantou/tauri-plugin-fcm` 暂存点击 `data`（经 `takeOpenedNotification` 取走），前台按当前打开会话过滤，点击支持自动切换到已知 host 与 agent。
-- **渲染能力与 Skill**：`agentdeck-*` 代码块由 `lib/markdown.ts` 渲染；skill 源码在 `skills/<组>/<能力>/`（`_shared/deck/` 供课件/演讲模板共用），构建时打成独立 `dist/skills.json`（随热更新发布，dev 改 skill 需重启），attach 时按内容哈希按需 `skills_install`。
+- **渲染能力与 Skill**：`agentdeck-*` 代码块由 `lib/markdown.ts` 渲染；skill 源码在 `skills/<组>/<能力>/`（`_shared/deck/` 供课件/演讲模板共用；`app` 有 `template`（工具）与 `template-game`（全屏游戏）两套模板），构建时打成独立 `dist/skills.json`（随热更新发布，dev 改 skill 需重启），attach 时按内容哈希按需 `skills_install`。
   - `agentdeck-widget`（`elements/widget.ts`）：视为可信输出，用 shadow root 隔离样式、`new Function` 执行（不用 iframe）；`agentdeck.send()` 需用户激活且仅对最新回复生效。
   - 预览协议（`lib/js-protocol.ts`、`agent/preview.ts`）：通过 `file_read` raw 提供主机文件（媒体 Range 走 `lib/range-cache.ts` 分块缓存；Android IPC 前转 base64 以免字节被序列化成数字数组）；失败必须返回带正文的 404 HTML（WebKit 对空 404 不触发 iframe `load`）。`edge-to-edge` / `headerless` 预览在 doctype 后内联安全区脚本（`lib/safe-area.ts`）。
   - 保存的小应用（`agentdeck-app` 协议，`state/saved-apps.ts`）：打开时主窗口导航过去（iOS 重启会清空跨域 iframe 存储），请求 `/__agentdeck/exit` 返回；支持经官网 `/api/share` 预签名 S3 分享与导入。

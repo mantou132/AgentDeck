@@ -1,0 +1,193 @@
+@import "tailwindcss/theme";
+@import "tailwindcss/utilities";
+
+@theme {
+  /* Games are dark only: one fixed palette, no light-dark() */
+  --color-primary: #7c83ff;
+  --color-highlight: #f4f5ff;
+  --color-text: #d5d7ea;
+  --color-describe: #8a8fa8;
+  --color-bg: #0b0c14;
+}
+
+/*
+  Replaces Tailwind's preflight, whose `*` reset (margin, padding, border) would override the
+  Tap UI elements' own styles: document styles win over styles inside their shadow roots.
+  Gem elements are skipped through their `gem-element` custom state.
+*/
+@layer base {
+  :not(:state(gem-element)),
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html {
+    color-scheme: dark;
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    /* The play field handles its own gestures: no scrolling, zooming, text selection or callouts */
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    /* Tap UI paints body black and shrinks it above the keyboard */
+    background: var(--color-bg);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  b,
+  strong {
+    font-weight: bolder;
+  }
+  ol,
+  ul,
+  menu {
+    list-style: none;
+  }
+  img,
+  svg,
+  video,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+  img,
+  video {
+    height: auto;
+  }
+  button,
+  input,
+  select,
+  textarea,
+  ::file-selector-button {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background-color: transparent;
+    border-radius: 0;
+  }
+  button {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: color-mix(in oklab, currentcolor 50%, transparent);
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    /* biome-ignore lint/complexity/noImportantStyles: as in Tailwind's preflight, so `hidden` beats display utilities */
+    display: none !important;
+  }
+}
+
+/*
+  Game skin: restyles Tap UI so menus look like part of the game, not a form.
+  Tap UI elements are styled through their `::part()`s and theme tokens (see `theme.ts`);
+  change the two gradient colors here and everything follows.
+*/
+:root {
+  --grad-a: #a78bfa;
+  --grad-b: #22d3ee;
+  --glass: rgb(255 255 255 / 0.08);
+  --glass-dark: rgb(20 20 44 / 0.55);
+  --glass-border: rgb(255 255 255 / 0.16);
+}
+
+/* Full-screen mesh gradient for pages; the canvas is transparent unless a game paints its own background */
+.bg-game {
+  background:
+    radial-gradient(120% 70% at 15% 0%, rgb(124 92 255 / 0.45), transparent 60%),
+    radial-gradient(100% 70% at 100% 100%, rgb(34 211 238 / 0.3), transparent 55%),
+    linear-gradient(180deg, #14142e, #07070f);
+}
+
+/* Blurred color blobs drifting behind a menu */
+.orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(56px);
+  opacity: 0.5;
+  pointer-events: none;
+  animation: drift 8s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  to {
+    transform: translate(24px, -32px) scale(1.15);
+  }
+}
+
+.text-grad {
+  background: linear-gradient(90deg, var(--grad-a), var(--grad-b));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+tap-button {
+  height: 3rem;
+  border-radius: 999px;
+  box-shadow: none;
+  transition: transform 0.12s;
+}
+tap-button[round] {
+  height: 2.5rem;
+  aspect-ratio: 1;
+}
+tap-button:active {
+  transform: scale(0.96);
+}
+tap-button::part(button) {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fff;
+  border: 0;
+  background: linear-gradient(135deg, var(--grad-a), var(--grad-b));
+  box-shadow:
+    0 8px 24px rgb(124 92 255 / 0.4),
+    inset 0 1px 0 rgb(255 255 255 / 0.4);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+/* Secondary: frosted glass */
+tap-button[type="reverse"]::part(button) {
+  color: var(--color-highlight);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: none;
+  text-shadow: none;
+  backdrop-filter: blur(12px);
+}
+
+tap-cell-group {
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  backdrop-filter: blur(14px);
+}
+
+tap-sheet::part(sheet) {
+  background: linear-gradient(180deg, #23244a, #0d0e1c);
+  border-top: 1px solid var(--glass-border);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -24px 64px rgb(0 0 0 / 0.55);
+}
+tap-sheet::part(header) {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-describe);
+}

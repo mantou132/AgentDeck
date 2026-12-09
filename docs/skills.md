@@ -29,14 +29,14 @@ These skills handle multi-step or multi-session work and are turned on individua
 
 ### Mini Apps (`app` · Basic)
 
-Builds a standalone mobile web app (tools, trackers, mini games, or multi-screen utilities) tailored for phone screens, safe areas, and touch navigation. Requires `preview` to be enabled.
+Builds a standalone mobile web app tailored for phone screens, safe areas, and touch navigation. Tools and trackers start from a Tap UI app template; games start from a separate full-screen game template (dark canvas play field, title screen, pause / game-over, best score, sound and haptics). Requires `preview` to be enabled.
 
 - **Preview or save to your phone:** the agent builds static files and replies with an app card. You can preview it directly from your host, or save a copy onto your phone.
 - **How saved apps work offline:** saving copies the built static bundle into local storage on your phone. Once saved, the app runs completely independently—your host computer does not need to be online or connected. Only static files are served (no host backend); any network requests go directly from your phone.
 - **Persistent on-device data:** each app has a stable `id` and isolated storage (`localStorage` / IndexedDB) on your phone, so your data stays intact across restarts and app updates.
 - **Home screen access & returning to AgentDeck:** open saved apps from AgentDeck's settings, or launch them straight from your home screen—via pinned shortcuts on Android or the AgentDeck home-screen widget on iOS. Saved mini apps run inside AgentDeck itself (not as separate system apps), so when you're in a mini app and want to switch back to AgentDeck, swipe back from the screen edge on its home screen.
 - **Continuing to edit:** AgentDeck remembers which host, agent, and project directory built each saved app. From Settings, you can start a new session in that folder to ask for changes; when the agent rebuilds and sends a new app card, saving it again updates the copy on your phone without wiping its data.
-- **Try asking:** *"Make a habit tracker mini app I can save on my phone."*
+- **Try asking:** *"Make a habit tracker mini app I can save on my phone."* or *"Make a catch-the-orbs game I can play on my phone."*
 
 ### Presentation (`presentation` · Basic)
 

@@ -1,0 +1,40 @@
+# Agent Guide
+
+This is a static full-screen mobile game for AgentDeck: Gem elements, Tap UI, Tailwind CSS, canvas, built on Rsbuild.
+
+Gem syntax and best practices, read before writing elements: @node_modules/@mantou/gem/AGENTS.md
+
+## Commands
+
+- `npm run dev`: local dev server with HMR
+- `npm run build`: build static files to `dist/` and update `src/auto-import.d.ts`
+- `npx tsc -p .`: type check (run after `npm run build`)
+
+## Project structure
+
+- `public/agentdeck.json`: app `id` (fixed), display `name`, and short one-line `description`
+- `public/icon.svg`: square app icon shown on the Home Screen
+- `src/main.ts`: `initApp` entry rendering `<game-home>` into Tap UI `Stack` (keep `onRootClose`)
+- `src/model/`: pure game rules and state, no DOM; tune gameplay here (testable with `node --test`)
+- `src/stage.ts`: generic canvas runner (`startStage`: resolution, frame loop, pointer in logical units); don't edit per game
+- `src/elements/`: `<game-*>` elements, imported automatically when used in templates; `play.ts` is the per-game file (update, draw, input, HUD, game-over), `home.ts` is the title screen, `panel.ts` fills pause / game-over sheets
+- `src/store.ts`: persisted settings and best score (`localStorage` key `game`)
+- `src/feedback.ts`: synthesized sound and haptics (add sounds here, no audio files)
+- `src/sheet.ts`: `openSheet` helper for bottom sheets (`modal: true` blocks mask-tap closing); the play loop freezes while any sheet is open
+- `src/tailwind.css`, `src/theme.ts`: the game skin and Tap UI theme. `tailwind.css` restyles Tap UI (`::part()` gradient pill buttons, frosted secondary buttons, glass cells, gradient sheet) and defines `--grad-a/--grad-b`, `.bg-game` (mesh gradient page), `.orb` (drifting blobs), `.text-grad`; `theme.ts` maps tokens to Tap UI (switch track = `positiveColor`, knob = `lightBackgroundColor`, cells = `backgroundColor`). Change the palette there, not per element
+
+## Rules
+
+- Never change `id` in `public/agentdeck.json`: it names the saved copy on the phone, its Home Screen entry, and its `localStorage` / IndexedDB origin
+- Keep existing `localStorage` / IndexedDB keys compatible (or migrate them) so saved scores are not lost on update
+- Keep game pages full-bleed: `tap-page` with `floatheader` + `<tap-navbar slot="header">` for the HUD (transparent overlay, handles top safe area automatically), `disable-navigation` on `<game-play>` only (keep edge-swipe enabled on `<game-home>` so saved apps can swipe back to AgentDeck via `onRootClose`), and `touch-none` on the canvas. For custom safe-area padding, always use `var(--safe-area-inset-*, env(safe-area-inset-*, 0px))` (not bare `env()`, which is 0 in preview / edge-to-edge Android)
+- Draw in logical units (`startStage` scales); never re-render Gem elements per frame, update HUD state only when values change
+- Prefer Tap UI elements (`tap-button`, `tap-cell-group`, `tap-switch`, `tap-sheet` …) for menus and HUD buttons; custom drawing only for the play field
+- Sheets cover the bottom third of the screen: keep the action and the thing being shown (tower, board) above 60% of the height so game over still shows the result
+- Static files only (no backend or server-side routing); prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- After changes, run `npm run build` and `npx tsc -p .`, then reply with an `agentdeck-app` fenced block holding the absolute path of `dist/index.html` so the user can update the saved copy
+- Keep **App Overview** below in sync whenever screens, elements, or storage schema change
+
+## App Overview
+
+<!-- Summarize this game's rules, screens/elements, and localStorage/IndexedDB schema. -->
