@@ -337,7 +337,6 @@ export class AgentDeckSessionPageElement extends GemElement {
   };
 
   #renderHeader = (title: string, cwd?: string) => {
-    const connected = agentdeckStore.connection === 'connected';
     return html`
       <header
         slot="header"
@@ -371,9 +370,8 @@ export class AgentDeckSessionPageElement extends GemElement {
           </button>
         </div>
         <button
-          class="grid size-11 cursor-pointer place-items-center rounded-[14px] border-0 bg-transparent text-highlight transition-[transform,background-color] duration-150 active:scale-[0.94] active:bg-primary-soft disabled:cursor-default disabled:opacity-45"
+          class="grid size-11 cursor-pointer place-items-center rounded-[14px] border-0 bg-transparent text-highlight transition-[transform,background-color] duration-150 active:scale-[0.94] active:bg-primary-soft"
           aria-label=${i18n.get('session.newSessionHereAria')}
-          ?disabled=${!connected || !cwd}
           @click=${() => {
             if (!cwd) return;
             const pendingSession = createPendingSession({ agent: agentdeckStore.settings.agent, cwd });
