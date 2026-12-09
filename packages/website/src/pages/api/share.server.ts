@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ServerLoadContext } from '@mantou/gemkit';
+import type { ServerContext } from '@mantou/gemkit';
 import { getPublicShareBaseUrl, getS3Config, signS3PutUrl } from '../../lib/s3.server';
 
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
@@ -22,7 +22,7 @@ export function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function POST({ request }: ServerLoadContext) {
+export async function POST({ request }: ServerContext) {
   const config = getS3Config();
   if (!config) {
     return json({ error: 'Share storage is not configured' }, 503);

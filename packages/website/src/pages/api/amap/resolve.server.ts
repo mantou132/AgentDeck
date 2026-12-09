@@ -1,4 +1,4 @@
-import type { ServerLoadContext } from '@mantou/gemkit';
+import type { ServerContext } from '@mantou/gemkit';
 import type { MapData } from '../../map/_protocol';
 import { resolveAmapData } from './_client.server';
 
@@ -6,7 +6,7 @@ const CORS_HEADERS = {
   'access-control-allow-origin': '*',
 };
 
-export async function GET({ url }: ServerLoadContext) {
+export async function GET({ url }: ServerContext) {
   const key = process.env.AMAP_WEB_KEY;
   if (!key) {
     return new Response('Amap service is not configured', { status: 503, headers: CORS_HEADERS });

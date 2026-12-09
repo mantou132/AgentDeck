@@ -7,8 +7,8 @@
     "build": "rsbuild build"
   },
   "dependencies": {
-    "@mantou/gem": "^2.3.3",
-    "@mantou/tap-ui": "^0.2.3",
+    "@mantou/gem": "^2.3.4",
+    "@mantou/tap-ui": "^0.2.4",
     "@tauri-apps/api": "^2.12.3",
     "@tauri-apps/plugin-haptics": "~2.4.2"
   },
@@ -18,6 +18,6 @@
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
     "typescript": "^5.9.3",
-    "unplugin-gem": "^0.3.1"
+    "unplugin-gem": "^0.3.2"
   }
 }

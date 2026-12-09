@@ -1,4 +1,4 @@
-import type { ServerLoadContext } from '@mantou/gemkit';
+import type { ServerContext } from '@mantou/gemkit';
 import { getPublicShareBaseUrl } from '../../lib/s3.server';
 
 export const prerender = false;
@@ -19,7 +19,7 @@ export interface SharedAppPageData {
 
 const VALID_ID = /^[A-Za-z0-9_-]{6,32}$/;
 
-export async function load({ params }: ServerLoadContext<{ id: string }>): Promise<SharedAppPageData> {
+export async function load({ params }: ServerContext<{ id: string }>): Promise<SharedAppPageData> {
   const id = params.id || '';
   const base = getPublicShareBaseUrl();
   const archiveUrl = `${base}/${id}/app.tar.gz`;

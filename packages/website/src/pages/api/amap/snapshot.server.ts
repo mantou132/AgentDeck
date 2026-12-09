@@ -1,4 +1,4 @@
-import type { ServerLoadContext } from '@mantou/gemkit';
+import type { ServerContext } from '@mantou/gemkit';
 import type { MapData, Position } from '../../map/_protocol';
 import { resolveAmapData } from './_client.server';
 
@@ -12,7 +12,7 @@ const downsample = (points: Position[], maxPoints: number): Position[] => {
 
 const fmt = ([lng, lat]: Position) => `${lng.toFixed(6)},${lat.toFixed(6)}`;
 
-export async function GET({ url }: ServerLoadContext) {
+export async function GET({ url }: ServerContext) {
   const key = process.env.AMAP_WEB_KEY;
   if (!key) {
     return new Response('Amap snapshot service is not configured', { status: 503 });

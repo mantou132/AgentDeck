@@ -17,13 +17,13 @@
     "skill-eval": "node skill-eval/run.mjs"
   },
   "dependencies": {
-    "@gem-bind/diff2html": "^0.0.6",
-    "@gem-bind/echarts": "^0.0.2",
-    "@gem-bind/latex": "^0.0.3",
-    "@gem-bind/marked": "^0.0.7",
-    "@gem-bind/mermaid": "^0.0.6",
-    "@mantou/gem": "^2.3.3",
-    "@mantou/tap-ui": "^0.2.3",
+    "@gem-bind/diff2html": "^0.0.7",
+    "@gem-bind/echarts": "^0.0.3",
+    "@gem-bind/latex": "^0.0.4",
+    "@gem-bind/marked": "^0.0.8",
+    "@gem-bind/mermaid": "^0.0.7",
+    "@mantou/gem": "^2.3.4",
+    "@mantou/tap-ui": "^0.2.4",
     "@mantou/tauri-plugin-fcm": "^0.2.0",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -34,7 +34,7 @@
     "@tauri-apps/plugin-opener": "~2.7.1",
     "@vnidrop/tauri-plugin-share": "1.0.0-rc.2",
     "diff": "^8.0.4",
-    "duoyun-ui": "^2.3.2",
+    "duoyun-ui": "^2.3.4",
     "htm": "^3.1.1",
     "maplibre-gl": "^6.12.0",
     "preact": "^11.0.1",
@@ -52,6 +52,6 @@
     "@tailwindcss/postcss": "^4.3.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
-    "unplugin-gem": "^0.3.1"
+    "unplugin-gem": "^0.3.2"
   }
 }

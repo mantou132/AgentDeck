@@ -8,15 +8,15 @@
     "test": "node --import ./test/register.mjs --test --test-timeout=30000"
   },
   "dependencies": {
-    "@gem-bind/diff2html": "^0.0.6",
-    "@gem-bind/latex": "^0.0.3",
-    "@gem-bind/marked": "^0.0.7",
-    "@gem-bind/mermaid": "^0.0.6",
-    "@mantou/gem": "^2.3.3",
+    "@gem-bind/diff2html": "^0.0.7",
+    "@gem-bind/latex": "^0.0.4",
+    "@gem-bind/marked": "^0.0.8",
+    "@gem-bind/mermaid": "^0.0.7",
+    "@mantou/gem": "^2.3.4",
     "@swc/helpers": "^0.5.23",
     "agentdeck": "workspace:*",
     "diff": "^8.0.4",
-    "duoyun-ui": "^2.3.2",
+    "duoyun-ui": "^2.3.4",
     "relay-client-ts": "^0.1.13"
   },
   "devDependencies": {
@@ -25,6 +25,6 @@
     "extension": "^3.16.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
-    "unplugin-gem": "^0.3.1"
+    "unplugin-gem": "^0.3.2"
   }
 }

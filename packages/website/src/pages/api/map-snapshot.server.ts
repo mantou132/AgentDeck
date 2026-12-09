@@ -1,4 +1,4 @@
-import type { ServerLoadContext } from '@mantou/gemkit';
+import type { ServerContext } from '@mantou/gemkit';
 
 const SNAPSHOT_ENDPOINT = 'https://snapshot.apple-mapkit.com/api/v1/snapshot';
 const SNAPSHOT_REFERER = 'https://agentdeck.xianqiao.wang/';
@@ -16,7 +16,7 @@ const ALLOWED_PARAMS = [
   'poi',
 ];
 
-export async function GET({ url }: ServerLoadContext) {
+export async function GET({ url }: ServerContext) {
   const token = process.env.APPLE_MAPKIT_SNAPSHOT_TOKEN;
   if (!token) {
     return new Response('Map snapshot service is not configured', { status: 503 });

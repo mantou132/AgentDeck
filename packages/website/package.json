@@ -8,8 +8,8 @@
     "start": "gemkit start"
   },
   "dependencies": {
-    "@mantou/gem": "^2.3.3",
-    "@mantou/gemkit": "^0.2.2"
+    "@mantou/gem": "^2.3.4",
+    "@mantou/gemkit": "^0.2.3"
   },
   "devDependencies": {
     "@rsbuild/core": "^2.3.0",
