@@ -78,6 +78,43 @@ tap-callout::part(menu-item):active {
   background: var(--color-bg-hover);
 }
 
+/* ActionSheet: match App cards and hairline dividers instead of tap-ui's 3x normalRound & tinted bg */
+tap-action-sheet {
+  gap: 10px;
+  --card-bg: var(--color-bg-light);
+}
+
+tap-action-sheet::part(header) {
+  padding: 4px 16px 8px;
+}
+
+tap-action-sheet::part(heading) {
+  font-size: var(--text-base);
+}
+
+tap-action-sheet::part(description) {
+  font-size: var(--text-xs);
+}
+
+tap-action-sheet::part(group),
+tap-action-sheet::part(cancel) {
+  border-radius: var(--radius-2xl);
+  border: var(--default-border-width) solid var(--color-border);
+}
+
+tap-action-sheet::part(group-label) {
+  padding: 10px 16px 8px;
+  font-size: var(--text-xs);
+  border-block-end-width: var(--default-border-width);
+}
+
+tap-action-sheet::part(action) {
+  min-height: 52px;
+  padding: 12px 16px;
+  font-size: var(--text-base);
+  border-block-start-width: var(--default-border-width);
+}
+
 @layer base {
   button,
   textarea,
