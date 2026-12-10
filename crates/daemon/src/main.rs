@@ -14,6 +14,7 @@ mod config;
 mod custom_agents;
 pub mod daemon;
 mod doctor;
+mod extension;
 mod logger;
 mod pair;
 mod peer;
@@ -138,6 +139,8 @@ enum Commands {
     },
     /// Install and configure browser4agent for browser control
     Browser,
+    /// Install the AgentDeck browser extension and pair it with this computer
+    Extension,
 }
 
 #[derive(Subcommand, Debug)]
@@ -538,6 +541,9 @@ async fn async_main() -> Result<()> {
         Some(Commands::Browser) => {
             browser::run_command(&paths).await?;
         }
+        Some(Commands::Extension) => {
+            extension::run_command(&paths).await?;
+        }
         Some(Commands::Status { json }) => {
             if json {
                 print_daemon_status_json(&paths)?;
@@ -813,7 +819,15 @@ mod tests {
             assert!(Cli::try_parse_from(["agentdeckd", "--relay-url", url]).is_err());
         }
 
-        for command in ["stop", "pair", "status", "agent", "awake", "browser"] {
+        for command in [
+            "stop",
+            "pair",
+            "status",
+            "agent",
+            "awake",
+            "browser",
+            "extension",
+        ] {
             let help = Cli::try_parse_from(["agentdeckd", command, "--help"]).unwrap_err();
             assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
             assert!(!help.to_string().contains("--relay-url"));

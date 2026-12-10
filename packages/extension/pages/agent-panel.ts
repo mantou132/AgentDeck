@@ -54,6 +54,7 @@ class AgentPanelPageElement extends GemElement {
     newSessionOpen: false,
     settingsOpen: false,
     relayId: '',
+    relayUrl: '',
     permissions: {},
   });
 
@@ -87,13 +88,17 @@ class AgentPanelPageElement extends GemElement {
 
   #connectRelay = async ({ detail }: CustomEvent<string>) => {
     const id = detail.trim();
+    // Re-saving the same automatic pairing keeps its custom relay URL; a new
+    // Pairing ID typed by hand uses the default relay, like the app. Update the
+    // view first so the stored state observer does not connect a second time.
+    const relayUrl = id === this.#s.relayId ? this.#s.relayUrl : '';
+    this.#s({ settingsOpen: false, relayId: id, relayUrl, error: '' });
     if (id && isPairingId(id)) {
-      await startExtensionTransport(id);
+      await startExtensionTransport(id, relayUrl);
     } else {
       closeTransport();
     }
-    await updateAgentPanelState((prev) => ({ ...prev, relayId: id }));
-    this.#s({ settingsOpen: false, relayId: id, error: '' });
+    await updateAgentPanelState((prev) => ({ ...prev, relayId: id, relayUrl }));
   };
 
   /** Selectable session config options (mode/model/effort/…) for the composer. */

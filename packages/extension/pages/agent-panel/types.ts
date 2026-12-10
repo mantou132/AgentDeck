@@ -54,6 +54,7 @@ export type PanelState = Pane & {
   newSessionOpen: boolean;
   settingsOpen: boolean;
   relayId: string;
+  relayUrl: string;
   /** Per-session outstanding permission request: local key -> request. */
   permissions: Record<string, PermissionRequest>;
 };

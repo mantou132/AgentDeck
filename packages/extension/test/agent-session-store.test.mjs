@@ -57,10 +57,17 @@ describe('agent session storage', () => {
     assert.equal(state.defaults.configOptionsByAgent.codex[0].currentValue, 'default');
   });
 
-  it('persists and normalizes relayId', async () => {
+  it('persists and normalizes relayId and relayUrl', async () => {
     assert.equal((await readAgentPanelState()).relayId, '');
+    assert.equal((await readAgentPanelState()).relayUrl, '');
 
-    await updateAgentPanelState((state) => ({ ...state, relayId: 'adk1_test123' }));
-    assert.equal((await readAgentPanelState()).relayId, 'adk1_test123');
+    await updateAgentPanelState((state) => ({
+      ...state,
+      relayId: 'adk1_test123',
+      relayUrl: 'wss://relay.example.com/agentdeck/ws',
+    }));
+    const state = await readAgentPanelState();
+    assert.equal(state.relayId, 'adk1_test123');
+    assert.equal(state.relayUrl, 'wss://relay.example.com/agentdeck/ws');
   });
 });

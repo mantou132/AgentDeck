@@ -343,7 +343,12 @@ export function createSessionRuntime(state: PanelStore) {
 
   /** Apply locally at once, then again on the freshest stored value. */
   const mutateStoredState = async (update: (state: AgentPanelState) => AgentPanelState) => {
-    const local = update({ relayId: state.relayId, sessions: state.sessions, defaults: state.defaults });
+    const local = update({
+      relayId: state.relayId,
+      relayUrl: state.relayUrl,
+      sessions: state.sessions,
+      defaults: state.defaults,
+    });
     state({ sessions: local.sessions, defaults: local.defaults });
     try {
       const stored = await updateAgentPanelState(update);

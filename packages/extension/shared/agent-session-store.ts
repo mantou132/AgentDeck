@@ -21,6 +21,8 @@ export type AgentDefaults = {
 
 export type AgentPanelState = {
   relayId: string;
+  /** Custom Relay URL from an automatic pairing; empty means the default relay. */
+  relayUrl: string;
   sessions: SessionRecord[];
   defaults: AgentDefaults;
 };
@@ -29,6 +31,7 @@ type StoredValue = Partial<Omit<AgentPanelState, 'defaults'>> & { defaults?: Par
 
 const emptyAgentPanelState = (): AgentPanelState => ({
   relayId: '',
+  relayUrl: '',
   sessions: [],
   defaults: {
     agent: '',
@@ -71,6 +74,7 @@ function normalizeState(value?: StoredValue): AgentPanelState {
       : {};
   return {
     relayId: typeof value.relayId === 'string' ? value.relayId : '',
+    relayUrl: typeof value.relayUrl === 'string' ? value.relayUrl : '',
     sessions: sortSessions(
       sessions.map((session) => ({
         ...session,

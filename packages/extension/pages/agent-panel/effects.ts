@@ -8,10 +8,14 @@ import type { SessionController } from './session-controller';
 import type { TurnController } from './turn-controller';
 import type { PanelStore } from './types';
 
-export async function startExtensionTransport(relayId: string) {
+export async function startExtensionTransport(relayId: string, relayUrl = '') {
   // The Relay store moved to IndexedDB (shared with the App); drop the old chrome.storage copy.
   chrome.storage.local.remove(DEFAULT_STORAGE_KEY).catch(console.error);
-  startTransport(relayId, { deviceId: await getExtensionDeviceId(), ackHead: true });
+  startTransport(relayId, {
+    deviceId: await getExtensionDeviceId(),
+    ackHead: true,
+    relayUrl: relayUrl || undefined,
+  });
 }
 
 /** Load the data required before the panel leaves its initial full-page loader. */
@@ -26,9 +30,10 @@ export function mountBootstrap(state: PanelStore) {
         sessions: stored.sessions,
         defaults: stored.defaults,
         relayId: stored.relayId,
+        relayUrl: stored.relayUrl,
       });
       if (stored.relayId && isPairingId(stored.relayId)) {
-        await startExtensionTransport(stored.relayId);
+        await startExtensionTransport(stored.relayId, stored.relayUrl);
       } else {
         update({ settingsOpen: true });
       }
@@ -45,7 +50,14 @@ export function mountBootstrap(state: PanelStore) {
 }
 
 export function mountStoredState(state: PanelStore) {
-  return observeAgentPanelState(({ sessions, defaults, relayId }) => state({ sessions, defaults, relayId }));
+  return observeAgentPanelState(({ sessions, defaults, relayId, relayUrl }) => {
+    const paired = (relayId !== state.relayId || relayUrl !== state.relayUrl) && isPairingId(relayId);
+    state({ sessions, defaults, relayId, relayUrl });
+    if (paired) {
+      state({ settingsOpen: false, error: '' });
+      void startExtensionTransport(relayId, relayUrl);
+    }
+  });
 }
 
 export function mountCompactMode(state: PanelStore) {

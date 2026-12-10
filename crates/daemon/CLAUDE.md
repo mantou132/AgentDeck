@@ -13,6 +13,7 @@
 - `src/doctor.rs`：`agentdeckd doctor [--json]` 只读脱敏诊断，外部命令与网络探测均带超时且单项隔离。
 - `src/awake.rs`：防自动睡眠（默认与 reset 后为 `never`；`active` 按最后一次 RPC 收发计时 1 小时释放）。
 - `src/browser.rs`：`agentdeckd browser`，复用已有 `browser4agent` 或从 GitHub Releases 下载，执行 setup 并打开 `browser4agent.xianqiao.wang` 引导安装扩展。
+- `src/extension.rs`：`agentdeckd extension`，在 `127.0.0.1` 随机端口提供内置配对 HTML 与一次性 token 接口；只打开本地配对页（`?agentdeck_pair=1&token=…`），页面回报是否已安装扩展（`/ready?installed=`），未安装时由命令行自动打开官网 `/extension`（按 UA 跳转商店）；扩展在本地同源读取 Pairing ID 与自定义 Relay（默认 Relay 不下发）并写入扩展存储，配对成功后退出。
 - `src/startup_hints.rs`：启动提示（开放 `desktop` 时检查 `browser4agent`）。
 - `src/remote_auth.rs`（`remote_auth/{browser,handoff}.rs`）：通用远端授权原语（Unix `BROWSER`/`open`/`xdg-open` shim、Windows 复用 `agentdeckd.exe` 自拦截，以及 localhost 回调 / 外链 / Device Code 路由）。
 - `src/acp_agent/`：

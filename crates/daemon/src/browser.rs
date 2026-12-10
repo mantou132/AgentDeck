@@ -50,7 +50,7 @@ pub(crate) async fn run_command(paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
-fn open_in_browser(url: &str) {
+pub(crate) fn open_in_browser(url: &str) {
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
         c.arg(url);

@@ -8,7 +8,8 @@
 
 - `pages/agent-panel.html` & `pages/agent-panel.ts`：核心交互面板，Side Panel 与 DevTools 共同复用；状态与消息类型在 `pages/agent-panel/types.ts`。
 - `shared/agent-storage.ts`：扩展设备 ID（`chrome.storage.local`）；Relay outbox 与游标用 App 的 `agent/relay-store.ts`（IndexedDB）。
-- `shared/agent-session-store.ts`：本地会话状态与配置持久化。
+- `content-scripts/pair.ts`：仅在 daemon 内置配对页（路径 `/` 且带 `?agentdeck_pair=1&token=…`）运行，使用同源一次性 token 接口读取 Pairing ID 与自定义 Relay 并写入 `agent_panel_state`；页面据此标记判断扩展是否已安装，`background.ts` 在安装时刷新该页面，让新 content script 生效。
+- `shared/agent-session-store.ts`：本地会话状态与配置持久化（`relayId` / 自动配对得到的 `relayUrl` / 会话 / 默认 Agent）。
 - **类型**：`agentdeck/*` 经 `tsconfig.json` 的 `paths` 指向 App 源码，API 与附件等类型直接复用 App 定义；`extension-env.d.ts` 由 Extension.js 生成。
 - **通信架构**：直接复用 `agentdeck/agent/transport`（`agentApi` / `startTransport`，冷启动传 `ackHead: true`），经 `relay-client-ts` 接入 Relay 服务与 Daemon 通信；使用幂等 `agent_session_open(sinceEpoch, sinceSeq)` 订阅并增量同步当前会话、重连时经 `agent_active_sessions` 对账后台活跃会话与未作答权限、短 RPC `agent_prompt` 发起回合，并响应 `agent_session_event` / `agent_session_state` / `agent_user_input_resolved`。
 - **附件**：读取、线上格式、消息与历史中的附件解析复用 `agentdeck/attachment/*`，粘贴引用复用 `agentdeck/composer/references`（规则见 App 文档）；扩展没有 file-viewer，主机文件只显示为附件条。

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connect AgentDeck extension</title>
+    <style>
+    :root {
+      color-scheme: light dark;
+      font:
+        16px / 1.5 system-ui,
+        sans-serif;
+    }
+    body {
+      display: grid;
+      min-height: 100vh;
+      margin: 0;
+      place-items: center;
+      background: Canvas;
+      color: CanvasText;
+    }
+    main {
+      width: min(32rem, calc(100% - 3rem));
+      padding: 2rem 0;
+    }
+    h1 {
+      font-size: 1.75rem;
+    }
+    p {
+      color: color-mix(in srgb, CanvasText 75%, transparent);
+    }
+    a {
+      display: inline-block;
+      margin-top: 0.5rem;
+      padding: 0.65rem 1rem;
+      border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+      border-radius: 0.6rem;
+      color: LinkText;
+      text-decoration: none;
+    }
+    #status {
+      font-weight: 600;
+    }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Connect the AgentDeck extension</h1>
+      <p id="status">
+        Install the AgentDeck extension, then keep this page open; pairing will finish automatically.
+      </p>
+      <p id="store-line">
+        <a id="store" href="https://agentdeck.xianqiao.wang/extension" target="_blank" rel="noopener"
+          >Get the AgentDeck extension</a
+        >
+      </p>
+    </main>
+    <script>
+      // The content script marks the page once the extension is installed.
+      const installed = document.documentElement.dataset.agentdeckExtension === '1';
+      if (installed) {
+        document.getElementById('store-line').hidden = true;
+        document.getElementById('status').textContent = 'AgentDeck extension detected. Finishing pairing…';
+      }
+      // Tell the daemon the page is open and whether it needs to open the store.
+      fetch(`/ready?installed=${installed ? 1 : 0}`, { cache: 'no-store' }).catch(() => {});
+    </script>
+  </body>
+</html>
