@@ -266,6 +266,18 @@ fn candidates_for_platform(registry: Registry, platform: &str) -> Vec<AgentCandi
             });
         }
     }
+    // DeepSeek Harness is not in the registry; its adapter runs standalone
+    // through npx and fetches its dsh runtime on first start.
+    candidates.push(AgentCandidate {
+        id: "dsh".to_string(),
+        name: "DeepSeek Harness".to_string(),
+        cli: None,
+        launch: AgentLaunch::Npx {
+            package: "@openma/deepseek-harness-acp@latest".to_string(),
+            args: Vec::new(),
+            env: HashMap::new(),
+        },
+    });
     candidates
 }
 
@@ -273,6 +285,14 @@ fn candidates_for_platform(registry: Registry, platform: &str) -> Vec<AgentCandi
 /// starts.
 fn agentdeck_env(id: &str) -> Result<Vec<(String, String)>> {
     Ok(match id {
+        // DeepSeek Harness discovers skills from configured roots, not from
+        // `additionalDirectories`. Its preset provider scans the bundled root
+        // at the lowest priority, so link the current version under a stable
+        // directory and point the launch at it.
+        "dsh" => vec![(
+            "DSH_BUNDLED_SKILL_DIR".to_string(),
+            render_skills::skill_mount_root()?.to_string_lossy().into_owned(),
+        )],
         // Codex's bundled visualize plugin answers chart requests with
         // `visualize{...}` references only the Codex app renders. Setting
         // `thread_unload_delay_secs` to 0 lets `thread/unsubscribe` (called by
@@ -645,6 +665,16 @@ mod tests {
         {
             assert!(dir.ends_with(".agents/skills"), "{dir}");
         }
+    }
+
+    #[test]
+    fn dsh_launch_points_at_the_stable_skill_mount() {
+        let env = agentdeck_env("dsh").unwrap();
+        let (_, dir) = env
+            .iter()
+            .find(|(name, _)| name == "DSH_BUNDLED_SKILL_DIR")
+            .unwrap();
+        assert!(dir.ends_with("skills/mounted"), "{dir}");
     }
 
     #[test]

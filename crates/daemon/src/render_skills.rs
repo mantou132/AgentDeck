@@ -1,10 +1,12 @@
 //! Skills a client ships and enables in `peer_attach`. The client declares
 //! their content hash, and the daemon asks for the files through
 //! `skills_install` when that version is missing. Each enabled skill is
-//! mounted through ACP `additionalDirectories`. The daemon doesn't know what
-//! any skill is for: a skill whose files contain `{{LEARNED_PATH}}` gets a
-//! `learned/<skill>/` directory, kept across versions and mounted with it, for
-//! notes agents write while using it.
+//! mounted through ACP `additionalDirectories`. DSH ignores those as skill
+//! sources, so its launch also points `DSH_BUNDLED_SKILL_DIR` at `mounted/`,
+//! a stable root whose entries link to the current version's skills. The
+//! daemon doesn't know what any skill is for: a skill whose files contain
+//! `{{LEARNED_PATH}}` gets a `learned/<skill>/` directory, kept across
+//! versions and mounted with it, for notes agents write while using it.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -86,9 +88,15 @@ const LEARNED_PLACEHOLDER: &str = "{{LEARNED_PATH}}";
 /// turn.
 const KEPT_VERSIONS: usize = 3;
 
+/// Stable root that exposes the current version as `<skill>/SKILL.md`.
+const MOUNT_DIR: &str = "mounted";
+
 /// Version the latest attaching client uses, for agents configured once per
 /// process.
 static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+
+/// Serializes reconciliation of the skill mount.
+static MOUNT_LOCK: Mutex<()> = Mutex::new(());
 
 /// Skill groups of the latest attaching client, which filter `CURRENT` by
 /// `--features`.
@@ -205,15 +213,21 @@ pub fn select(selection: &mut SkillSelection) -> bool {
         .enabled
         .retain(|skill| allows(skill, &selection.groups));
     *CURRENT_GROUPS.lock().expect("lock poisoned") = Some(selection.groups.clone());
-    let Some(hash) = selection.hash.as_deref() else {
-        return true;
+    let installed = match selection.hash.as_deref() {
+        Some(hash) => {
+            let installed = match skills_dir().and_then(|root| version_dir(&root, hash)) {
+                Ok(dir) if dir.is_dir() => ensure_skill_root_aliases(&dir).is_ok(),
+                _ => false,
+            };
+            if installed {
+                *CURRENT.lock().expect("lock poisoned") = Some(hash.to_string());
+            }
+            installed
+        }
+        None => true,
     };
-    let installed = match skills_dir().and_then(|root| version_dir(&root, hash)) {
-        Ok(dir) if dir.is_dir() => ensure_skill_root_aliases(&dir).is_ok(),
-        _ => false,
-    };
-    if installed {
-        *CURRENT.lock().expect("lock poisoned") = Some(hash.to_string());
+    if let Err(error) = sync_skill_mount() {
+        tracing::warn!("failed to refresh the skill mount: {error}");
     }
     installed
 }
@@ -295,7 +309,136 @@ fn prune(versions: &Path) -> Result<()> {
 pub fn install(bundle: &SkillBundle) -> Result<()> {
     write_bundle(&skills_dir()?, bundle)?;
     *CURRENT.lock().expect("lock poisoned") = Some(bundle.hash.clone());
+    // Best effort: a mount failure must not fail the shared install.
+    if let Err(error) = sync_skill_mount() {
+        tracing::warn!("failed to refresh the skill mount: {error}");
+    }
     Ok(())
+}
+
+/// Stable root exposing the current version as `<skill>/SKILL.md`.
+///
+/// Any agent that scans that layout can point at it; dsh does so through
+/// `DSH_BUNDLED_SKILL_DIR`.
+pub fn skill_mount_root() -> Result<PathBuf> {
+    Ok(skills_dir()?.join(MOUNT_DIR))
+}
+
+/// Reconcile the mount with the current version's offered skills.
+///
+/// Skills are linked as `mounted/<skill>`, never the version directory itself:
+/// consumers scan a root one level deep.
+fn sync_skill_mount() -> Result<()> {
+    let skills = skills_dir()?;
+    let version = CURRENT
+        .lock()
+        .expect("lock poisoned")
+        .as_deref()
+        .and_then(|hash| version_dir(&skills, hash).ok())
+        .filter(|version| version.is_dir());
+    let groups = CURRENT_GROUPS
+        .lock()
+        .expect("lock poisoned")
+        .clone()
+        .unwrap_or_default();
+    let _guard = MOUNT_LOCK.lock().expect("lock poisoned");
+    sync_mount(&skills.join(MOUNT_DIR), version.as_deref(), &groups)
+}
+
+fn sync_mount(mount: &Path, version: Option<&Path>, groups: &FeatureGroups) -> Result<()> {
+    fs::create_dir_all(mount)?;
+    let desired = version.map(|version| skill_links(version, groups));
+    for entry in fs::read_dir(mount)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        if desired
+            .as_ref()
+            .is_none_or(|links| !links.contains_key(&name))
+        {
+            remove_skill_entry(&entry.path())?;
+        }
+    }
+    for (name, source) in desired.into_iter().flatten() {
+        let link = mount.join(&name);
+        let linked = fs::read_link(&link).is_ok_and(|target| target == source);
+        if linked || copied_from(&link, &source) {
+            continue;
+        }
+        remove_skill_entry(&link)?;
+        create_skill_link(&source, &link)?;
+    }
+    Ok(())
+}
+
+/// One link per offered skill: `<version>/<skill>/.agents/skills/<skill>`.
+fn skill_links(version: &Path, groups: &FeatureGroups) -> HashMap<String, PathBuf> {
+    let Ok(entries) = fs::read_dir(version) else {
+        return HashMap::new();
+    };
+    let mut links = HashMap::new();
+    for entry in entries.flatten() {
+        let skill = entry.file_name().to_string_lossy().into_owned();
+        if skill.starts_with('.') || !allows(&skill, groups) {
+            continue;
+        }
+        let source = entry.path().join(SKILL_ROOTS[0]).join(&skill);
+        if source.join("SKILL.md").is_file() {
+            links.insert(skill, source);
+        }
+    }
+    links
+}
+
+fn remove_skill_entry(path: &Path) -> Result<()> {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if metadata.file_type().is_symlink() {
+        #[cfg(unix)]
+        fs::remove_file(path)?;
+        #[cfg(windows)]
+        fs::remove_dir(path)?;
+    } else if metadata.is_dir() {
+        fs::remove_dir_all(path)?;
+    } else {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn create_skill_link(source: &Path, link: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(source, link)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn create_skill_link(source: &Path, link: &Path) -> Result<()> {
+    // Symlinks need Developer Mode or elevation; a copy keeps the root usable.
+    if std::os::windows::fs::symlink_dir(source, link).is_ok() {
+        return Ok(());
+    }
+    copy_dir(source, link)
+        .with_context(|| format!("failed to link or copy skill {}", source.display()))?;
+    fs::write(
+        link.join(".agentdeck-source"),
+        source.to_string_lossy().as_bytes(),
+    )?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn copied_from(link: &Path, source: &Path) -> bool {
+    fs::read_to_string(link.join(".agentdeck-source"))
+        .is_ok_and(|current| current.trim() == source.to_string_lossy().as_ref())
+}
+
+#[cfg(not(windows))]
+fn copied_from(_link: &Path, _source: &Path) -> bool {
+    false
 }
 
 fn directories(root: &Path, selection: &SkillSelection) -> Vec<PathBuf> {
@@ -387,6 +530,50 @@ mod tests {
         assert_eq!(paths, vec![version.join("chart/.agents")]);
 
         fs::remove_dir_all(version).unwrap();
+    }
+
+    #[test]
+    fn mounted_root_tracks_the_current_version() {
+        let root =
+            std::env::temp_dir().join(format!("agentdeck-skills-mounted-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let version = root.join("versions/abc");
+        for skill in ["chart", "job"] {
+            let dir = version.join(skill).join(SKILL_ROOTS[0]).join(skill);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("SKILL.md"), skill).unwrap();
+        }
+        // A feature without an instruction file is not mountable.
+        fs::create_dir_all(version.join("assets").join(SKILL_ROOTS[0]).join("assets")).unwrap();
+        let mount = root.join("mounted");
+
+        sync_mount(&mount, Some(&version), &FeatureGroups::default()).unwrap();
+        for skill in ["chart", "job"] {
+            assert!(mount.join(skill).join("SKILL.md").is_file(), "{skill}");
+        }
+        assert!(!mount.join("assets").exists());
+
+        let next = root.join("versions/def");
+        let chart = next.join("chart").join(SKILL_ROOTS[0]).join("chart");
+        fs::create_dir_all(&chart).unwrap();
+        fs::write(chart.join("SKILL.md"), "chart").unwrap();
+        sync_mount(&mount, Some(&next), &FeatureGroups::default()).unwrap();
+        assert!(mount.join("chart").join("SKILL.md").is_file());
+        assert!(!mount.join("job").exists(), "stale entry removed");
+        assert!(
+            version
+                .join("job")
+                .join(SKILL_ROOTS[0])
+                .join("job")
+                .join("SKILL.md")
+                .is_file(),
+            "removing the entry keeps the installed version"
+        );
+
+        sync_mount(&mount, None, &FeatureGroups::default()).unwrap();
+        assert!(!mount.join("chart").exists());
+
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

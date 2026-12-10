@@ -77,20 +77,22 @@ export type AgentInfo = { id: string; name: string };
 
 // https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json
 // `free` is the daemon's built-in agent (OpenCode free models), first so it is the default; hosts' custom agents follow it.
+// `dsh` is not in the registry; the daemon adds it as a built-in npx agent.
 export const defaultAgents: AgentInfo[] = [
   { id: 'free', name: 'Free' },
   { id: 'claude-acp', name: 'Claude Code' },
   { id: 'codex-acp', name: 'Codex' },
-  { id: 'github-copilot-cli', name: 'GitHub Copilot' },
-  { id: 'cursor', name: 'Cursor' },
   { id: 'antigravity-acp', name: 'Google Antigravity' },
-  { id: 'opencode', name: 'OpenCode' },
+  { id: 'grok-build', name: 'Grok Build' },
+  { id: 'github-copilot-cli', name: 'GitHub Copilot' },
+  { id: 'dsh', name: 'DeepSeek Harness' },
+  { id: 'codebuddy-code', name: 'CodeBuddy Code' },
   { id: 'qwen-code', name: 'Qwen Code' },
   { id: 'kimi-code', name: 'Kimi Code' },
   { id: 'junie', name: 'Junie' },
-  { id: 'grok-build', name: 'Grok Build' },
-  { id: 'codebuddy-code', name: 'CodeBuddy Code' },
+  { id: 'cursor', name: 'Cursor' },
   { id: 'qoder', name: 'Qoder CLI' },
+  { id: 'opencode', name: 'OpenCode' },
   { id: 'pi-acp', name: 'Pi' },
 ];
 

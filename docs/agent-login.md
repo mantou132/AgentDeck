@@ -76,6 +76,7 @@ Use the exact agent ID with `agentdeckd agent login`, `logout`, and `open`:
 | CodeBuddy Code | `codebuddy-code` | Phone browser | — |
 | Qoder CLI | `qoder` | Phone browser | `logout` is unsupported. |
 | Pi | `pi-acp` | Computer CLI | Note the ID is `pi-acp` (not `pi`); configure credentials on the computer if it does not report `AuthRequired`. |
+| DeepSeek Harness | `dsh` | Phone (API key) | Built in via npx (Node.js ≥ 22.15); the first start downloads its dsh runtime. Reuses keys saved in the dsh Web UI; DeepSeek Account login is not available remotely. |
 
 Custom agents added via `agentdeckd agent add` and any other ACP registry agents follow the same generic rules (including `_meta["api-key"]` prompts when advertised).
 

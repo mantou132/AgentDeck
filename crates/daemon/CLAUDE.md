@@ -25,7 +25,7 @@
 - `src/relay.rs`（`relay/{codec,encryption}.rs`）与 `src/peer.rs`：单 Relay 连接多设备复用（`remote_peers_v1.json`）、ephemeral 请求追踪、二进制帧编解码与 XChaCha20-Poly1305 + HKDF-SHA256 端到端加密。`handle_with_bytes` 将原始字节放传输层二进制帧（`result.data`，不做 base64）；ACP `AuthRequired` 统一附 `code: "auth_required"` 与 `authMethods`（含建会话与后台回合），供 App 弹出登录引导。
 - `src/push.rs`：FCM 推送（`response_complete` 与 `input_request`；正文由 App 原生本地化，新增类型需同步原生文案；`data.host` 用 Pairing ID 的 SHA-256 前 8 字节，不泄露密钥）。
 - `src/screen_capture.rs`（`screen_capture/{ios,android,browser}.rs`）：单帧、实时推流（静止帧哈希过滤 + `replace_key` 覆盖未发旧帧）与点击输入；`browser:` 通过 rmcp 连 `browser4agent`（`127.0.0.1:39271/mcp`）。Xcode 的 `simctl -` 会写出 `./-` 文件，故 iOS 截图保留短生命周期临时文件。
-- `src/render_skills.rs`：skill 安装（`versions/<hash>/`，保留最新 3 个版本，`{{LEARNED_PATH}}` 指向跨版本 `learned/<能力>/learned.md`，`.agents/.claude-plugin/plugin.json` 声明唯一 `agentdeck-<能力>`）与 `--features` 过滤；daemon 不内置 skill 与组名。
+- `src/render_skills.rs`：skill 安装（`versions/<hash>/`，保留最新 3 个版本，`{{LEARNED_PATH}}` 指向跨版本 `learned/<能力>/learned.md`，`.agents/.claude-plugin/plugin.json` 声明唯一 `agentdeck-<能力>`）与 `--features` 过滤；`mounted/` 是 DSH 经 `DSH_BUNDLED_SKILL_DIR` 扫描的稳定根，每项软链到当前版本的 `<能力>/.agents/skills/<能力>`；daemon 不内置 skill 与组名。
 - `src/tasks.rs`（`tasks/schedule.rs`）：无人值守定时任务（每 30s 对挂钟时间防睡眠漂移，错过 ≤ 6h 补跑、更早跳过；`daily` 按保存时的 IANA `timeZone` 计算，内部用 UTC；运行中任务会话拒绝 `agent_session_open`，自动放行权限、问题 30 分钟超时拒绝；打开任务关联会话时经系统提示注入任务配置）。
 - `src/logger.rs`：按天滚动日志 `logs/agentdeckd.YYYY-MM-DD.log`（保留 7 天，默认 `info`，支持 `RUST_LOG`，仅 `run` 初始化）。
 
@@ -34,7 +34,7 @@
 - **信任模型**：Pairing ID 是唯一凭证，所有设备共享密钥与会话；文件/Git 接口**无目录限制**。`start` / `restart` / `status` / `run` 默认不输出 Pairing ID，仅 `agentdeckd pair` 展示。
 - **工具图片瘦身**：转发 `tool_call` / `tool_call_update` 前删除 base64 图片数据，防止截图撑爆有序 Relay 队列。
 - **文件附件**：上传文件落盘至系统临时目录 `agentdeck-attachments/` 并以 `file://` ResourceLink 交给 Agent，**不用 ACP blob resource**（`claude-agent-acp` 会丢弃）。
-- **内置 `free` 与进程级 skill**：`free` 复用托管 `opencode`，用 `OPENCODE_*` 变量隔离，**不用 XDG 变量**（会污染 Agent 执行的子命令）。不声明 `additionalDirectories` 的 Agent（`opencode`/`free`、`codebuddy-code`、`github-copilot-cli`、`grok-build`）走进程级挂载，客户端开关对它们不生效。
+- **内置 `free` 与进程级 skill**：`free` 复用托管 `opencode`，用 `OPENCODE_*` 变量隔离，**不用 XDG 变量**（会污染 Agent 执行的子命令）。不声明 `additionalDirectories` 或声明了也不当作 skill 源的 Agent（`opencode`/`free`、`codebuddy-code`、`github-copilot-cli`、`grok-build`、`dsh`）走进程级挂载，客户端开关对它们不生效；`dsh` 额外经 `DSH_BUNDLED_SKILL_DIR` 指向 `mounted/`。
 - **会话指令与 Agent 兼容**：
   - 面板上下文等指令一律经 `_meta.systemPrompt.append` 与 `_meta.antigravity.systemPrompt.append` 下发（不用 MCP instructions；OpenCode/`free` 会忽略）。
   - `_meta.claudeCode` 开启 `promptSuggestions` 并以 `skillOverrides` 关闭 Claude 自带 `dataviz`（与 chart 冲突），Codex 用 `CODEX_CONFIG` 关闭 `visualize`。
