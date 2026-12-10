@@ -80,22 +80,16 @@ pub fn install_daemon() -> Result<()> {
 }
 
 pub fn uninstall_daemon() -> Result<()> {
+    // `schtasks /query` fails when the task is not registered (never installed,
+    // or removed by hand). Treat that as success so `stop` and `restart` stay
+    // idempotent like the Unix service managers; a real `/delete` failure below
+    // is still reported.
     let query = Command::new("schtasks")
         .args(["/query", "/tn", TASK_NAME])
         .output()
         .context("failed to execute schtasks /query")?;
     if !query.status.success() {
-        let details = String::from_utf8_lossy(&query.stderr);
-        let details = if details.trim().is_empty() {
-            String::from_utf8_lossy(&query.stdout)
-        } else {
-            details
-        };
-        bail!(
-            "schtasks /query failed ({}): {}",
-            query.status,
-            details.trim()
-        );
+        return Ok(());
     }
 
     let output = Command::new("schtasks")
