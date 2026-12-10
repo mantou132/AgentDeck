@@ -1,1 +1,1 @@
-小应用现支持通过直达链接与官网落地页分享安装。支持前台显示推送通知，点击通知可自动切换对应主机。Git 提交历史新增未推送提交标记，会话加载与发送期间输入框保持可编辑。`agentdeckd` 默认隐藏配对密钥并新增 `agentdeckd pair` 配对命令，同时默认中继与推送服务已迁移至 api.xianqiao.wang。
+`agentdeckd` 新增 `browser` 与 `extension` 命令，一步完成 browser4agent 配置和浏览器扩展配对。Agent 支持白名单限制，新增 OpenCode 登录支持，DeepSeek Harness 成为内置 Agent。定时任务可直接在运行会话中编辑，另新增 template-game 技能，并优化了操作面板与会话建议卡片。
