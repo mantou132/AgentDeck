@@ -36,3 +36,16 @@ index 089bab4..3e5e12a 100644
              const restoreInert = setBodyInert(sheet);
              document.body.append(sheet);
              return DyPromise.new((res) => {
+diff --git a/elements/carousel.js b/elements/carousel.js
+--- a/elements/carousel.js
++++ b/elements/carousel.js
+@@ -59,6 +59,9 @@ const style = css({
+       height: 2em;
+       margin-top: 0.75em;
+     }
++    &:not(:has(> li:nth-child(2)))::scroll-marker-group {
++      display: none;
++    }
+     @supports selector(::scroll-marker) {
+       scrollbar-width: none;
+     }

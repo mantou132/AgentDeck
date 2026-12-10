@@ -1,4 +1,5 @@
-import { Dialog } from '@mantou/tap-ui/elements/dialog';
+import type { CarouselItem } from '@mantou/tap-ui/elements/carousel';
+import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { i18n } from 'src/i18n';
 import { displayPath, getDirName } from 'src/lib/path';
@@ -121,6 +122,57 @@ export class DeckAppElement extends GemElement {
     return !!manifest && savedAppsStore.apps.some(({ id }) => id === manifest.id);
   }
 
+  get #widgetGuideItems(): CarouselItem[] {
+    return [
+      {
+        title: i18n.get('app.widgetGuide.step1Title'),
+        description: i18n.get('app.widgetGuide.step1Desc'),
+        image: 'step-1.jpeg',
+      },
+      {
+        title: i18n.get('app.widgetGuide.step2Title'),
+        description: i18n.get('app.widgetGuide.step2Desc'),
+        image: 'step-2.jpeg',
+      },
+    ].map(({ title, description, image }) => ({
+      label: title,
+      content: html`
+        <div class="text-center bg-bg">
+          <img
+            class="mx-auto block h-[clamp(128px,24dvh,220px)] w-auto max-w-full rounded-xl object-contain mix-blend-multiply dark:mix-blend-normal"
+            src=${`/ios-add-widget-guide/${image}`}
+            alt=""
+            width="1170"
+            height="877"
+            draggable="false"
+          />
+          <h3 class="mt-5 mb-2 font-display text-xl font-semibold text-highlight">${title}</h3>
+          <p class="mx-auto my-0 max-w-80 text-sm leading-relaxed text-describe">${description}</p>
+        </div>
+      `,
+    }));
+  }
+
+  #openWidgetGuide = () => {
+    const result = Sheet.open({
+      maskClosable: true,
+      body: html`
+        <tap-carousel
+          class="mt-5"
+          label=${i18n.get('app.widgetGuideTitle')}
+          .items=${this.#widgetGuideItems}
+        ></tap-carousel>
+        <button
+          type="button"
+          class="mt-5 h-12 w-full cursor-pointer rounded-xl border-0 bg-primary text-sm font-semibold text-white transition-transform active:scale-[0.985]"
+          @click=${() => result.sheet.close(null)}
+        >
+          ${i18n.get('relayGuide.gotIt')}
+        </button>
+      `,
+    });
+  };
+
   // A first save then asks the Android launcher to pin it; iOS can't add to the home screen, so it points to the
   // widget. Saving again only replaces the copy, which its home screen entry keeps opening.
   #save = async () => {
@@ -136,11 +188,7 @@ export class DeckAppElement extends GemElement {
       } else if (isAndroidApp) {
         await pinSavedApp(manifest);
       } else {
-        Dialog.open({
-          body: i18n.get('app.widgetHint'),
-          disableDefaultCancelBtn: true,
-          okText: i18n.get('relayGuide.gotIt'),
-        }).catch(() => {});
+        this.#openWidgetGuide();
       }
     } catch (error) {
       closeToast();
@@ -167,7 +215,7 @@ export class DeckAppElement extends GemElement {
           v-if=${this.#usable && !iconFailed}
           class="icon"
           alt=""
-          src=${toPreviewUrl(`${this.#dir}/icon.svg`)}
+          src=${isMobileApp ? toPreviewUrl(`${this.#dir}/icon.svg`) : ''}
           @error=${() => this.#state({ iconFailed: true })}
         />
         <tap-use v-else .element=${icons.code}></tap-use>

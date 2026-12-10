@@ -12,7 +12,7 @@ patchedDependencies:
     hash: 8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213
     path: patches/@gem-bind__marked@0.0.8.patch
   '@mantou/tap-ui@0.2.4':
-    hash: 2a9292f6a4408a8f6b7ef8f91fce6064f4455836c032cba9e693d3796f196dd9
+    hash: a0332029fd338ac6e2d05414388b63dee75ad1871930bf0bfa92063e1bb9ac56
     path: patches/@mantou__tap-ui@0.2.4.patch
   tailwindcss:
     hash: 3ca51868dda3a67e24cb085a2743934040e76ca2caa3ee5eb7b0095bf136f882
@@ -66,7 +66,7 @@ importers:
         version: 2.3.4
       '@mantou/tap-ui':
         specifier: ^0.2.4
-        version: 0.2.4(patch_hash=2a9292f6a4408a8f6b7ef8f91fce6064f4455836c032cba9e693d3796f196dd9)(@mantou/gem@2.3.4)
+        version: 0.2.4(patch_hash=a0332029fd338ac6e2d05414388b63dee75ad1871930bf0bfa92063e1bb9ac56)(@mantou/gem@2.3.4)
       '@mantou/tauri-plugin-fcm':
         specifier: ^0.2.0
         version: 0.2.0
@@ -5658,7 +5658,7 @@ snapshots:
       - vite
       - webpack
 
-  '@mantou/tap-ui@0.2.4(patch_hash=2a9292f6a4408a8f6b7ef8f91fce6064f4455836c032cba9e693d3796f196dd9)(@mantou/gem@2.3.4)':
+  '@mantou/tap-ui@0.2.4(patch_hash=a0332029fd338ac6e2d05414388b63dee75ad1871930bf0bfa92063e1bb9ac56)(@mantou/gem@2.3.4)':
     dependencies:
       '@mantou/gem': 2.3.4
 
@@ -7414,7 +7414,7 @@ snapshots:
   duoyun-ui@2.3.4(@mantou/gem@2.3.4):
     dependencies:
       '@mantou/gem': 2.3.4
-      '@mantou/tap-ui': 0.2.4(patch_hash=2a9292f6a4408a8f6b7ef8f91fce6064f4455836c032cba9e693d3796f196dd9)(@mantou/gem@2.3.4)
+      '@mantou/tap-ui': 0.2.4(patch_hash=a0332029fd338ac6e2d05414388b63dee75ad1871930bf0bfa92063e1bb9ac56)(@mantou/gem@2.3.4)
       deep-query-selector: 1.0.2
 
   earcut@3.2.4: {}
