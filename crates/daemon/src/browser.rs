@@ -23,18 +23,17 @@ const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
 
-pub(crate) async fn run_command(paths: &AppPaths) -> Result<()> {
-    let managed = paths.browser_binary();
-    let binary = if let Some(existing) = find_in_path(&managed) {
-        ui::note(format!(
-            "Using existing browser4agent: {}",
-            existing.display()
-        ));
-        existing
-    } else {
-        download_latest(paths).await?
-    };
+pub(crate) async fn run_command(paths: &AppPaths, args: &[String]) -> Result<i32> {
+    if !args.is_empty() {
+        let binary = resolve_binary(paths, true).await?;
+        let status = Command::new(&binary)
+            .args(args)
+            .status()
+            .with_context(|| format!("failed to run {}", binary.display()))?;
+        return Ok(status.code().unwrap_or(1));
+    }
 
+    let binary = resolve_binary(paths, false).await?;
     run_setup(&binary)?;
 
     anstream::println!();
@@ -47,7 +46,24 @@ pub(crate) async fn run_command(paths: &AppPaths) -> Result<()> {
         ));
         open_in_browser(BROWSER4AGENT_SITE_URL);
     }
-    Ok(())
+    Ok(0)
+}
+
+async fn resolve_binary(paths: &AppPaths, passthrough: bool) -> Result<PathBuf> {
+    let managed = paths.browser_binary();
+    if let Some(existing) = find_in_path(&managed) {
+        if !passthrough {
+            ui::note(format!(
+                "Using existing browser4agent: {}",
+                existing.display()
+            ));
+        }
+        return Ok(existing);
+    }
+    if managed.is_file() {
+        return Ok(managed);
+    }
+    download_latest(paths, passthrough).await
 }
 
 pub(crate) fn open_in_browser(url: &str) {
@@ -90,11 +106,15 @@ fn find_in_path(exclude: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file() && candidate != exclude)
 }
 
-async fn download_latest(paths: &AppPaths) -> Result<PathBuf> {
+async fn download_latest(paths: &AppPaths, passthrough: bool) -> Result<PathBuf> {
     let asset = release_asset(env::consts::OS, env::consts::ARCH)?;
     let archive_url = format!("{RELEASE_BASE_URL}/{asset}");
 
-    ui::note(format!("Downloading {asset}..."));
+    if passthrough {
+        eprintln!("Downloading {asset}...");
+    } else {
+        ui::note(format!("Downloading {asset}..."));
+    }
 
     let client = reqwest::Client::builder()
         .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
@@ -125,7 +145,11 @@ async fn download_latest(paths: &AppPaths) -> Result<PathBuf> {
     }
 
     replace_binary(&staging, &dest)?;
-    ui::success(format!("Installed browser4agent to {}", dest.display()));
+    if passthrough {
+        eprintln!("Installed browser4agent to {}", dest.display());
+    } else {
+        ui::success(format!("Installed browser4agent to {}", dest.display()));
+    }
     Ok(dest)
 }
 

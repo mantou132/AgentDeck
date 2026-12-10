@@ -138,7 +138,13 @@ enum Commands {
         mode: Option<awake::Mode>,
     },
     /// Install and configure browser4agent for browser control
-    Browser,
+    ///
+    /// Arguments after `--` are forwarded to browser4agent and run once.
+    Browser {
+        /// Arguments forwarded to browser4agent
+        #[arg(last = true, allow_hyphen_values = true, value_name = "ARG")]
+        args: Vec<String>,
+    },
     /// Install the AgentDeck browser extension and pair it with this computer
     Extension,
 }
@@ -538,8 +544,11 @@ async fn async_main() -> Result<()> {
         Some(Commands::Awake { mode }) => {
             awake::run_command(&paths, mode).await?;
         }
-        Some(Commands::Browser) => {
-            browser::run_command(&paths).await?;
+        Some(Commands::Browser { args }) => {
+            let code = browser::run_command(&paths, &args).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         Some(Commands::Extension) => {
             extension::run_command(&paths).await?;
@@ -612,6 +621,34 @@ mod tests {
                 json: true,
             })
         ));
+    }
+
+    #[test]
+    fn browser_command_parses_forwarded_args() {
+        assert!(matches!(
+            Cli::try_parse_from(["agentdeckd", "browser"]).unwrap().command,
+            Some(Commands::Browser { args }) if args.is_empty()
+        ));
+
+        let cli = Cli::try_parse_from([
+            "agentdeckd",
+            "browser",
+            "--",
+            "--tool",
+            "list_tabs",
+            "--input",
+            r#"{"tab_id":1}"#,
+        ])
+        .unwrap();
+        let Some(Commands::Browser { args }) = cli.command else {
+            panic!("expected browser command");
+        };
+        assert_eq!(args, ["--tool", "list_tabs", "--input", r#"{"tab_id":1}"#]);
+
+        // Without `--` daemon flags stay daemon flags, so `--help` is not
+        // forwarded.
+        assert!(Cli::try_parse_from(["agentdeckd", "browser", "--tool", "list_tabs"]).is_err());
+        assert!(Cli::try_parse_from(["agentdeckd", "browser", "--help"]).is_err());
     }
 
     #[test]

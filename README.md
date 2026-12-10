@@ -107,13 +107,15 @@ To upgrade an npm install, run `agentdeckd stop`, then `npm install -g agentdeck
 | `agentdeckd doctor` | Run read-only diagnostics for config, relay connectivity, and agents |
 | `agentdeckd reset` | Rotate the Pairing ID and clear local connection state (agents and history are kept) |
 | `agentdeckd awake [mode]` | Configure automatic sleep prevention (`always`, `plugged`/`on`, `active`, `never`/`off`) or show status |
-| `agentdeckd browser` | Install and configure `browser4agent` so agents can control your browser |
+| `agentdeckd browser` | Install and configure `browser4agent` so agents can control your browser; args after `--` run `browser4agent` once |
 | `agentdeckd extension` | Open a local setup page, open the browser extension store when it is missing, then pair automatically |
 | `agentdeckd agent list/add/remove` | Manage custom ACP agents |
 | `agentdeckd agent login/logout/open` | Sign in/out of an ACP agent or launch its interactive CLI |
 | `agentdeckd` / `agentdeckd run` | Run in the foreground |
 
 Run `agentdeckd --help` for flags (`--pairing-id`, `--relay-url`, `--features`, `--agents`) and subcommands. When using a custom relay (`agentdeckd restart --relay-url wss://...`), scan the QR code from `agentdeckd pair` so the app picks up the relay URL (typing the Pairing ID manually uses the default relay).
+
+To call `browser4agent` directly, pass its arguments after `--`, e.g. `agentdeckd browser -- --tool list_tabs`; the daemon reuses an installed copy or downloads one, runs it once, and returns its exit code.
 
 To add an agent from the [ACP registry](https://agentclientprotocol.com/registry) or a custom command:
 
