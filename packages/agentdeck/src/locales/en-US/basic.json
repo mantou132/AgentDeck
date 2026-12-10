@@ -267,6 +267,7 @@
   "error.sendMessageFailed": "Failed to send message",
   "error.agentAuthRequired": "The agent needs you to sign in on your computer. Sign in with its CLI, then send again.",
   "error.agentSessionNotFound": "The agent no longer has this session. Start a new session to continue.",
+  "error.agentQuotaExceeded": "The agent is out of quota or rate limited. Top up with its provider and try again.",
   "error.loginTimeout": "Signing in timed out. Please retry.",
   "error.cannotStopTask": "Host can no longer stop this task. Reset the app in settings and reload the session.",
   "error.relayNotConfigured": "Relay is not configured",

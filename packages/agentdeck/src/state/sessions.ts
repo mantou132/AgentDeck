@@ -55,6 +55,7 @@ import {
 const formatAgentError = (message: string, code?: string) => {
   if (code === 'auth_required') return i18n.get('error.agentAuthRequired');
   if (code === 'session_not_found') return i18n.get('error.agentSessionNotFound');
+  if (code === 'quota_exceeded') return i18n.get('error.agentQuotaExceeded');
   return message;
 };
 
@@ -70,6 +71,9 @@ const rpcErrorPatch = (error: unknown, fallback: string) => {
   }
   if (error instanceof RpcError && error.code === 'session_not_found') {
     return { error: i18n.get('error.agentSessionNotFound'), authMethods: undefined };
+  }
+  if (error instanceof RpcError && error.code === 'quota_exceeded') {
+    return { error: i18n.get('error.agentQuotaExceeded'), authMethods: undefined };
   }
   return { error: error instanceof Error ? error.message : fallback, authMethods: undefined };
 };

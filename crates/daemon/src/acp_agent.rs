@@ -387,12 +387,46 @@ struct ChildUpdate {
 /// Error code for ACP errors that the client handles specially.
 pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<&'static str> {
     match err.code {
-        agent_client_protocol::ErrorCode::AuthRequired => Some("auth_required"),
+        agent_client_protocol::ErrorCode::AuthRequired => return Some("auth_required"),
         // The agent no longer has the session (restarted, reinstalled or
         // cleared its store), so it cannot be loaded or prompted again.
-        agent_client_protocol::ErrorCode::ResourceNotFound => Some("session_not_found"),
-        _ => None,
+        agent_client_protocol::ErrorCode::ResourceNotFound => return Some("session_not_found"),
+        _ => {}
     }
+    // Quota and rate-limit failures are agent business errors: the ACP code is
+    // generic and the agent puts its own payload in the message. Match that
+    // wording for now.
+    // TODO: classify agent business errors with a decision model.
+    is_quota_error(&err.to_string()).then_some("quota_exceeded")
+}
+
+/// Wording agents use for their own quota and rate-limit failures.
+const QUOTA_KEYWORDS: &[&str] = &[
+    "quota",
+    "rate limit",
+    "ratelimit",
+    "too many requests",
+    "usage limit",
+    "credit balance",
+    "insufficient credit",
+    "余额不足",
+    "额度",
+    "限额",
+    "配额",
+];
+
+/// `message` is the error's display form, which includes the agent's JSON
+/// payload after the message text.
+fn is_quota_error(message: &str) -> bool {
+    let message = message.to_lowercase();
+    QUOTA_KEYWORDS
+        .iter()
+        .any(|keyword| message.contains(keyword))
+        // A bare `429` only counts as a whole number, so ids and codes that
+        // merely contain those digits don't match.
+        || message
+            .split(|c: char| !c.is_ascii_digit())
+            .any(|token| token == "429")
 }
 
 /// Error code extracted from an `anyhow::Error` chain.
@@ -1444,7 +1478,30 @@ fn to_json(value: impl Serialize) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{runtime::system_prompt_meta, update_to_json};
+    use super::{is_quota_error, runtime::system_prompt_meta, update_to_json};
+
+    #[test]
+    fn quota_business_errors_are_detected_by_wording() {
+        for message in [
+            "Quota exceeded: 429 额度已用尽，请访问以下链接购买加量包",
+            // The agent's JSON payload follows the message in the display form.
+            "Internal error: {\n  \"statusCode\": 429,\n  \"category\": \"quota\"\n}",
+            "Rate limit reached for requests",
+            "429 Too Many Requests",
+            "Your credit balance is too low to access the API",
+            "请求过于频繁，请稍后重试（配额已用尽）",
+        ] {
+            assert!(is_quota_error(message), "{message}");
+        }
+        for message in [
+            "Internal error",
+            "Session 01a262429f27 not found",
+            "context length limit exceeded",
+            "4290 tokens remain",
+        ] {
+            assert!(!is_quota_error(message), "{message}");
+        }
+    }
 
     #[test]
     fn system_prompt_meta_targets_standard_and_antigravity_keys() {

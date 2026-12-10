@@ -540,6 +540,39 @@ async fn a_missing_agent_session_keeps_its_code_for_the_app() {
     assert!(is_session_not_found(prompt.await.unwrap().unwrap_err()));
 }
 
+/// Quota failures are agent business errors without an ACP code; the daemon
+/// recognizes their wording so the app can show one hint.
+#[tokio::test]
+async fn a_quota_business_error_gets_its_code_for_the_app() {
+    let mut mock = MockAcp::new().await;
+    mock.create("session").await;
+    let (sub, mut sub_rx) = make_subscriber(1);
+    let prompt = mock.prompt_with("session", 30, Some(sub));
+    let request = mock.next("session/prompt").await;
+    mock.respond_error(
+        &request,
+        json!({
+            "code": -32603,
+            "message": "Quota exceeded: 429 额度已用尽，请访问以下链接购买加量包",
+            "data": {"statusCode": 429, "category": "quota"}
+        }),
+    );
+    assert!(prompt.await.unwrap().is_err());
+
+    let ended = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some((method, params)) = sub_rx.recv().await {
+            assert_eq!(method, "agent_session_event");
+            if params["event"]["event"] == "turn_ended" {
+                return params["event"].clone();
+            }
+        }
+        panic!("session events ended without turn_ended");
+    })
+    .await
+    .expect("turn_ended event did not arrive");
+    assert_eq!(ended["code"], "quota_exceeded");
+}
+
 #[tokio::test]
 async fn close_timeout_releases_pending_turn_and_permissions_but_preserves_other_sessions() {
     let mut mock = MockAcp::new().await;
