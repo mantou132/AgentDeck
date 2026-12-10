@@ -1110,6 +1110,35 @@ impl SessionActor {
                 }
             }
             Err(err) => {
+                // Agents may answer `session/cancel` with an error instead of
+                // the `cancelled` stop reason. The user asked to stop, so
+                // settle the turn as a normal cancellation rather than showing
+                // an error.
+                if turn.cancelled {
+                    tracing::debug!(
+                        agent = %self.agent,
+                        session_id = %self.session_id,
+                        %err,
+                        "Agent errored after cancellation; settling the turn as cancelled"
+                    );
+                    self.touch_updated_at();
+                    self.push_event(AgentEvent::TurnEnded {
+                        stop_reason: Some(serde_json::json!("cancelled")),
+                        error: None,
+                        code: None,
+                        auth_methods: None,
+                    });
+                    self.refresh_idle();
+                    self.publish();
+                    self.emit_state(false, false, None, None);
+                    if let Some(completion) = turn.completion.take() {
+                        let _ = completion.send(PromptCompletion {
+                            result: Ok(turn.answer),
+                            cancelled: true,
+                        });
+                    }
+                    return;
+                }
                 let code = acp_error_code(&err).map(str::to_string);
                 let auth_methods = self.auth_methods_for_code(code.as_deref());
                 let message = err.to_string();

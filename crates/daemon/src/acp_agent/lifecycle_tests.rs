@@ -539,6 +539,40 @@ async fn close_timeout_releases_pending_turn_and_permissions_but_preserves_other
 }
 
 #[tokio::test]
+async fn a_cancelled_turn_that_ends_in_an_agent_error_settles_as_cancelled() {
+    let mut mock = MockAcp::new().await;
+    mock.create("session").await;
+    let (sub, mut sub_rx) = make_subscriber(1);
+    let prompt = mock.prompt_with("session", 30, Some(sub));
+    let request = mock.next("session/prompt").await;
+    assert!(mock.manager.cancel("codex-acp", "session").await);
+    mock.next("session/cancel").await;
+    // Some agents throw instead of returning the `cancelled` stop reason.
+    mock.respond_error(
+        &request,
+        json!({"code": -32800, "message": "Request cancelled"}),
+    );
+
+    assert!(
+        prompt.await.unwrap().is_ok(),
+        "a user cancellation must not surface the agent's error"
+    );
+    let ended = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some((method, params)) = sub_rx.recv().await {
+            assert_eq!(method, "agent_session_event");
+            if params["event"]["event"] == "turn_ended" {
+                return params["event"].clone();
+            }
+        }
+        panic!("session events ended without turn_ended");
+    })
+    .await
+    .expect("turn_ended event did not arrive");
+    assert_eq!(ended["stopReason"], "cancelled");
+    assert!(ended.get("error").is_none(), "{ended}");
+}
+
+#[tokio::test]
 async fn concurrent_close_and_open_wait_for_one_cleanup() {
     let mut mock = MockAcp::new().await;
     mock.create("session").await;
