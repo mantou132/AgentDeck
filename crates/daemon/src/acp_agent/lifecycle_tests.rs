@@ -502,6 +502,44 @@ async fn auth_required_keeps_its_code_for_the_app() {
     assert!(!is_auth_required(prompt.await.unwrap().unwrap_err()));
 }
 
+/// A session the agent no longer has keeps a stable code, so the app shows one
+/// message ("start a new session") instead of each agent's raw error.
+#[tokio::test]
+async fn a_missing_agent_session_keeps_its_code_for_the_app() {
+    let not_found = || json!({"code": -32002, "message": "Resource not found"});
+    let is_session_not_found =
+        |err: anyhow::Error| crate::agent_rpc::agent_error(err).code == Some("session_not_found");
+    let mut mock = MockAcp::new().await;
+
+    // session/load
+    let manager = mock.manager.clone();
+    let open = tokio::spawn(async move {
+        manager
+            .open_session(
+                "codex-acp",
+                "gone",
+                None,
+                SessionContext::default(),
+                None,
+                None,
+                0,
+            )
+            .await
+    });
+    let request = mock.next("session/load").await;
+    mock.respond_error(&request, not_found());
+    assert!(is_session_not_found(
+        open.await.unwrap().err().expect("expected error")
+    ));
+
+    // session/prompt
+    mock.create("session").await;
+    let prompt = mock.prompt("session");
+    let request = mock.next("session/prompt").await;
+    mock.respond_error(&request, not_found());
+    assert!(is_session_not_found(prompt.await.unwrap().unwrap_err()));
+}
+
 #[tokio::test]
 async fn close_timeout_releases_pending_turn_and_permissions_but_preserves_other_sessions() {
     let mut mock = MockAcp::new().await;

@@ -52,8 +52,11 @@ import {
 } from 'src/state/user-input';
 
 /** Banner text for a failed agent call; an agent whose login expired gets a sign-in hint. */
-const formatAgentError = (message: string, code?: string) =>
-  code === 'auth_required' ? i18n.get('error.agentAuthRequired') : message;
+const formatAgentError = (message: string, code?: string) => {
+  if (code === 'auth_required') return i18n.get('error.agentAuthRequired');
+  if (code === 'session_not_found') return i18n.get('error.agentSessionNotFound');
+  return message;
+};
 
 const extractAuthMethods = (data: unknown): AuthMethodInfo[] => {
   if (!data || typeof data !== 'object' || !('authMethods' in data)) return [];
@@ -64,6 +67,9 @@ const extractAuthMethods = (data: unknown): AuthMethodInfo[] => {
 const rpcErrorPatch = (error: unknown, fallback: string) => {
   if (error instanceof RpcError && error.code === 'auth_required') {
     return { error: i18n.get('error.agentAuthRequired'), authMethods: extractAuthMethods(error.data) };
+  }
+  if (error instanceof RpcError && error.code === 'session_not_found') {
+    return { error: i18n.get('error.agentSessionNotFound'), authMethods: undefined };
   }
   return { error: error instanceof Error ? error.message : fallback, authMethods: undefined };
 };

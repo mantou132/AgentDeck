@@ -266,6 +266,7 @@
   "error.userInputTimeout": "提交超时",
   "error.sendMessageFailed": "发送消息失败",
   "error.agentAuthRequired": "Agent 需要在电脑上登录。用它的 CLI 登录后，再重新发送。",
+  "error.agentSessionNotFound": "Agent 侧已没有这个会话，请新建会话继续。",
   "error.loginTimeout": "登录超时，请重试。",
   "error.cannotStopTask": "远端已无法停止这个任务，请在设置中重置 App 后重新加载会话。",
   "error.relayNotConfigured": "Relay 尚未配置",

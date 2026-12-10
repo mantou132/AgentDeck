@@ -386,7 +386,13 @@ struct ChildUpdate {
 
 /// Error code for ACP errors that the client handles specially.
 pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<&'static str> {
-    (err.code == agent_client_protocol::ErrorCode::AuthRequired).then_some("auth_required")
+    match err.code {
+        agent_client_protocol::ErrorCode::AuthRequired => Some("auth_required"),
+        // The agent no longer has the session (restarted, reinstalled or
+        // cleared its store), so it cannot be loaded or prompted again.
+        agent_client_protocol::ErrorCode::ResourceNotFound => Some("session_not_found"),
+        _ => None,
+    }
 }
 
 /// Error code extracted from an `anyhow::Error` chain.
