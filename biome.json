@@ -61,6 +61,7 @@
     "includes": [
       "**",
       "!**/auto-import.d.ts",
+      "!packages/agentdeck/src/bindings",
       "!crates/agentdeck/gen",
       "!packages/extension/public/vendor",
       "!packages/website/public/demo"

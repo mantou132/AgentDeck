@@ -23,8 +23,9 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
+use ts_rs::TS;
 
-use crate::render_skills::SkillSelection;
+use crate::{peer::RpcErrorCode, render_skills::SkillSelection};
 
 mod catalog;
 mod login;
@@ -104,44 +105,56 @@ pub struct SessionSubscriber {
 
 /// Authentication method advertised by an ACP agent in `initialize`, forwarded
 /// to the client when authentication is required.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct AuthMethodInfo {
     pub id: String,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub description: Option<String>,
     /// Suggested shell command to sign in on the host, if advertised via ACP
     /// `terminal-auth` metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub command: Option<String>,
     /// Optional client input required before calling `authenticate` (e.g.
     /// `"api_key"` when ACP `_meta["api-key"]` is advertised).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub input: Option<String>,
 }
 
 /// Session-level state change broadcast to all connected peers (running status,
 /// completion, error, updated metadata).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct SessionStateUpdate {
     pub agent: String,
     pub session_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cwd: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub updated_at: Option<String>,
     pub running: bool,
     #[serde(skip_serializing_if = "is_false")]
+    #[ts(optional, as = "Option<bool>")]
     pub completed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub code: Option<String>,
+    #[ts(optional)]
+    pub code: Option<RpcErrorCode>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub auth_methods: Option<Vec<AuthMethodInfo>>,
 }
 
@@ -334,23 +347,30 @@ pub struct SequencedEvent {
 }
 
 /// Session events stored in the actor's log and forwarded to subscribers.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "event", rename_all = "snake_case")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub enum AgentEvent {
     SessionUpdate {
+        #[ts(type = "Record<string, unknown>")]
         update: serde_json::Value,
         #[serde(rename = "childSessionId", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         child_session_id: Option<String>,
     },
     TurnStarted,
     TurnEnded {
         #[serde(rename = "stopReason", skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "string")]
         stop_reason: Option<serde_json::Value>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         error: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        code: Option<String>,
+        #[ts(optional)]
+        code: Option<RpcErrorCode>,
         #[serde(rename = "authMethods", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
         auth_methods: Option<Vec<AuthMethodInfo>>,
     },
 }
@@ -385,19 +405,21 @@ struct ChildUpdate {
 }
 
 /// Error code for ACP errors that the client handles specially.
-pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<&'static str> {
+pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcErrorCode> {
     match err.code {
-        agent_client_protocol::ErrorCode::AuthRequired => return Some("auth_required"),
+        agent_client_protocol::ErrorCode::AuthRequired => return Some(RpcErrorCode::AuthRequired),
         // The agent no longer has the session (restarted, reinstalled or
         // cleared its store), so it cannot be loaded or prompted again.
-        agent_client_protocol::ErrorCode::ResourceNotFound => return Some("session_not_found"),
+        agent_client_protocol::ErrorCode::ResourceNotFound => {
+            return Some(RpcErrorCode::SessionNotFound);
+        }
         _ => {}
     }
     // Quota and rate-limit failures are agent business errors: the ACP code is
     // generic and the agent puts its own payload in the message. Match that
     // wording for now.
     // TODO: classify agent business errors with a decision model.
-    is_quota_error(&err.to_string()).then_some("quota_exceeded")
+    is_quota_error(&err.to_string()).then_some(RpcErrorCode::QuotaExceeded)
 }
 
 /// Wording agents use for their own quota and rate-limit failures.
@@ -430,7 +452,7 @@ fn is_quota_error(message: &str) -> bool {
 }
 
 /// Error code extracted from an `anyhow::Error` chain.
-pub(crate) fn anyhow_error_code(err: &anyhow::Error) -> Option<&'static str> {
+pub(crate) fn anyhow_error_code(err: &anyhow::Error) -> Option<RpcErrorCode> {
     err.chain()
         .filter_map(|cause| cause.downcast_ref::<agent_client_protocol::Error>())
         .find_map(acp_error_code)
@@ -1500,6 +1522,18 @@ mod tests {
             "4290 tokens remain",
         ] {
             assert!(!is_quota_error(message), "{message}");
+        }
+    }
+
+    #[test]
+    fn rpc_error_codes_serialize_as_snake_case() {
+        use crate::peer::RpcErrorCode;
+        for (code, wire) in [
+            (RpcErrorCode::AuthRequired, "auth_required"),
+            (RpcErrorCode::SessionNotFound, "session_not_found"),
+            (RpcErrorCode::QuotaExceeded, "quota_exceeded"),
+        ] {
+            assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(wire));
         }
     }
 

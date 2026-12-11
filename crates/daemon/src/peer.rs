@@ -6,8 +6,10 @@ use std::{
 };
 
 use anyhow::{Result, anyhow};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use ts_rs::TS;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -36,13 +38,27 @@ type Reply = (Value, Option<Vec<u8>>);
 type Handler =
     Arc<dyn Fn(Value, CallCtx) -> BoxFuture<'static, Result<Reply, RpcError>> + Send + Sync>;
 
+/// Stable error codes the app switches on. Adding a code is backwards
+/// compatible; renaming or removing one is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub enum RpcErrorCode {
+    /// The agent needs the user to sign in on the host.
+    AuthRequired,
+    /// The agent no longer has the session.
+    SessionNotFound,
+    /// The agent's own quota or rate limit was hit.
+    QuotaExceeded,
+}
+
 /// A failed request, sent as `{ id, error, code?, data? }`. Every client shows
 /// `error`; `code` lets a client explain known failures in its own words and
 /// `data` carries structured details (such as ACP `authMethods`).
 #[derive(Debug)]
 pub struct RpcError {
     pub message: String,
-    pub code: Option<&'static str>,
+    pub code: Option<RpcErrorCode>,
     pub data: Option<Value>,
 }
 

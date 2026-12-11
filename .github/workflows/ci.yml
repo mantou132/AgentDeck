@@ -48,4 +48,7 @@ jobs:
       # The Tauri crate embeds the frontend build at compile time.
       - run: pnpm -C packages/agentdeck build
       - run: cargo check --workspace
+      # The tests also regenerate the app's wire-type bindings; fail when the
+      # committed ones are stale.
       - run: cargo test -p agentdeck-daemon
+      - run: test -z "$(git status --porcelain -- packages/agentdeck/src/bindings)"

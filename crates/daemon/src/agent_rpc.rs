@@ -26,7 +26,7 @@ use crate::{
         UserInput,
     },
     app_data::AppPaths,
-    peer::{CallCtx, Peer, RpcError},
+    peer::{CallCtx, Peer, RpcError, RpcErrorCode},
     push::PushKind,
     render_skills::{self, SkillSelection},
     screen_capture,
@@ -971,7 +971,7 @@ async fn agent_error_for(
     err: anyhow::Error,
 ) -> RpcError {
     let mut rpc_err = agent_error(err);
-    if rpc_err.code == Some("auth_required") {
+    if rpc_err.code == Some(RpcErrorCode::AuthRequired) {
         let auth_methods = sessions.auth_methods(agent).await;
         if !auth_methods.is_empty() {
             rpc_err.data = Some(json!({ "authMethods": auth_methods }));

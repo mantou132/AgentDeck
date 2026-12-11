@@ -415,8 +415,9 @@ async fn active_sessions_lists_only_sessions_with_an_unfinished_prompt() {
 #[tokio::test]
 async fn auth_required_keeps_its_code_for_the_app() {
     let auth_required = || json!({"code": -32000, "message": "Authentication required"});
-    let is_auth_required =
-        |err: anyhow::Error| crate::agent_rpc::agent_error(err).code == Some("auth_required");
+    let is_auth_required = |err: anyhow::Error| {
+        crate::agent_rpc::agent_error(err).code == Some(RpcErrorCode::AuthRequired)
+    };
     let mut mock = MockAcp::with_capabilities_and_auth(
         json!({"loadSession": true, "sessionCapabilities": {"list": {}, "close": {}}}),
         json!([{
@@ -507,8 +508,9 @@ async fn auth_required_keeps_its_code_for_the_app() {
 #[tokio::test]
 async fn a_missing_agent_session_keeps_its_code_for_the_app() {
     let not_found = || json!({"code": -32002, "message": "Resource not found"});
-    let is_session_not_found =
-        |err: anyhow::Error| crate::agent_rpc::agent_error(err).code == Some("session_not_found");
+    let is_session_not_found = |err: anyhow::Error| {
+        crate::agent_rpc::agent_error(err).code == Some(RpcErrorCode::SessionNotFound)
+    };
     let mut mock = MockAcp::new().await;
 
     // session/load

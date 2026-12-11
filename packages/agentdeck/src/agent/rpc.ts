@@ -1,3 +1,5 @@
+import type { RpcErrorCode } from 'src/bindings/RpcErrorCode';
+
 export type RpcId = string | number;
 
 export type CallOptions = {
@@ -14,7 +16,7 @@ export type RpcMessage = {
   result?: unknown;
   error?: string;
   /** Set next to `error` for failures the host classified, e.g. `auth_required`. */
-  code?: string;
+  code?: RpcErrorCode;
   /** Optional structured details paired with `code`, e.g. `{ authMethods }`. */
   data?: unknown;
   event?: unknown;
@@ -35,10 +37,10 @@ type Handler = (params: unknown) => unknown | Promise<unknown>;
 
 /** A failed call; `code` and `data` come from the host's reply. */
 export class RpcError extends Error {
-  code?: string;
+  code?: RpcErrorCode;
   data?: unknown;
 
-  constructor(message: string, code?: string, data?: unknown) {
+  constructor(message: string, code?: RpcErrorCode, data?: unknown) {
     super(message);
     this.code = code;
     this.data = data;

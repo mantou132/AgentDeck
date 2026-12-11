@@ -31,6 +31,7 @@
 
 ## 关键约束与“为什么”
 
+- **跨端类型**：发给 App 的 wire 类型（`RpcErrorCode`、`AgentEvent`、`SessionStateUpdate`、`AuthMethodInfo`）由 `ts-rs` 从 Rust 导出到 `packages/agentdeck/src/bindings/`，`cargo test -p agentdeck-daemon export_bindings` 重新生成，CI 校验生成物无漂移；该目录不要手改。
 - **信任模型**：Pairing ID 是唯一凭证，所有设备共享密钥与会话；文件/Git 接口**无目录限制**。`start` / `restart` / `status` / `run` 默认不输出 Pairing ID，仅 `agentdeckd pair` 展示。
 - **工具图片瘦身**：转发 `tool_call` / `tool_call_update` 前删除 base64 图片数据，防止截图撑爆有序 Relay 队列。
 - **文件附件**：上传文件落盘至系统临时目录 `agentdeck-attachments/` 并以 `file://` ResourceLink 交给 Agent，**不用 ACP blob resource**（`claude-agent-acp` 会丢弃）。

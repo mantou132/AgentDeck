@@ -1,5 +1,8 @@
 import type { CallOptions, RpcId, RpcMessage } from 'src/agent/rpc';
 import { RpcPeer } from 'src/agent/rpc';
+import type { AgentEvent } from 'src/bindings/AgentEvent';
+import type { AuthMethodInfo } from 'src/bindings/AuthMethodInfo';
+import type { SessionStateUpdate } from 'src/bindings/SessionStateUpdate';
 import type { AgentInfo } from 'src/config';
 import { i18n } from 'src/i18n';
 
@@ -176,29 +179,10 @@ export type TaskInput = Omit<Task, 'id' | 'createdAt'> & { id?: string };
 /** ACP slash command; the prompt `/name args` runs it. */
 export type AvailableCommand = { name: string; description: string; input?: { hint: string } | null };
 
-/** Authentication method advertised by an ACP agent during `initialize`. */
-export type AuthMethodInfo = {
-  id: string;
-  name: string;
-  description?: string;
-  /** Suggested host shell command when advertised via ACP `terminal-auth`. */
-  command?: string;
-  /** Extra input required before invoking `agent_login_start` (e.g. ACP `_meta["api-key"]`). */
-  input?: 'api_key';
-};
+export type { AuthMethodInfo, SessionStateUpdate };
 
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
-export type SessionEvent =
-  | { seq: number; event: 'session_update'; update: Record<string, unknown>; childSessionId?: string }
-  | { seq: number; event: 'turn_started' }
-  | {
-      seq: number;
-      event: 'turn_ended';
-      stopReason?: string;
-      error?: string;
-      code?: string;
-      authMethods?: AuthMethodInfo[];
-    };
+export type SessionEvent = { seq: number } & AgentEvent;
 
 export type SessionModes = {
   currentModeId: string;
@@ -339,19 +323,6 @@ export type SessionEventNotification = {
   sessionId: string;
   epoch: string;
   event: SessionEvent;
-};
-
-export type SessionStateUpdate = {
-  agent: string;
-  sessionId: string;
-  cwd?: string;
-  title?: string;
-  updatedAt?: string;
-  running: boolean;
-  completed?: boolean;
-  error?: string;
-  code?: string;
-  authMethods?: AuthMethodInfo[];
 };
 
 export type UserInputResolvedNotification = {

@@ -12,6 +12,7 @@ import { RpcError } from 'src/agent/rpc';
 import { agentApi, reconnectTransport, waitForHostSync } from 'src/agent/transport';
 import { toPromptAttachment } from 'src/attachment/prompt';
 import type { Attachment } from 'src/attachment/types';
+import type { RpcErrorCode } from 'src/bindings/RpcErrorCode';
 import { draftKey, removeDraft } from 'src/composer/drafts';
 import { i18n } from 'src/i18n';
 import { getConfigSelects, getConfigValues } from 'src/session/config-options';
@@ -52,7 +53,7 @@ import {
 } from 'src/state/user-input';
 
 /** Banner text for a failed agent call; an agent whose login expired gets a sign-in hint. */
-const formatAgentError = (message: string, code?: string) => {
+const formatAgentError = (message: string, code?: RpcErrorCode) => {
   if (code === 'auth_required') return i18n.get('error.agentAuthRequired');
   if (code === 'session_not_found') return i18n.get('error.agentSessionNotFound');
   if (code === 'quota_exceeded') return i18n.get('error.agentQuotaExceeded');

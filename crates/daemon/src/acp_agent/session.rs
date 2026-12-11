@@ -1139,14 +1139,14 @@ impl SessionActor {
                     }
                     return;
                 }
-                let code = acp_error_code(&err).map(str::to_string);
-                let auth_methods = self.auth_methods_for_code(code.as_deref());
+                let code = acp_error_code(&err);
+                let auth_methods = self.auth_methods_for_code(code);
                 let message = err.to_string();
                 self.touch_updated_at();
                 self.push_event(AgentEvent::TurnEnded {
                     stop_reason: None,
                     error: Some(message.clone()),
-                    code: code.clone(),
+                    code,
                     auth_methods,
                 });
                 self.refresh_idle();
@@ -1230,8 +1230,8 @@ impl SessionActor {
         }
     }
 
-    fn auth_methods_for_code(&self, code: Option<&str>) -> Option<Vec<AuthMethodInfo>> {
-        (code == Some("auth_required") && !self.auth_methods.is_empty())
+    fn auth_methods_for_code(&self, code: Option<RpcErrorCode>) -> Option<Vec<AuthMethodInfo>> {
+        (code == Some(RpcErrorCode::AuthRequired) && !self.auth_methods.is_empty())
             .then(|| (*self.auth_methods).clone())
     }
 
@@ -1240,10 +1240,10 @@ impl SessionActor {
         running: bool,
         completed: bool,
         error: Option<String>,
-        code: Option<String>,
+        code: Option<RpcErrorCode>,
     ) {
         if let Some(observer) = &self.observer {
-            let auth_methods = self.auth_methods_for_code(code.as_deref());
+            let auth_methods = self.auth_methods_for_code(code);
             observer.on_state(SessionStateUpdate {
                 agent: self.agent.clone(),
                 session_id: self.session_id.clone(),
