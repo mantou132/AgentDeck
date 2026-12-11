@@ -17,6 +17,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
+use ts_rs::TS;
 
 use crate::{
     acp_agent::{AgentSessionManager, PromptOptions, SessionContext, TaskInputPush},
@@ -46,7 +47,7 @@ const SUMMARY_CHARS: usize = 200;
 
 mod schedule;
 
-pub use schedule::Schedule;
+pub use schedule::TaskSchedule;
 
 const UNATTENDED_SYSTEM_PROMPT: &str =
     "This turn is a scheduled task running unattended: nobody is watching the session. Don't ask \
@@ -57,15 +58,16 @@ const UNATTENDED_SYSTEM_PROMPT: &str =
      the run's summary.";
 
 /// A task as stored in `tasks.json` and sent to clients.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct Task {
     pub id: String,
     pub name: String,
     pub agent: String,
     pub cwd: String,
     pub prompt: String,
-    pub schedule: Schedule,
+    pub schedule: TaskSchedule,
     /// Session config options set before prompting, e.g. `{ "model": "sonnet"
     /// }`.
     #[serde(default)]
@@ -80,12 +82,14 @@ pub struct Task {
     pub enabled: bool,
     /// The session the task was created from; changes continue there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub origin_session_id: Option<String>,
     pub created_at: DateTime<Utc>,
     /// When the task was last saved or re-enabled: scheduled times up to here
     /// don't run. Set by the daemon and stored, so a restart doesn't catch up
     /// on them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub scheduled_from: Option<DateTime<Utc>>,
 }
 
@@ -97,24 +101,26 @@ fn default_enabled() -> bool {
     true
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub enum RunStatus {
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub enum TaskRunStatus {
     Success,
     Failed,
     Timeout,
 }
 
 /// One run, appended to `task_runs/<task id>.jsonl`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct Run {
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct TaskRun {
     pub session_id: Option<String>,
     /// The scheduled time it ran for; `None` for "run now".
     pub scheduled_for: Option<DateTime<Utc>>,
     pub started_at: DateTime<Utc>,
     pub ended_at: DateTime<Utc>,
-    pub status: RunStatus,
+    pub status: TaskRunStatus,
     /// The agent's last line, or the error.
     pub summary: String,
     pub attempt: u32,
@@ -284,7 +290,7 @@ impl Tasks {
                     }
                     break;
                 }
-                let done = run.status == RunStatus::Success || attempt == task.retries;
+                let done = run.status == TaskRunStatus::Success || attempt == task.retries;
                 let session_id = run.session_id.clone();
                 let recorded = this.record(&task, run);
                 if !recorded {
@@ -317,14 +323,14 @@ impl Tasks {
         scheduled_for: Option<DateTime<Utc>>,
         attempt: u32,
         cancel: &CancellationToken,
-    ) -> Run {
+    ) -> TaskRun {
         let started_at = Utc::now();
-        let mut run = Run {
+        let mut run = TaskRun {
             session_id: None,
             scheduled_for,
             started_at,
             ended_at: started_at,
-            status: RunStatus::Failed,
+            status: TaskRunStatus::Failed,
             summary: String::new(),
             attempt,
         };
@@ -422,7 +428,7 @@ impl Tasks {
                 Err(_) => {
                     self.sessions.cancel(&task.agent, &session_id).await;
                     let _ = completion.await;
-                    run.status = RunStatus::Timeout;
+                    run.status = TaskRunStatus::Timeout;
                     run.summary = format!("Timed out after {} minutes", task.timeout_minutes);
                     self.finish(task, &session_id, &mut run).await;
                     return run;
@@ -435,7 +441,7 @@ impl Tasks {
         };
         match outcome {
             Ok(answer) => {
-                run.status = RunStatus::Success;
+                run.status = TaskRunStatus::Success;
                 run.summary = summary_of(&answer);
             }
             Err(err) => run.summary = err.to_string(),
@@ -444,14 +450,14 @@ impl Tasks {
         run
     }
 
-    async fn finish(&self, task: &Task, session_id: &str, run: &mut Run) {
+    async fn finish(&self, task: &Task, session_id: &str, run: &mut TaskRun) {
         run.ended_at = Utc::now();
         self.sessions.close_session(&task.agent, session_id).await;
     }
 
     /// Appends a run, prunes old ones (deleting their sessions) and tells
     /// devices. Returns `false` if the task was deleted before recording.
-    fn record(self: &Arc<Self>, task: &Task, run: Run) -> bool {
+    fn record(self: &Arc<Self>, task: &Task, run: TaskRun) -> bool {
         let dropped = {
             let tasks = self.tasks.lock().expect("lock poisoned");
             if !tasks.iter().any(|existing| existing.id == task.id) {
@@ -494,7 +500,7 @@ impl Tasks {
         let _ = self.sessions.delete_session(agent, session_id).await;
     }
 
-    pub fn runs(&self, task_id: &str) -> Vec<Run> {
+    pub fn runs(&self, task_id: &str) -> Vec<TaskRun> {
         fs::read_to_string(self.paths.task_runs_file(task_id))
             .map(|content| {
                 content
@@ -505,7 +511,7 @@ impl Tasks {
             .unwrap_or_default()
     }
 
-    fn write_runs(&self, task_id: &str, runs: &[Run]) -> Result<()> {
+    fn write_runs(&self, task_id: &str, runs: &[TaskRun]) -> Result<()> {
         let path = self.paths.task_runs_file(task_id);
         if let Some(dir) = path.parent() {
             app_data::ensure_dir(dir)?;
@@ -822,15 +828,15 @@ fn summary_of(answer: &str) -> String {
 
 /// Keeps the latest `KEPT_SUCCESSES` successful runs and failures younger than
 /// `KEPT_FAILURE_DAYS`; returns `(kept, dropped)` in their original order.
-fn prune(runs: Vec<Run>, now: DateTime<Utc>) -> (Vec<Run>, Vec<Run>) {
+fn prune(runs: Vec<TaskRun>, now: DateTime<Utc>) -> (Vec<TaskRun>, Vec<TaskRun>) {
     let successes = runs
         .iter()
-        .filter(|run| run.status == RunStatus::Success)
+        .filter(|run| run.status == TaskRunStatus::Success)
         .count();
     let mut skip_successes = successes.saturating_sub(KEPT_SUCCESSES);
     let oldest_failure = now - chrono::Duration::days(KEPT_FAILURE_DAYS);
     runs.into_iter().partition(|run| {
-        if run.status == RunStatus::Success {
+        if run.status == TaskRunStatus::Success {
             if skip_successes > 0 {
                 skip_successes -= 1;
                 return false;
@@ -874,9 +880,9 @@ mod tests {
         );
     }
 
-    fn run(status: RunStatus, days_ago: i64, now: DateTime<Utc>) -> Run {
+    fn run(status: TaskRunStatus, days_ago: i64, now: DateTime<Utc>) -> TaskRun {
         let at = now - chrono::Duration::days(days_ago);
-        Run {
+        TaskRun {
             session_id: Some(format!("s{days_ago}")),
             scheduled_for: None,
             started_at: at,
@@ -890,21 +896,21 @@ mod tests {
     #[test]
     fn prune_keeps_recent_successes_and_failures() {
         let now = Utc::now();
-        let mut runs: Vec<Run> = (0..25)
+        let mut runs: Vec<TaskRun> = (0..25)
             .rev()
-            .map(|day| run(RunStatus::Success, day, now))
+            .map(|day| run(TaskRunStatus::Success, day, now))
             .collect();
-        runs.insert(0, run(RunStatus::Failed, 100, now));
-        runs.insert(1, run(RunStatus::Timeout, 30, now));
+        runs.insert(0, run(TaskRunStatus::Failed, 100, now));
+        runs.insert(1, run(TaskRunStatus::Timeout, 30, now));
         let (kept, dropped) = prune(runs, now);
         assert_eq!(
             kept.iter()
-                .filter(|r| r.status == RunStatus::Success)
+                .filter(|r| r.status == TaskRunStatus::Success)
                 .count(),
             KEPT_SUCCESSES
         );
-        assert!(kept.iter().any(|r| r.status == RunStatus::Timeout));
-        assert!(!kept.iter().any(|r| r.status == RunStatus::Failed));
+        assert!(kept.iter().any(|r| r.status == TaskRunStatus::Timeout));
+        assert!(!kept.iter().any(|r| r.status == TaskRunStatus::Failed));
         // The oldest successes go first.
         assert_eq!(dropped.len(), 6);
         assert!(
@@ -914,7 +920,7 @@ mod tests {
         );
     }
 
-    fn task(schedule: Schedule, created_at: DateTime<Utc>) -> Task {
+    fn task(schedule: TaskSchedule, created_at: DateTime<Utc>) -> Task {
         Task {
             id: "t1".to_string(),
             name: "Inbox".to_string(),
@@ -1017,7 +1023,7 @@ mod tests {
                 "schedule": { "type": "daily", "times": ["09:00"], "timeZone": "Asia/Shanghai" },
             }))
             .unwrap();
-        let mut initial_run = run(RunStatus::Success, 0, Utc::now());
+        let mut initial_run = run(TaskRunStatus::Success, 0, Utc::now());
         initial_run.session_id = None;
         assert!(tasks.record(&created, initial_run));
         assert!(tasks.paths.task_runs_file(&created.id).exists());
@@ -1035,7 +1041,7 @@ mod tests {
         assert!(cancel.is_cancelled());
         assert!(!tasks.paths.task_runs_file(&created.id).exists());
 
-        assert!(!tasks.record(&created, run(RunStatus::Success, 0, Utc::now())));
+        assert!(!tasks.record(&created, run(TaskRunStatus::Success, 0, Utc::now())));
         assert!(!tasks.paths.task_runs_file(&created.id).exists());
         fs::remove_dir_all(root).unwrap();
     }

@@ -264,16 +264,20 @@ pub struct SessionOpenResult {
 }
 
 /// Summary of an active running session returned by `active_sessions`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct ActiveSessionInfo {
     pub agent: String,
     pub session_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cwd: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub updated_at: Option<String>,
 }
 
@@ -286,8 +290,9 @@ pub struct ForkedSession {
 }
 
 /// What a starting agent is doing, reported to clients waiting on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub enum AgentStatus {
     /// Downloading the managed binary.
     Installing,

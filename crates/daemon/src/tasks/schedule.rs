@@ -4,11 +4,13 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Datelike, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// When a task runs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-pub enum Schedule {
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub enum TaskSchedule {
     /// At each `HH:MM` of `times`, on `weekdays` (1 = Monday … 7 = Sunday;
     /// empty means every day), in `time_zone`: the user's, set by the device
     /// that saves it.
@@ -16,14 +18,16 @@ pub enum Schedule {
     Daily {
         times: Vec<String>,
         #[serde(default)]
+        #[ts(optional, as = "Option<Vec<u32>>")]
         weekdays: Vec<u32>,
+        #[ts(type = "string")]
         time_zone: Tz,
     },
     /// Every `minutes`, counted from the task's creation.
     Interval { minutes: u32 },
 }
 
-impl Schedule {
+impl TaskSchedule {
     pub(super) fn validate(&self) -> Result<()> {
         match self {
             Self::Daily {
@@ -146,12 +150,12 @@ pub(super) mod tests {
             .with_timezone(&Utc)
     }
 
-    pub(in crate::tasks) fn daily(times: &[&str], weekdays: &[u32]) -> Schedule {
+    pub(in crate::tasks) fn daily(times: &[&str], weekdays: &[u32]) -> TaskSchedule {
         daily_in(SHANGHAI, times, weekdays)
     }
 
-    fn daily_in(time_zone: Tz, times: &[&str], weekdays: &[u32]) -> Schedule {
-        Schedule::Daily {
+    fn daily_in(time_zone: Tz, times: &[&str], weekdays: &[u32]) -> TaskSchedule {
+        TaskSchedule::Daily {
             times: times.iter().map(|t| t.to_string()).collect(),
             weekdays: weekdays.to_vec(),
             time_zone,
@@ -228,7 +232,7 @@ pub(super) mod tests {
     #[test]
     fn interval_counts_from_creation() {
         let created = local(2026, 11, 16, 8, 0);
-        let schedule = Schedule::Interval { minutes: 120 };
+        let schedule = TaskSchedule::Interval { minutes: 120 };
         assert_eq!(schedule.previous(local(2026, 11, 16, 9, 0), created), None);
         assert_eq!(
             schedule.previous(local(2026, 11, 16, 13, 0), created),
@@ -244,10 +248,10 @@ pub(super) mod tests {
     fn schedules_are_validated() {
         assert!(daily(&["9:00"], &[]).validate().is_ok());
         let unknown_zone = json!({ "type": "daily", "times": ["09:00"], "timeZone": "Mars/Base" });
-        assert!(serde_json::from_value::<Schedule>(unknown_zone).is_err());
+        assert!(serde_json::from_value::<TaskSchedule>(unknown_zone).is_err());
         assert!(daily(&["25:00"], &[]).validate().is_err());
         assert!(daily(&[], &[]).validate().is_err());
         assert!(daily(&["09:00"], &[0]).validate().is_err());
-        assert!(Schedule::Interval { minutes: 1 }.validate().is_err());
+        assert!(TaskSchedule::Interval { minutes: 1 }.validate().is_err());
     }
 }

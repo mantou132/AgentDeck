@@ -1,8 +1,14 @@
 import type { CallOptions, RpcId, RpcMessage } from 'src/agent/rpc';
 import { RpcPeer } from 'src/agent/rpc';
+import type { ActiveSessionInfo } from 'src/bindings/ActiveSessionInfo';
 import type { AgentEvent } from 'src/bindings/AgentEvent';
+import type { AgentStatus } from 'src/bindings/AgentStatus';
 import type { AuthMethodInfo } from 'src/bindings/AuthMethodInfo';
+import type { LoginStateUpdate } from 'src/bindings/LoginStateUpdate';
 import type { SessionStateUpdate } from 'src/bindings/SessionStateUpdate';
+import type { Task } from 'src/bindings/Task';
+import type { TaskRun } from 'src/bindings/TaskRun';
+import type { TaskSchedule } from 'src/bindings/TaskSchedule';
 import type { AgentInfo } from 'src/config';
 import { i18n } from 'src/i18n';
 
@@ -129,42 +135,6 @@ export type RemoteSession = {
   task?: { id: string; name: string };
 };
 
-/**
- * When a scheduled task runs; daily times are in `timeZone` (IANA name, the saving device's), weekdays are 1 (Monday)
- * to 7, empty means every day.
- */
-export type TaskSchedule =
-  | { type: 'daily'; times: string[]; weekdays?: number[]; timeZone: string }
-  | { type: 'interval'; minutes: number };
-
-/** A scheduled task as the daemon stores it (`crates/daemon/src/tasks.rs`). */
-export type Task = {
-  id: string;
-  name: string;
-  agent: string;
-  cwd: string;
-  prompt: string;
-  schedule: TaskSchedule;
-  configOptions: Record<string, string>;
-  timeoutMinutes: number;
-  retries: number;
-  enabled: boolean;
-  /** The session the task was made in; changes are asked for there. */
-  originSessionId?: string;
-  createdAt: string;
-};
-
-export type TaskRun = {
-  sessionId?: string | null;
-  /** Missing for "run now". */
-  scheduledFor?: string | null;
-  startedAt: string;
-  endedAt: string;
-  status: 'success' | 'failed' | 'timeout';
-  summary: string;
-  attempt: number;
-};
-
 export type TaskListItem = Task & {
   nextRunAt?: string | null;
   lastRun?: TaskRun | null;
@@ -179,7 +149,16 @@ export type TaskInput = Omit<Task, 'id' | 'createdAt'> & { id?: string };
 /** ACP slash command; the prompt `/name args` runs it. */
 export type AvailableCommand = { name: string; description: string; input?: { hint: string } | null };
 
-export type { AuthMethodInfo, SessionStateUpdate };
+export type {
+  ActiveSessionInfo,
+  AgentStatus,
+  AuthMethodInfo,
+  LoginStateUpdate,
+  SessionStateUpdate,
+  Task,
+  TaskRun,
+  TaskSchedule,
+};
 
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
 export type SessionEvent = { seq: number } & AgentEvent;
@@ -219,14 +198,6 @@ export type OpenedSession = {
   suggestion?: string | null;
   fullReplay: boolean;
   freshLoad: boolean;
-};
-
-export type ActiveSessionInfo = {
-  agent: string;
-  sessionId: string;
-  cwd?: string;
-  title?: string;
-  updatedAt?: string;
 };
 
 export type PermissionRequest = {
@@ -332,20 +303,6 @@ export type UserInputResolvedNotification = {
 };
 
 export type PromptSuggestion = { agent: string; sessionId: string; suggestion: string };
-
-/** Progress update for a remote agent login (`agent_login_start` / `agent_login_state`). */
-export type LoginStateUpdate = {
-  agent: string;
-  status: 'pending' | 'browser' | 'url' | 'device_code' | 'cli' | 'succeeded' | 'failed' | 'cancelled';
-  target?: string;
-  url?: string;
-  code?: string;
-  command?: string;
-  error?: string;
-};
-
-/** What the host's agent does before a call can run: downloading it, or launching it (`npx` / `uvx` download then). */
-export type AgentStatus = 'installing' | 'starting';
 
 type ListResponse = { sessions?: RemoteSession[]; nextCursor?: string; sessionSkillsSupported?: boolean };
 

@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
+use ts_rs::TS;
 
 use super::command::{
     LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, needs_api_key,
@@ -51,8 +52,9 @@ const DEVICE_CODE_GRACE: Duration = Duration::from_millis(300);
 
 /// Progress update for a remote login initiated from the App, returned by
 /// `agent_login_start` and broadcast via `agent_login_state`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
 #[serde(tag = "status", rename_all = "snake_case")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub enum LoginStateUpdate {
     Pending {
         agent: String,
