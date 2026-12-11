@@ -344,11 +344,43 @@ fn is_false(value: &bool) -> bool {
 
 /// A sequenced event stored in `SessionActor`'s authoritative event buffer and
 /// delivered to subscribed clients.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct SequencedEvent {
     pub seq: u64,
     #[serde(flatten)]
     pub event: AgentEvent,
+}
+
+/// `agent_session_event` notification payload.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct SessionEventNotification {
+    pub agent: String,
+    pub session_id: String,
+    pub epoch: String,
+    pub event: SequencedEvent,
+}
+
+/// `agent_prompt_suggestion` notification payload.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct PromptSuggestion {
+    pub agent: String,
+    pub session_id: String,
+    pub suggestion: String,
+}
+
+/// `agent_user_input_resolved` notification payload.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct UserInputResolvedNotification {
+    pub agent: String,
+    pub session_id: String,
+    pub request_id: String,
 }
 
 /// Session events stored in the actor's log and forwarded to subscribers.

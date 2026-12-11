@@ -1,14 +1,27 @@
 import type { CallOptions, RpcId, RpcMessage } from 'src/agent/rpc';
 import { RpcPeer } from 'src/agent/rpc';
 import type { ActiveSessionInfo } from 'src/bindings/ActiveSessionInfo';
-import type { AgentEvent } from 'src/bindings/AgentEvent';
 import type { AgentStatus } from 'src/bindings/AgentStatus';
 import type { AuthMethodInfo } from 'src/bindings/AuthMethodInfo';
+import type { BrowseEntry } from 'src/bindings/BrowseEntry';
+import type { FileBrowseResult } from 'src/bindings/FileBrowseResult';
+import type { GitCommit } from 'src/bindings/GitCommit';
+import type { GitDiffResult } from 'src/bindings/GitDiffResult';
+import type { GitDiffStats } from 'src/bindings/GitDiffStats';
+import type { GitFileStatus } from 'src/bindings/GitFileStatus';
+import type { GitLogResult } from 'src/bindings/GitLogResult';
+import type { GitShowResult } from 'src/bindings/GitShowResult';
+import type { GitStatusResult } from 'src/bindings/GitStatusResult';
 import type { LoginStateUpdate } from 'src/bindings/LoginStateUpdate';
+import type { PromptSuggestion } from 'src/bindings/PromptSuggestion';
+import type { SequencedEvent } from 'src/bindings/SequencedEvent';
+import type { SessionEventNotification } from 'src/bindings/SessionEventNotification';
 import type { SessionStateUpdate } from 'src/bindings/SessionStateUpdate';
+import type { SkillBundle } from 'src/bindings/SkillBundle';
 import type { Task } from 'src/bindings/Task';
 import type { TaskRun } from 'src/bindings/TaskRun';
 import type { TaskSchedule } from 'src/bindings/TaskSchedule';
+import type { UserInputResolvedNotification } from 'src/bindings/UserInputResolvedNotification';
 import type { AgentInfo } from 'src/config';
 import { i18n } from 'src/i18n';
 
@@ -49,71 +62,10 @@ export type RemoteFile = { path: string } & (
   | { type: 'image'; data: Uint8Array<ArrayBuffer>; mimeType: string }
 );
 
-export type BrowseEntry = {
-  name: string;
-  path: string;
-  isDirectory: boolean;
-};
-
-export type FileBrowseResult = {
-  path: string;
-  home?: string;
-  entries: BrowseEntry[];
-};
-
 export type FileBrowseOptions = {
   cwd?: string;
   type?: 'all' | 'directory' | 'file';
   limit?: number;
-};
-
-export type GitFileStatus = {
-  path: string;
-  status: 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed' | 'typechange' | 'conflicted' | string;
-  insertions: number;
-  deletions: number;
-};
-
-export type GitDiffStats = {
-  insertions: number;
-  deletions: number;
-  filesChanged: number;
-};
-
-export type GitStatusResult = {
-  repo: string;
-  branch?: string;
-  files: GitFileStatus[];
-  stats?: GitDiffStats | null;
-};
-
-export type GitCommit = {
-  id: string;
-  shortId: string;
-  summary: string;
-  author: string;
-  /** Millisecond timestamp */
-  time: number;
-  unpushed?: boolean;
-};
-
-export type GitLogResult = {
-  repo: string;
-  branch?: string;
-  commits: GitCommit[];
-};
-
-export type GitShowResult = {
-  repo: string;
-  commit: GitCommit;
-  files: GitFileStatus[];
-  stats?: GitDiffStats | null;
-};
-
-export type GitDiffResult = {
-  diff: string;
-  path?: string;
-  stats?: GitDiffStats | null;
 };
 
 export type PromptAttachment =
@@ -153,15 +105,28 @@ export type {
   ActiveSessionInfo,
   AgentStatus,
   AuthMethodInfo,
+  BrowseEntry,
+  FileBrowseResult,
+  GitCommit,
+  GitDiffResult,
+  GitDiffStats,
+  GitFileStatus,
+  GitLogResult,
+  GitShowResult,
+  GitStatusResult,
   LoginStateUpdate,
+  PromptSuggestion,
+  SessionEventNotification,
   SessionStateUpdate,
+  SkillBundle,
   Task,
   TaskRun,
   TaskSchedule,
+  UserInputResolvedNotification,
 };
 
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
-export type SessionEvent = { seq: number } & AgentEvent;
+export type SessionEvent = SequencedEvent;
 
 export type SessionModes = {
   currentModeId: string;
@@ -268,8 +233,6 @@ export type PanelContext =
 export const REMOTE_APP_PANEL_CONTEXT: PanelContext = { surface: 'remote_app' };
 
 /** Skill files keyed by `<skill>/<path>`; the host stores each version under its content hash. */
-export type SkillBundle = { hash: string; files: Record<string, string> };
-
 /**
  * Skills the client ships and the ones enabled on it; the host mounts those into agent sessions (e.g. `chart`).
  * Only the hash and names go with `peer_attach`; `load` fetches the files when the host lacks this version.
@@ -288,21 +251,6 @@ export type ScreenFrame =
   | { kind: 'browser'; title: string; url: string; mobile: boolean };
 
 export type ScreenCapture = { width: number; height: number; frame: ScreenFrame };
-
-export type SessionEventNotification = {
-  agent: string;
-  sessionId: string;
-  epoch: string;
-  event: SessionEvent;
-};
-
-export type UserInputResolvedNotification = {
-  agent: string;
-  sessionId: string;
-  requestId: string;
-};
-
-export type PromptSuggestion = { agent: string; sessionId: string; suggestion: string };
 
 type ListResponse = { sessions?: RemoteSession[]; nextCursor?: string; sessionSkillsSupported?: boolean };
 

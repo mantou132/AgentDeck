@@ -17,6 +17,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use ts_rs::TS;
 
 use crate::app_data::AppPaths;
 
@@ -72,7 +73,9 @@ pub struct SkillSelection {
 
 /// Skill files a client sends through `skills_install`, keyed by
 /// `<skill>/<path>` relative paths.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
 pub struct SkillBundle {
     pub hash: String,
     pub files: HashMap<String, String>,

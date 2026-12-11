@@ -136,11 +136,12 @@ impl SessionObserver for ServiceObserver {
     fn on_user_input_resolved(&self, agent: &str, session_id: &str, request_id: &str) {
         self.broadcast(
             "agent_user_input_resolved",
-            json!({
-                "agent": agent,
-                "sessionId": session_id,
-                "requestId": request_id,
-            }),
+            serde_json::to_value(&acp_agent::UserInputResolvedNotification {
+                agent: agent.to_string(),
+                session_id: session_id.to_string(),
+                request_id: request_id.to_string(),
+            })
+            .unwrap_or_default(),
         );
     }
 

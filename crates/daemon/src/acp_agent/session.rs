@@ -658,10 +658,10 @@ impl SessionActor {
             }
             SessionCommand::Suggestion(suggestion) => {
                 self.suggestion = Some(suggestion.clone());
-                let params = serde_json::json!({
-                    "agent": self.agent,
-                    "sessionId": self.session_id,
-                    "suggestion": suggestion,
+                let params = to_json(&PromptSuggestion {
+                    agent: self.agent.clone(),
+                    session_id: self.session_id.clone(),
+                    suggestion,
                 });
                 self.notify_subscribers("agent_prompt_suggestion", params);
             }
@@ -1212,11 +1212,11 @@ impl SessionActor {
         let epoch = &self.epoch;
         let subscribers = &self.subscribers;
         self.events.push_with(event, |sequenced| {
-            let params = serde_json::json!({
-                "agent": agent,
-                "sessionId": session_id,
-                "epoch": epoch,
-                "event": sequenced,
+            let params = to_json(&SessionEventNotification {
+                agent: agent.clone(),
+                session_id: session_id.clone(),
+                epoch: epoch.clone(),
+                event: sequenced.clone(),
             });
             for sub in subscribers.values() {
                 (sub.notifier)("agent_session_event", params.clone());

@@ -3,7 +3,35 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use ts_rs::TS;
+
+/// One entry of a browsed directory.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct BrowseEntry {
+    pub name: String,
+    pub path: String,
+    pub is_directory: bool,
+}
+
+/// `file_browse` result.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct FileBrowseResult {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub home: Option<String>,
+    pub entries: Vec<BrowseEntry>,
+}
+
+fn to_value<T: Serialize>(value: &T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|err| format!("Failed to serialize file result: {err}"))
+}
 
 fn resolve_base_dir(path: &str, cwd: Option<&Path>) -> Result<PathBuf, String> {
     let current_dir = std::env::current_dir()
@@ -83,12 +111,6 @@ pub(super) fn browse_files(
     let filter_dirs = !matches!(filter_type, Some("file" | "files"));
     let filter_files = !matches!(filter_type, Some("directory" | "directories" | "dir"));
 
-    struct Entry {
-        name: String,
-        path: String,
-        is_directory: bool,
-    }
-
     let mut entries = Vec::new();
     let read_entries = std::fs::read_dir(&target)
         .map_err(|err| format!("Failed to read {}: {err}", target.display()))?;
@@ -104,7 +126,7 @@ pub(super) fn browse_files(
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         let path_str = entry_path.to_string_lossy().into_owned();
-        entries.push(Entry {
+        entries.push(BrowseEntry {
             name,
             path: path_str,
             is_directory: is_dir,
@@ -125,23 +147,11 @@ pub(super) fn browse_files(
     });
     entries.truncate(limit);
 
-    let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
-    let entries_json = entries
-        .into_iter()
-        .map(|e| {
-            json!({
-                "name": e.name,
-                "path": e.path,
-                "isDirectory": e.is_directory,
-            })
-        })
-        .collect::<Vec<_>>();
-
-    Ok(json!({
-        "path": target.to_string_lossy(),
-        "home": home,
-        "entries": entries_json,
-    }))
+    Ok(to_value(&FileBrowseResult {
+        path: target.to_string_lossy().into_owned(),
+        home: dirs::home_dir().map(|h| h.to_string_lossy().into_owned()),
+        entries,
+    })?)
 }
 
 const FILE_READ_MAX_BYTES: u64 = 8 * 1024 * 1024;

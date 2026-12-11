@@ -1,6 +1,112 @@
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use ts_rs::TS;
+
+/// A changed file as reported by `git_status` / `git_show`.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitFileStatus {
+    pub path: String,
+    pub status: GitFileStatusKind,
+    /// Only the working-tree status reports staged/unstaged state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub staged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unstaged: Option<bool>,
+    pub insertions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) enum GitFileStatusKind {
+    Modified,
+    Added,
+    Deleted,
+    Untracked,
+    Renamed,
+    Typechange,
+    Conflicted,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitDiffStats {
+    pub insertions: usize,
+    pub deletions: usize,
+    pub files_changed: usize,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitStatusResult {
+    pub repo: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub files: Vec<GitFileStatus>,
+    pub stats: Option<GitDiffStats>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitCommit {
+    pub id: String,
+    pub short_id: String,
+    pub summary: String,
+    pub author: String,
+    /// Millisecond timestamp.
+    pub time: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unpushed: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitLogResult {
+    pub repo: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub commits: Vec<GitCommit>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitShowResult {
+    pub repo: String,
+    pub commit: GitCommit,
+    pub files: Vec<GitFileStatus>,
+    pub stats: Option<GitDiffStats>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub(super) struct GitDiffResult {
+    pub diff: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub stats: Option<GitDiffStats>,
+}
+
+/// Structs are generated for the app, serialized because handlers return JSON.
+fn to_value<T: Serialize>(value: &T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|err| format!("Failed to serialize git result: {err}"))
+}
 
 pub(super) const GIT_LOG_LIMIT: usize = 200;
 
@@ -128,13 +234,11 @@ fn find_renames(mut diff: git2::Diff<'_>) -> Result<git2::Diff<'_>, String> {
     Ok(diff)
 }
 
-fn diff_stats(diff: &git2::Diff) -> Option<Value> {
-    diff.stats().ok().map(|s| {
-        json!({
-            "insertions": s.insertions(),
-            "deletions": s.deletions(),
-            "filesChanged": s.files_changed(),
-        })
+fn diff_stats(diff: &git2::Diff) -> Option<GitDiffStats> {
+    diff.stats().ok().map(|s| GitDiffStats {
+        insertions: s.insertions(),
+        deletions: s.deletions(),
+        files_changed: s.files_changed(),
     })
 }
 
@@ -159,16 +263,17 @@ fn diff_file_stats(diff: &git2::Diff) -> Vec<(git2::Delta, String, usize, usize)
         .collect()
 }
 
-fn commit_json(commit: &git2::Commit) -> Value {
+fn commit_json(commit: &git2::Commit, unpushed: bool) -> GitCommit {
     let id = commit.id().to_string();
     let author = commit.author();
-    json!({
-        "id": id,
-        "shortId": &id[..7],
-        "summary": commit.summary().unwrap_or_default(),
-        "author": author.name().unwrap_or_default(),
-        "time": commit.time().seconds() * 1000,
-    })
+    GitCommit {
+        short_id: id[..7].to_string(),
+        id,
+        summary: commit.summary().ok().flatten().unwrap_or("").to_string(),
+        author: author.name().unwrap_or_default().to_string(),
+        time: commit.time().seconds() * 1000,
+        unpushed: unpushed.then_some(true),
+    }
 }
 
 fn repo_path(repo: &git2::Repository) -> String {
@@ -238,38 +343,38 @@ pub(super) fn git_status(cwd: Option<&Path>) -> Result<Value, String> {
             || s.is_wt_typechange();
 
         let status = if s.is_conflicted() {
-            "conflicted"
+            GitFileStatusKind::Conflicted
         } else if s.is_wt_new() {
-            "untracked"
+            GitFileStatusKind::Untracked
         } else if s.is_index_new() {
-            "added"
+            GitFileStatusKind::Added
         } else if s.is_wt_deleted() || s.is_index_deleted() {
-            "deleted"
+            GitFileStatusKind::Deleted
         } else if s.is_wt_renamed() || s.is_index_renamed() {
-            "renamed"
+            GitFileStatusKind::Renamed
         } else if s.is_wt_typechange() || s.is_index_typechange() {
-            "typechange"
+            GitFileStatusKind::Typechange
         } else {
-            "modified"
+            GitFileStatusKind::Modified
         };
 
         let (insertions, deletions) = line_stats.get(&path).copied().unwrap_or_default();
-        files.push(json!({
-            "path": path,
-            "status": status,
-            "staged": staged,
-            "unstaged": unstaged,
-            "insertions": insertions,
-            "deletions": deletions,
-        }));
+        files.push(GitFileStatus {
+            path,
+            status,
+            staged: Some(staged),
+            unstaged: Some(unstaged),
+            insertions,
+            deletions,
+        });
     }
 
-    Ok(json!({
-        "repo": repo_path(&repo),
-        "branch": repo_branch(&repo),
-        "files": files,
-        "stats": diff.as_ref().and_then(diff_stats),
-    }))
+    Ok(to_value(&GitStatusResult {
+        repo: repo_path(&repo),
+        branch: repo_branch(&repo),
+        files,
+        stats: diff.as_ref().and_then(diff_stats),
+    })?)
 }
 
 fn unpushed_commits(repo: &git2::Repository) -> std::collections::HashSet<git2::Oid> {
@@ -315,21 +420,15 @@ pub(super) fn git_log(cwd: Option<&Path>, limit: usize) -> Result<Value, String>
             let commit = repo
                 .find_commit(oid)
                 .map_err(|err| format!("Failed to read commit {oid}: {err}"))?;
-            let mut item = commit_json(&commit);
-            if unpushed.contains(&oid) {
-                if let Some(obj) = item.as_object_mut() {
-                    obj.insert("unpushed".to_string(), json!(true));
-                }
-            }
-            Ok(item)
+            Ok(commit_json(&commit, unpushed.contains(&oid)))
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    Ok(json!({
-        "repo": repo_path(&repo),
-        "branch": repo_branch(&repo),
-        "commits": commits,
-    }))
+    Ok(to_value(&GitLogResult {
+        repo: repo_path(&repo),
+        branch: repo_branch(&repo),
+        commits,
+    })?)
 }
 
 pub(super) fn git_show(cwd: Option<&Path>, rev: &str) -> Result<Value, String> {
@@ -337,31 +436,30 @@ pub(super) fn git_show(cwd: Option<&Path>, rev: &str) -> Result<Value, String> {
     let commit = find_commit(&repo, rev)?;
     let diff = commit_diff(&repo, &commit)?;
 
-    let files: Vec<Value> = diff_file_stats(&diff)
+    let files: Vec<GitFileStatus> = diff_file_stats(&diff)
         .into_iter()
-        .map(|(delta, path, insertions, deletions)| {
-            let status = match delta {
-                git2::Delta::Added => "added",
-                git2::Delta::Deleted => "deleted",
-                git2::Delta::Renamed => "renamed",
-                git2::Delta::Typechange => "typechange",
-                _ => "modified",
-            };
-            json!({
-                "path": path,
-                "status": status,
-                "insertions": insertions,
-                "deletions": deletions,
-            })
+        .map(|(delta, path, insertions, deletions)| GitFileStatus {
+            path,
+            status: match delta {
+                git2::Delta::Added => GitFileStatusKind::Added,
+                git2::Delta::Deleted => GitFileStatusKind::Deleted,
+                git2::Delta::Renamed => GitFileStatusKind::Renamed,
+                git2::Delta::Typechange => GitFileStatusKind::Typechange,
+                _ => GitFileStatusKind::Modified,
+            },
+            staged: None,
+            unstaged: None,
+            insertions,
+            deletions,
         })
         .collect();
 
-    Ok(json!({
-        "repo": repo_path(&repo),
-        "commit": commit_json(&commit),
-        "files": files,
-        "stats": diff_stats(&diff),
-    }))
+    Ok(to_value(&GitShowResult {
+        repo: repo_path(&repo),
+        commit: commit_json(&commit, false),
+        files,
+        stats: diff_stats(&diff),
+    })?)
 }
 
 pub(super) fn git_diff(
@@ -422,15 +520,15 @@ pub(super) fn git_diff(
             .map_err(|err| format!("Failed to format git diff: {err}"))?;
     }
 
-    Ok(json!({
-        "diff": patch_text,
-        "path": normalized_path,
-        "stats": {
-            "insertions": insertions,
-            "deletions": deletions,
-            "filesChanged": files_changed,
-        },
-    }))
+    Ok(to_value(&GitDiffResult {
+        diff: patch_text,
+        path: normalized_path,
+        stats: Some(GitDiffStats {
+            insertions,
+            deletions,
+            files_changed,
+        }),
+    })?)
 }
 
 #[cfg(test)]
