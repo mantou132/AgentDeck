@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       agentdeckd_version:
-        description: 'agentdeckd npm version to install (default: latest)'
+        description: 'agentdeckd npm version to install for non-tag runs (default: latest)'
         required: false
         default: 'latest'
 
@@ -24,6 +24,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # A tag build must ship the daemon from that tag. The tag push also starts the Release
+      # workflow, whose npm publish finishes later; building immediately would install the
+      # previous version and pair it with the new entrypoint. Wait for the exact tag version.
+      - id: daemon
+        name: Resolve agentdeckd version
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            for _ in $(seq 1 160); do
+              if [ "$(npm view "agentdeckd@${version}" version 2>/dev/null)" = "$version" ]; then
+                echo "agentdeckd@${version} is published"
+                echo "version=${version}" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              sleep 15
+            done
+            echo "::error::agentdeckd@${version} did not appear on npm within 40 minutes"
+            exit 1
+          fi
+          echo "version=${{ inputs.agentdeckd_version || 'latest' }}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
 
@@ -51,6 +77,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            AGENTDECKD_VERSION=${{ inputs.agentdeckd_version || 'latest' }}
+            AGENTDECKD_VERSION=${{ steps.daemon.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

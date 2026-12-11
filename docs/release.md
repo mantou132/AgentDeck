@@ -1,6 +1,7 @@
 # 发布
 
 - 推送 `vX.Y.Z` tag 触发全部发布，版本号取自 tag：Daemon → npm / Homebrew（`mantou132/homebrew-tap`）/ Scoop（`mantou132/scoop-bucket`）/ WinGet / GitHub Release；扩展发布到 Chrome、Edge、Firefox 商店；Android 提交 Google Play；iOS 经 fastlane 提交 App Store（已有版本在审或待发布时停在提交前，审核结束后重跑该 job）。npm 实现见 `crates/daemon/CLAUDE.md`。
+- Playground 镜像（`docker-playground.yml`）：tag 触发时先等 npm 上出现该 tag 的 `agentdeckd`（最多 40 分钟）再用该版本构建，避免与 Release 工作流的 npm 发布抢跑；push main / 手动触发仍装 `latest`（可指定版本）。
 - push 到 main 时 iOS 上传 TestFlight（版本号为最新 tag 的下一个 patch）并分发给公开链接所在的外部测试组「朋友」；商店资料与首次上架清单见 `distribution/appstore/`。
 - macOS Daemon 用 Developer ID 证书签名（identifier `com.agentdeck.daemon`，使隐私授权在升级后保留），证书不可用时退回 ad-hoc。
 - 前端热更新（`crates/agentdeck/src/frontend_update.rs`）：Release 附带 `agentdeck-frontend-<native id>.tar.gz`（native id 为 `crates/agentdeck` 与 `Cargo.lock` 的 git 哈希），App 下载同 id 的更新包，下次启动生效，未经 `frontend_update_ready` 确认的包回退。原生层改动会换 id，只能走商店。热更新只用于修复与小改动，新功能仍走商店审核。
