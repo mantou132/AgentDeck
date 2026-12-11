@@ -76,19 +76,16 @@ export const sheetCellGroupStyle = css`
   tap-cell-group {
     margin: 0;
   }
+  /* tap-ui rounds the group body at 3× normalRound; match the app card radius.
+     The attribute selector outranks the body's own class. Only the body has a
+     background, so the transparent heading/footer are unaffected. */
+  tap-cell-group > div[class] {
+    border-radius: 20px;
+  }
   tap-cell {
     padding-block: 8px;
     line-height: 1.3;
     background: ${agentDeckTheme.lightBackgroundColor};
-  }
-  /* Round the rows, not the group, which also holds the heading and footer */
-  tap-cell:first-of-type {
-    border-start-start-radius: ${agentDeckTheme.normalRound};
-    border-start-end-radius: ${agentDeckTheme.normalRound};
-  }
-  tap-cell:last-of-type {
-    border-end-start-radius: ${agentDeckTheme.normalRound};
-    border-end-end-radius: ${agentDeckTheme.normalRound};
   }
   .choices tap-cell {
     cursor: pointer;

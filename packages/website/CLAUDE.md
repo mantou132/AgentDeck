@@ -6,6 +6,7 @@
 
 - `src/pages/index.ts`：落地页，含导航、各区块与页脚；`title` / `meta` 按语言输出。
 - `src/pages/_error.ts`：共用的错误页，未知路由返回品牌化 404。
+- `src/app.server.ts`：全局 `handle`，把 `*.md` 路径 301 到去掉扩展名的地址（自动保留语言前缀），让 `docs/` 中给 GitHub 用的相对链接在官网可用。
 - `src/pages/extension.ts`（`extension.server.ts`）：`/extension` 按 UA 302 到 Chrome / Edge / Firefox 扩展商店（移动端与未知 UA 显示手动链接），供 `agentdeckd extension` 的安装按钮使用；商店地址在 `src/lib/extension-store.ts`。
 - `src/pages/(docs)/`：路由分组（不改变 URL）承载文档页（`privacy`、`cloud-setup`、`agent-login`、`skills`、`comparison`），由 `_layout.ts` 复用导航、页脚和 `.prose` 样式，`_doc.ts` 复用正文渲染；同名的 `*.server.ts` 在 `load` 中用 `marked` 渲染根目录 `PRIVACY_POLICY.md` 与 `docs/` 对应 Markdown（`src/lib/markdown.server.ts`）。文档只有英文，其他语言由 `https://translate.709922234.workers.dev` 机器翻译并显示提示；页面通过 `src/lib/html.ts` 的 `htmlTemplate` 把 HTML 作为静态模版渲染。修改 Markdown 后刷新页面即可，不是模块。
 - `src/pages/live/`：扫码互动的观众页 `/live`（不进导航、noindex）。只负责按链接 `#<room>.<key>` 加入房间，显示主讲人发来的 HTML（`_frame.ts`：sandbox iframe + `live` 桥），显示编号与弹出提示；内容、二维码与编号分配都在主讲人端，即课件与演讲 skill 模板共用的 `packages/agentdeck/skills/_shared/deck/live.js`（协议与原理见同目录 `README.md`）。`_protocol.ts` 的消息类型要与它同步，Relay 指向 `wss://api.xianqiao.wang/agentdeck/ws`。Gemkit 跳过 `_` 开头的文件和目录，页面专用模块以 `_` 开头放在页面目录里。
