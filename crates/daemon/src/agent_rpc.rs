@@ -534,17 +534,8 @@ impl AgentService {
                 )
                 .await
                 {
-                    Ok(Ok(created)) => Ok(json!({
-                        "agent": agent,
-                        "sessionId": created.session_id,
-                        "epoch": created.epoch,
-                        "seq": created.seq,
-                        "title": created.title,
-                        "updatedAt": created.updated_at,
-                        "modes": created.modes,
-                        "configOptions": created.config_options,
-                        "steeringSupported": created.steering_supported,
-                    })),
+                    Ok(Ok(created)) => Ok(serde_json::to_value(&created)
+                        .map_err(|err| format!("Failed to serialize created session: {err}"))?),
                     Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
                     Err(_) => Err("Timeout creating ACP agent session".to_string().into()),
                 }
@@ -593,22 +584,8 @@ impl AgentService {
                 {
                     Ok(Ok(opened)) => {
                         emit_open_events(&ctx, &opened.events);
-                        Ok(json!({
-                            "agent": agent,
-                            "sessionId": opened.session_id,
-                            "epoch": opened.epoch,
-                            "seq": opened.seq,
-                            "title": opened.title,
-                            "updatedAt": opened.updated_at,
-                            "modes": opened.modes,
-                            "configOptions": opened.config_options,
-                            "steeringSupported": opened.steering_supported,
-                            "running": opened.running,
-                            "userInputs": opened.user_inputs,
-                            "suggestion": opened.suggestion,
-                            "fullReplay": opened.full_replay,
-                            "freshLoad": opened.fresh_load,
-                        }))
+                        Ok(serde_json::to_value(&opened)
+                            .map_err(|err| format!("Failed to serialize opened session: {err}"))?)
                     }
                     Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
                     Err(_) => Err("Timeout opening ACP agent session".to_string().into()),

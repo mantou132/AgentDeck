@@ -47,6 +47,7 @@
     "tauri-plugin-webproxy-api": "^0.1.4"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.14.0",
     "@playwright/test": "^1.64.0",
     "@rsbuild/core": "^2.3.0",
     "@tailwindcss/postcss": "^4.3.0",

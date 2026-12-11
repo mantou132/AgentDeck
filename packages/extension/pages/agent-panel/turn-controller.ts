@@ -53,17 +53,16 @@ export function createTurnController({ state, runtime, api, scrollToLatest, star
    * has no question card, so form elicitations on subscribed panel sessions are
    * skipped (declined) at once without touching other devices' sessions. */
   const handleUserInput = (input: UserInput) => {
-    const { params } = input;
-    const sessionKey = agentSessionKey(params.agent, params.sessionId);
+    const sessionKey = agentSessionKey(input.params.agent, input.params.sessionId);
     if (input.method === 'agent_elicitation_request') {
       if (runtime.isSubscribed(sessionKey)) {
-        api.respondUserInput(params, { action: 'decline' }).catch(console.error);
+        api.respondUserInput(input.params, { action: 'decline' }).catch(console.error);
       }
       return;
     }
     if (!runtime.record(sessionKey)) return;
     // The host waits for one request per session; a newer one replaces the card.
-    state({ permissions: { ...state.permissions, [sessionKey]: params } });
+    state({ permissions: { ...state.permissions, [sessionKey]: input.params } });
   };
 
   /** Dismiss a permission card when answered on another device or cancelled by the host. */

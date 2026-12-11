@@ -13,8 +13,9 @@ export class AgentPermissionRequestElement extends GemElement {
 
   @template()
   #content = () => {
-    const { toolCall = {}, options = [] } = this.request || {};
-    const input = toolCall.rawInput;
+    const toolCall = this.request?.toolCall;
+    const options = this.request?.options ?? [];
+    const input = toolCall?.rawInput;
 
     return html`
       <section class="my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-bg-light/60">
@@ -22,15 +23,15 @@ export class AgentPermissionRequestElement extends GemElement {
           <div class="flex min-w-0 items-center justify-between gap-3">
             <h2 class="m-0 shrink-0 text-sm font-semibold text-highlight">${t('devtoolsPermissionTitle')}</h2>
             <span
-              v-if=${toolCall.kind}
+              v-if=${toolCall?.kind}
               class="min-w-0 truncate font-mono text-xs text-describe"
-              title=${toolCall.kind}
-            >${toolCall.kind}</span>
+              title=${toolCall?.kind}
+            >${toolCall?.kind}</span>
           </div>
           <p
             class="mb-0 mt-0.5 min-w-0 truncate font-mono text-xs text-describe"
-            title=${toolCall.title || ''}
-          >${toolCall.title || t('devtoolsPermissionToolFallback')}</p>
+            title=${toolCall?.title || ''}
+          >${toolCall?.title || t('devtoolsPermissionToolFallback')}</p>
         </header>
         <details v-if=${input !== undefined} class="border-t border-border text-xs">
           <summary class="cursor-pointer select-none px-3 py-1.5 text-describe hover:text-text">

@@ -31,9 +31,9 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate,
-    RUNTIME_SHUTDOWN_TIMEOUT, SessionCommand, SessionContext, SessionMap, SessionReady, UserInput,
-    catalog, prepare_agent_command, process::ManagedAcpAgent, to_json,
+    AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate, CreatedSession,
+    RUNTIME_SHUTDOWN_TIMEOUT, SessionCommand, SessionContext, SessionMap, UserInput, catalog,
+    prepare_agent_command, process::ManagedAcpAgent, to_json,
 };
 use crate::render_skills;
 
@@ -87,7 +87,7 @@ pub(super) struct RuntimeState {
 }
 
 pub(super) struct StartedSessionMeta {
-    pub(super) ready: SessionReady,
+    pub(super) ready: CreatedSession,
     pub(super) disconnects: watch::Receiver<u64>,
     pub(super) generation: u64,
     pub(super) close_supported: bool,
@@ -535,7 +535,8 @@ impl AcpRuntime {
                 let (session, response) = restored.into_parts();
                 let (title, updated_at) = session_metadata_from_meta(response.meta.as_ref());
                 let started = StartedSessionMeta {
-                    ready: SessionReady {
+                    ready: CreatedSession {
+                        agent: self.agent.clone(),
                         session_id: session_id.to_string(),
                         epoch: String::new(),
                         seq: 0,
@@ -567,7 +568,8 @@ impl AcpRuntime {
                         entered_in_op.store(true, Ordering::Release);
                         let (title, updated_at) = session_metadata_from_meta(session.meta());
                         let started = StartedSessionMeta {
-                            ready: SessionReady {
+                            ready: CreatedSession {
+                                agent: self.agent.clone(),
                                 session_id: session.session_id().to_string(),
                                 epoch: String::new(),
                                 seq: 0,

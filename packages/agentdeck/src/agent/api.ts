@@ -1,9 +1,16 @@
+import type {
+  SessionConfigOption as AcpSessionConfigOption,
+  RequestPermissionRequest,
+  SessionConfigSelectOption,
+  SessionModeState,
+} from '@agentclientprotocol/sdk';
 import type { CallOptions, RpcId, RpcMessage } from 'src/agent/rpc';
 import { RpcPeer } from 'src/agent/rpc';
 import type { ActiveSessionInfo } from 'src/bindings/ActiveSessionInfo';
 import type { AgentStatus } from 'src/bindings/AgentStatus';
 import type { AuthMethodInfo } from 'src/bindings/AuthMethodInfo';
 import type { BrowseEntry } from 'src/bindings/BrowseEntry';
+import type { CreatedSession as CreatedSessionWire } from 'src/bindings/CreatedSession';
 import type { FileBrowseResult } from 'src/bindings/FileBrowseResult';
 import type { GitCommit } from 'src/bindings/GitCommit';
 import type { GitDiffResult } from 'src/bindings/GitDiffResult';
@@ -13,6 +20,7 @@ import type { GitLogResult } from 'src/bindings/GitLogResult';
 import type { GitShowResult } from 'src/bindings/GitShowResult';
 import type { GitStatusResult } from 'src/bindings/GitStatusResult';
 import type { LoginStateUpdate } from 'src/bindings/LoginStateUpdate';
+import type { OpenedSession as OpenedSessionWire } from 'src/bindings/OpenedSession';
 import type { PromptSuggestion } from 'src/bindings/PromptSuggestion';
 import type { SequencedEvent } from 'src/bindings/SequencedEvent';
 import type { SessionEventNotification } from 'src/bindings/SessionEventNotification';
@@ -128,51 +136,22 @@ export type {
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
 export type SessionEvent = SequencedEvent;
 
-export type SessionModes = {
-  currentModeId: string;
-  availableModes: { id: string; name: string; description?: string | null }[];
-};
+export type SessionModes = SessionModeState;
+export type ConfigChoice = SessionConfigSelectOption;
+export type SessionConfigOption = AcpSessionConfigOption;
 
-export type ConfigChoice = { value: string; name: string; description?: string | null };
-export type SessionConfigOption = {
-  id: string;
-  name: string;
-  category?: string | null;
-  description?: string | null;
-} & (
-  | {
-      type: 'select';
-      currentValue: string;
-      options: (ConfigChoice | { group: string; name: string; options: ConfigChoice[] })[];
-    }
-  | { type: 'boolean'; currentValue: boolean }
-);
-
-export type OpenedSession = {
-  agent: string;
-  sessionId: string;
-  epoch: string;
-  seq: number;
-  title?: string;
-  updatedAt?: string;
+/** The host's snapshot; ACP-shaped fields keep their hand-written types. */
+export type OpenedSession = Omit<OpenedSessionWire, 'modes' | 'configOptions' | 'userInputs'> & {
   modes?: SessionModes | null;
   configOptions?: SessionConfigOption[] | null;
-  steeringSupported?: boolean;
-  running: boolean;
   userInputs: UserInput[];
-  suggestion?: string | null;
-  fullReplay: boolean;
-  freshLoad: boolean;
 };
 
-export type PermissionRequest = {
+export type PermissionRequest = RequestPermissionRequest & {
   agent: string;
-  sessionId: string;
   /** The subagent session asking; `sessionId` is its root session. */
   childSessionId?: string;
   requestId: string;
-  toolCall?: { title?: string; kind?: string; rawInput?: unknown };
-  options?: { optionId: string; name: string; kind?: string }[];
 };
 
 export type ElicitationOption = { const: string; title?: string; description?: string };
@@ -214,16 +193,9 @@ export type UserInput =
   | { method: 'agent_permission_request'; params: PermissionRequest }
   | { method: 'agent_elicitation_request'; params: ElicitationRequest };
 
-export type CreatedSession = {
-  agent?: string;
-  sessionId?: string;
-  epoch?: string;
-  seq?: number;
-  title?: string;
-  updatedAt?: string;
+export type CreatedSession = Omit<CreatedSessionWire, 'modes' | 'configOptions'> & {
   modes?: SessionModes | null;
   configOptions?: SessionConfigOption[] | null;
-  steeringSupported?: boolean;
 };
 
 export type PanelContext =

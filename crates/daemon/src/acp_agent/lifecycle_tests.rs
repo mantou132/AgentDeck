@@ -285,11 +285,11 @@ impl MockAcp {
             .unwrap();
     }
 
-    async fn create(&mut self, id: &str) -> SessionReady {
+    async fn create(&mut self, id: &str) -> CreatedSession {
         self.create_for("codex-acp", id).await
     }
 
-    async fn create_for(&mut self, agent: &str, id: &str) -> SessionReady {
+    async fn create_for(&mut self, agent: &str, id: &str) -> CreatedSession {
         let manager = self.manager.clone();
         let agent = agent.to_string();
         let call = tokio::spawn(async move {
@@ -304,7 +304,7 @@ impl MockAcp {
         ready
     }
 
-    async fn open_fresh(&mut self, id: &str) -> SessionOpenResult {
+    async fn open_fresh(&mut self, id: &str) -> OpenedSession {
         let manager = self.manager.clone();
         let id = id.to_string();
         let call = tokio::spawn(async move {

@@ -228,36 +228,65 @@ pub struct SessionContext {
 }
 
 /// Snapshot returned after creating a fresh ACP session actor.
-pub struct SessionReady {
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct CreatedSession {
+    pub agent: String,
     pub session_id: String,
     pub epoch: String,
     pub seq: u64,
     /// Human-readable title reported while creating/loading the session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub title: Option<String>,
     /// ISO timestamp reported while creating/loading the session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub updated_at: Option<String>,
     /// Modes the agent supports for this session (for `set_mode`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
     pub modes: Option<serde_json::Value>,
     /// Config options the agent supports for this session (for
     /// `set_config_option`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
     pub config_options: Option<serde_json::Value>,
     /// Whether the agent advertised native mid-turn `_session/steering`.
     pub steering_supported: bool,
 }
 
 /// Snapshot + coalesced event replay returned by idempotent `open_session`.
-pub struct SessionOpenResult {
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
+pub struct OpenedSession {
+    pub agent: String,
     pub session_id: String,
     pub epoch: String,
     pub seq: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub updated_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
     pub modes: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
     pub config_options: Option<serde_json::Value>,
     pub steering_supported: bool,
     pub running: bool,
+    #[ts(type = "Array<unknown>")]
     pub user_inputs: Vec<UserInput>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub suggestion: Option<String>,
+    #[serde(skip)]
+    #[ts(skip)]
     pub events: Vec<SequencedEvent>,
     pub full_replay: bool,
     pub fresh_load: bool,
@@ -640,7 +669,7 @@ enum SessionCommand {
         subscriber: Option<SessionSubscriber>,
         since_epoch: Option<String>,
         since_seq: u64,
-        reply: oneshot::Sender<SessionOpenResult>,
+        reply: oneshot::Sender<OpenedSession>,
     },
     Unsubscribe {
         peer_id: u64,
@@ -675,8 +704,8 @@ enum SessionCommand {
 }
 
 enum StartOutcome {
-    Created(SessionReady),
-    Opened(SessionOpenResult),
+    Created(CreatedSession),
+    Opened(OpenedSession),
 }
 
 impl AgentSessionManager {
@@ -819,7 +848,7 @@ impl AgentSessionManager {
         cwd: Option<PathBuf>,
         context: SessionContext,
         subscriber: Option<SessionSubscriber>,
-    ) -> Result<SessionReady> {
+    ) -> Result<CreatedSession> {
         let cwd = ensure_new_session_cwd(cwd)?;
         match self
             .start_session(agent, cwd, None, context, subscriber)
@@ -844,7 +873,7 @@ impl AgentSessionManager {
         subscriber: Option<SessionSubscriber>,
         since_epoch: Option<String>,
         since_seq: u64,
-    ) -> Result<SessionOpenResult> {
+    ) -> Result<OpenedSession> {
         let cwd = ensure_loaded_session_cwd(cwd)?;
         let key = AgentSessionKey::new(agent, session_id);
         loop {

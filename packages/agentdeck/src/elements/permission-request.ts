@@ -29,7 +29,7 @@ export class DeckPermissionRequestElement extends GemElement {
   @template()
   #render = () => {
     if (!this.request) return html``;
-    const { toolCall = {}, options = [] } = this.request;
+    const { toolCall, options = [] } = this.request;
     const sorted = [...options].sort((a, b) => rank(a) - rank(b));
     const disconnected = agentdeckStore.connection !== 'connected';
     return html`

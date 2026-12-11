@@ -235,7 +235,8 @@ async fn serve_started_session(
         let outcome = if loading {
             StartOutcome::Opened(actor.build_open_result(true, true, 0))
         } else {
-            StartOutcome::Created(SessionReady {
+            StartOutcome::Created(CreatedSession {
+                agent: actor.agent.clone(),
                 session_id: actor.session_id.clone(),
                 epoch: actor.epoch.clone(),
                 seq: actor.events.next_seq(),
@@ -1270,13 +1271,14 @@ impl SessionActor {
         full_replay: bool,
         fresh_load: bool,
         since_seq: u64,
-    ) -> SessionOpenResult {
+    ) -> OpenedSession {
         let events = if full_replay {
             self.events.all()
         } else {
             self.events.since(since_seq)
         };
-        SessionOpenResult {
+        OpenedSession {
+            agent: self.agent.clone(),
             session_id: self.session_id.clone(),
             epoch: self.epoch.clone(),
             seq: self.events.next_seq(),
