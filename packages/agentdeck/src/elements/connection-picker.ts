@@ -1,5 +1,6 @@
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
+import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
 import { i18n } from 'src/i18n';
@@ -47,6 +48,8 @@ export class DeckConnectionPickerElement extends GemElement {
     hapticSelection();
     try {
       saveSettings({ relayId, agent, relayUrl });
+      // The content side still shows a page of the previous host or agent; switching only closes it, never the session.
+      if (isSplitView()) Stack.pop({ keep: 1, animated: false });
       this.pick();
     } catch (error) {
       Toast.open('error', error instanceof Error ? error.message : i18n.get('settings.saveFailed'));

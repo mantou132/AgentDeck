@@ -5,6 +5,7 @@ import { draftKey, draftsStore, loadDraftKeys } from 'src/composer/drafts';
 import { i18n } from 'src/i18n';
 import { hapticSelection } from 'src/lib/haptics';
 import { displayPath } from 'src/lib/path';
+import { isFinePointer } from 'src/lib/platform';
 import { scratchWorkspacesRoot } from 'src/session/groups';
 import type { DeckSession } from 'src/session/types';
 import { hostHome } from 'src/state/store';
@@ -83,11 +84,17 @@ export class DeckSessionGroupElement extends GemElement {
               const isUnread = unreadSessionSet.has(session.sessionId);
               const isActive = session.sessionId === this.activeSessionId;
               const hasDraft = draftsStore.keys.has(draftKey(session));
+              const selectSession = (event: MouseEvent) => {
+                if (!event.defaultPrevented && !isDeleting) {
+                  this.select(session.sessionId);
+                }
+              };
 
               return html`
                 <tap-swipeout
                   class="border-0 border-b border-solid border-border/70 last:border-b-0"
-                  ?disabled=${isDeleting}
+                  ?disabled=${isDeleting || isFinePointer}
+                  @click=${isFinePointer ? selectSession : undefined}
                 >
                   <button
                     v-if=${!isPending && !isActive}
@@ -108,11 +115,7 @@ export class DeckSessionGroupElement extends GemElement {
                     })}
                     ?disabled=${isDeleting}
                     aria-busy=${isDeleting}
-                    @click=${(event: MouseEvent) => {
-                      if (!event.defaultPrevented && !isDeleting) {
-                        this.select(session.sessionId);
-                      }
-                    }}
+                    @click=${isFinePointer ? undefined : selectSession}
                   >
                     <span class="min-w-0">
                       <span class="flex min-w-0 items-center gap-2 text-xs text-describe">

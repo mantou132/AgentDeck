@@ -8,6 +8,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { share } from '@vnidrop/tauri-plugin-share';
 import { agentApi } from 'src/agent/transport';
 import type { Attachment } from 'src/attachment/types';
+import type { DeckTaskPageElement } from 'src/elements/task-page';
 import { i18n } from 'src/i18n';
 import { getMimeType } from 'src/lib/file-preview';
 import { parseMessageLink } from 'src/lib/links';
@@ -269,10 +270,18 @@ export const replaceSession = (sessionId: string) => {
   openSession(sessionId, { replace: true });
 };
 
-/** The topmost session page on the global Stack, which may be covered by pages opened from it. */
-export const getOpenSessionId = () =>
-  [...(Stack.instance?.querySelectorAll<AgentDeckSessionPageElement>('agentdeck-session-page') ?? [])].at(-1)
-    ?.sessionId;
+const getOpenPrimaryPage = () =>
+  [
+    ...(Stack.instance?.querySelectorAll<AgentDeckSessionPageElement | DeckTaskPageElement>(
+      'agentdeck-session-page, deck-task-page',
+    ) ?? []),
+  ].at(-1);
+
+/** The topmost session page on the global Stack (unless covered by a task page), which may be covered by sub-pages opened from it. */
+export const getOpenSessionId = () => {
+  const page = getOpenPrimaryPage();
+  return page?.localName === 'agentdeck-session-page' ? (page as AgentDeckSessionPageElement).sessionId : undefined;
+};
 
 /** Opens a session picked from the list; in the split view it takes over the content side instead of stacking. */
 export const selectSession = (sessionId: string) => {
@@ -287,7 +296,7 @@ export const selectSession = (sessionId: string) => {
 /** A scheduled task: its runs, a run's permission request, and actions. */
 export const openTask = (taskId: string, options?: { replace?: boolean; keep?: number }) => {
   const page = {
-    animated: true,
+    animated: !(options?.replace && isSplitView()),
     content: html`<deck-task-page .taskId=${taskId}></deck-task-page>`,
     gesture: true,
   };
@@ -296,6 +305,22 @@ export const openTask = (taskId: string, options?: { replace?: boolean; keep?: n
   } else {
     Stack.push(page);
   }
+};
+
+/** The topmost task page on the global Stack (unless covered by a session page), which may be covered by sub-pages opened from it. */
+export const getOpenTaskId = () => {
+  const page = getOpenPrimaryPage();
+  return page?.localName === 'deck-task-page' ? (page as DeckTaskPageElement).taskId : undefined;
+};
+
+/** Opens a task picked from the list; in the split view it takes over the content side instead of stacking. */
+export const selectTask = (taskId: string) => {
+  if (!isSplitView() || (Stack.instance?.store.pages.length ?? 0) < 2) {
+    openTask(taskId);
+    return;
+  }
+  if (getOpenTaskId() === taskId) return;
+  openTask(taskId, { replace: true, keep: 1 });
 };
 
 /** Read-only view of subagent `subagentId` of session `sessionId`: it can only be watched and, when allowed, stopped. */

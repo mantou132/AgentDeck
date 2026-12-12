@@ -137,7 +137,7 @@ export class DeckTaskPageElement extends GemElement {
     const permission = getTaskPermission(task);
     const agentName = hostAgents().find((agent) => agent.id === task.agent)?.name || task.agent;
     return html`
-      <div class="mx-auto flex w-full max-w-[560px] flex-col gap-4 p-4">
+      <div class="mx-auto flex w-full max-w-[720px] flex-col gap-4 p-4">
         <deck-permission-request
           v-if=${!!permission}
           .request=${permission}

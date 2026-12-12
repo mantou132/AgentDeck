@@ -51,6 +51,9 @@ export class AgentDeckSessionListPageElement extends GemElement {
   /** Highlighted in the split view */
   @property activeSessionId?: string;
 
+  /** Highlighted in the split view */
+  @property activeTaskId?: string;
+
   #state = createState({
     sheetOpen: false,
     selectedCwd: '',
@@ -224,7 +227,10 @@ export class AgentDeckSessionListPageElement extends GemElement {
           </div>
 
           <div v-if=${hasGroups} class="flex flex-col gap-5 pt-2">
-            <deck-task-group v-if=${!!tasksStore.tasks.length}></deck-task-group>
+            <deck-task-group
+              v-if=${!!tasksStore.tasks.length}
+              .activeTaskId=${this.activeTaskId}
+            ></deck-task-group>
             ${repeat(
               sessionGroups,
               (group) => group.cwd,

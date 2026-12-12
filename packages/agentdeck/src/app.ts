@@ -1,6 +1,6 @@
 import { activityStore } from '@mantou/tap-ui/lib/decorators';
 import { i18n } from 'src/i18n';
-import { getOpenSessionId } from 'src/navigation';
+import { getOpenSessionId, getOpenTaskId } from 'src/navigation';
 import { isSplitView, layoutStore } from 'src/state/layout';
 import { agentdeckStore, sessionsStore } from 'src/state/store';
 import { icons } from 'src/styles/icons';
@@ -73,6 +73,7 @@ export class AgentDeckAppElement extends GemElement {
         v-if=${split}
         class="sidebar"
         .activeSessionId=${getOpenSessionId()}
+        .activeTaskId=${getOpenTaskId()}
       ></agentdeck-session-list-page>
       <div class=${classMap({ 'content border-border-strong': true, 'split border-l': split })}>
         <tap-stack><agentdeck-home class="block h-full"></agentdeck-home></tap-stack>
