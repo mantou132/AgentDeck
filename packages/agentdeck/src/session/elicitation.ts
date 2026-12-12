@@ -8,7 +8,12 @@ import type {
 import { i18n } from 'src/i18n';
 
 /** A form elicitation shown in the timeline; `response` is set once it is answered, skipped or cancelled. */
-export type Elicitation = { request: ElicitationRequest; response?: ElicitationResponse };
+export type Elicitation = {
+  request: ElicitationRequest;
+  response?: ElicitationResponse;
+  /** The last message when it arrived, for agents whose request does not name the tool call that asked it. */
+  anchorId?: string;
+};
 
 export type ElicitationChoice = { value: string | boolean; title: string; description?: string };
 

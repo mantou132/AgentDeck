@@ -4,7 +4,7 @@ import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
 import type { Elicitation } from 'src/session/elicitation';
-import { getRuntime, isTurnRunning, updateRuntime } from 'src/state/store';
+import { getMessages, getRuntime, isTurnRunning, updateRuntime } from 'src/state/store';
 
 // Requests waiting for the user (permissions and form elicitations) arrive as broadcast host notifications,
 // are included in `openSession` / `listActiveSessions` snapshots, and are cleared via `agent_user_input_resolved`
@@ -15,11 +15,14 @@ const setPermission = (sessionId: string, permission?: PermissionRequest) => upd
 
 const setElicitations = (sessionId: string, elicitations: Elicitation[]) => updateRuntime(sessionId, { elicitations });
 
+/** The message a question arrived after; some agents do not tag their request with the asking tool call. */
+const lastMessageId = (sessionId: string) => getMessages(sessionId).at(-1)?.id;
+
 const setElicitationResponse = (request: ElicitationRequest, response?: ElicitationResponse) =>
   setElicitations(
     request.sessionId,
     (getRuntime(request.sessionId).elicitations ?? []).map((item) =>
-      item.request.requestId === request.requestId ? { request: item.request, response } : item,
+      item.request.requestId === request.requestId ? { ...item, response } : item,
     ),
   );
 
@@ -45,7 +48,7 @@ export const resolvePermission = async (sessionId: string, optionId: string | nu
 export const showElicitation = (request: ElicitationRequest) => {
   const current = getRuntime(request.sessionId).elicitations ?? [];
   if (current.some((item) => item.request.requestId === request.requestId)) return;
-  setElicitations(request.sessionId, [...current, { request }]);
+  setElicitations(request.sessionId, [...current, { request, anchorId: lastMessageId(request.sessionId) }]);
   hapticWarning();
 };
 
@@ -86,7 +89,13 @@ export const replaceSessionUserInputs = (sessionId: string, inputs: UserInput[])
     ...answered,
     ...pendingElicitations
       .filter((request) => !answered.some((item) => item.request.requestId === request.requestId))
-      .map((request) => ({ request })),
+      .map(
+        (request) =>
+          current.find((item) => item.request.requestId === request.requestId) ?? {
+            request,
+            anchorId: lastMessageId(sessionId),
+          },
+      ),
   ];
   updateRuntime(sessionId, { permission, elicitations: nextElicitations.length ? nextElicitations : undefined });
 };
@@ -104,7 +113,7 @@ export const settleUserInput = (sessionId: string, childSessionId?: string) => {
   setElicitations(
     sessionId,
     current.map((item) =>
-      item.response || !settled(item.request) ? item : { request: item.request, response: { action: 'cancel' } },
+      item.response || !settled(item.request) ? item : { ...item, response: { action: 'cancel' } },
     ),
   );
 };

@@ -92,6 +92,52 @@ test('a question follows the tool call that asked it and splits its process grou
   assert.equal(items[4].elicitation, other);
 });
 
+test('a question without a tagged tool call stays where it arrived', () => {
+  const { app } = documentFixture();
+  const tool = (id) => ({ id, type: 'tool', data: { toolCallId: id, title: id, status: 'completed' } });
+  const messages = [
+    { id: 'user', role: 'user', text: 'Go' },
+    tool('ask'),
+    { id: 'reply', role: 'agent', text: 'Working on it' },
+  ];
+  const anchored = {
+    request: { ...askRequest('r3'), toolCallId: undefined },
+    anchorId: 'ask',
+    response: { action: 'accept', content: { question_0: 'Redis' } },
+  };
+  const items = app.groupTimelineMessages(messages, false, [anchored]);
+  assert.deepEqual(
+    plain(items.map((item) => (item.type === 'group' ? item.group.items.map((i) => i.id) : item.type))),
+    ['message', ['ask'], 'elicitation', 'message'],
+  );
+});
+
+test('a question records where it arrived and keeps it when answered or cancelled', async () => {
+  const f = await running();
+  f.deliver({
+    method: 'agent_elicitation_request',
+    peerId: 1,
+    params: { ...askRequest(), toolCallId: undefined },
+  });
+  await tick();
+  const [elicitation] = f.app.getRuntime('s1').elicitations;
+  assert.equal(elicitation.anchorId, f.app.getMessages('s1').at(-1).id);
+
+  const answering = f.app.answerElicitation(elicitation.request, {
+    action: 'accept',
+    content: { question_0: 'Redis' },
+  });
+  await tick();
+  assert.equal(f.app.getRuntime('s1').elicitations[0].anchorId, elicitation.anchorId);
+  const respond = f.requests.findLast((request) => request.payload.method === 'agent_user_input_respond');
+  f.reply(respond, { ok: true });
+  await answering;
+
+  f.emitTurnAnswer('s1', 'Done');
+  await tick();
+  assert.equal(f.app.getRuntime('s1').elicitations[0].anchorId, elicitation.anchorId);
+});
+
 const permissionRequest = (requestId = 'p1') => ({
   agent: 'codex',
   sessionId: 's1',

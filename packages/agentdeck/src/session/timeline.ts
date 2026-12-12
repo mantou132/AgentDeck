@@ -95,7 +95,10 @@ export const parseToolOutputs = (data: ToolCallData): ToolParsedOutputs => {
   return { texts, raw };
 };
 
-/** Questions follow the tool call that asked them, splitting its process group; others go last. */
+/**
+ * Questions follow the tool call that asked them, splitting its process group; a question without one follows the
+ * message it arrived with; others go last.
+ */
 export const groupTimelineMessages = (
   messages: ChatMessage[],
   sessionPending: boolean,
@@ -103,6 +106,14 @@ export const groupTimelineMessages = (
 ): TimelineItem[] => {
   const result: TimelineItem[] = [];
   const unplaced = new Set(elicitations);
+  // Message id → questions that arrived after it, so the per-message lookup stays constant time.
+  const anchored = new Map<string, Elicitation[]>();
+  for (const elicitation of unplaced) {
+    if (!elicitation.anchorId) continue;
+    const list = anchored.get(elicitation.anchorId);
+    if (list) list.push(elicitation);
+    else anchored.set(elicitation.anchorId, [elicitation]);
+  }
   let currentGroup: ProcessGroup | null = null;
   const lastUserIndex = messages.findLastIndex((message) => 'role' in message && message.role === 'user');
 
@@ -144,11 +155,18 @@ export const groupTimelineMessages = (
       result.push({ type: 'subagent', message: msg });
     } else {
       const textMsg = msg as TextMessage;
-      if (textMsg.role === 'agent' && !textMsg.text?.trim() && !textMsg.attachments?.length) {
-        continue;
+      if (textMsg.role !== 'agent' || textMsg.text?.trim() || textMsg.attachments?.length) {
+        currentGroup = null;
+        result.push({ type: 'message', message: textMsg });
       }
+    }
+
+    // Some agents ask without tagging the tool call (dsh's legacy ask tool), so the question keeps the place it
+    // arrived at instead of following the whole turn to the end.
+    for (const elicitation of anchored.get(msg.id) ?? []) {
+      unplaced.delete(elicitation);
+      result.push({ type: 'elicitation', elicitation });
       currentGroup = null;
-      result.push({ type: 'message', message: textMsg });
     }
   }
 
