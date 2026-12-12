@@ -19,6 +19,8 @@ use crate::{
 
 pub(super) const REGISTRY_JSON: &str = include_str!("registry.json");
 const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+const DSH_PACKAGE_NAME: &str = "@openma/deepseek-harness-acp";
+const DSH_NPM_LATEST_URL: &str = "https://registry.npmjs.org/@openma/deepseek-harness-acp/latest";
 
 /// AgentDeck's built-in agent: the registry's OpenCode limited to its free
 /// models, keeping its own sessions apart from the user's OpenCode.
@@ -66,14 +68,14 @@ pub(super) struct AgentCandidate {
     pub(super) launch: AgentLaunch,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct Registry {
     pub(super) version: String,
     pub(super) agents: Vec<RegistryAgent>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct RegistryAgent {
     pub(super) id: String,
@@ -84,7 +86,7 @@ pub(super) struct RegistryAgent {
     pub(super) distribution: RegistryDistribution,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct RegistryDistribution {
     pub(super) binary: Option<HashMap<String, RegistryBinaryTarget>>,
@@ -92,7 +94,7 @@ pub(super) struct RegistryDistribution {
     pub(super) uvx: Option<RegistryUvxTarget>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct RegistryBinaryTarget {
     pub(super) archive: String,
@@ -104,7 +106,7 @@ pub(super) struct RegistryBinaryTarget {
     pub(super) sha256: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct RegistryNpxTarget {
     pub(super) package: String,
@@ -114,7 +116,7 @@ pub(super) struct RegistryNpxTarget {
     pub(super) env: HashMap<String, String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[allow(dead_code)]
 pub(super) struct RegistryUvxTarget {
     pub(super) package: String,
@@ -127,6 +129,25 @@ pub(super) struct RegistryUvxTarget {
 /// The registry in use; only replaced by a newer fetch, never by an older copy.
 static REGISTRY: Mutex<Option<Arc<Registry>>> = Mutex::new(None);
 static REGISTRY_REFRESHING: AtomicBool = AtomicBool::new(false);
+
+fn dsh_registry_agent(version: String) -> RegistryAgent {
+    RegistryAgent {
+        id: "dsh".to_string(),
+        name: "DeepSeek Harness".to_string(),
+        version: version.clone(),
+        description: None,
+        icon: None,
+        distribution: RegistryDistribution {
+            binary: None,
+            npx: Some(RegistryNpxTarget {
+                package: format!("{DSH_PACKAGE_NAME}@{version}"),
+                args: Vec::new(),
+                env: HashMap::new(),
+            }),
+            uvx: None,
+        },
+    }
+}
 
 pub(super) fn bundled_registry() -> Registry {
     serde_json::from_str(REGISTRY_JSON).expect("valid bundled registry")
@@ -146,18 +167,31 @@ fn current_registry() -> Arc<Registry> {
         .clone()
 }
 
-async fn fetch_registry() -> Result<(Registry, String)> {
-    let body = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
-        .build()?
+async fn fetch_registry(client: &reqwest::Client) -> Result<Registry> {
+    let body = client
         .get(REGISTRY_URL)
         .send()
         .await?
         .error_for_status()?
         .text()
         .await?;
-    Ok((serde_json::from_str(&body)?, body))
+    Ok(serde_json::from_str(&body)?)
+}
+
+async fn fetch_dsh_version(client: &reqwest::Client) -> Result<String> {
+    let meta: serde_json::Value = client
+        .get(DSH_NPM_LATEST_URL)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    meta.get("version")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .map(str::to_string)
+        .context("npm response did not include a dsh version")
 }
 
 /// Fetch the latest registry in the background and keep it for later runs.
@@ -167,17 +201,55 @@ pub(super) fn refresh_registry() {
         return;
     }
     tokio::spawn(async {
-        match fetch_registry().await {
-            Ok((registry, body)) => {
-                if let Err(err) = AppPaths::discover().and_then(|paths| {
-                    crate::app_data::write_file_atomic(&paths.registry_file(), body)
-                        .context("failed to save the ACP registry")
-                }) {
-                    tracing::warn!("{err:#}");
+        match reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
+            .build()
+        {
+            Ok(client) => {
+                let (registry_res, dsh_res) =
+                    tokio::join!(fetch_registry(&client), fetch_dsh_version(&client));
+                match registry_res {
+                    Ok(mut registry) => {
+                        if !registry.agents.iter().any(|agent| agent.id == "dsh") {
+                            match dsh_res {
+                                Ok(version) => registry.agents.push(dsh_registry_agent(version)),
+                                Err(err) => {
+                                    tracing::debug!(
+                                        "Failed to resolve latest dsh version: {err:#}"
+                                    );
+                                    if let Some(existing) = current_registry()
+                                        .agents
+                                        .iter()
+                                        .find(|agent| agent.id == "dsh")
+                                        .cloned()
+                                    {
+                                        registry.agents.push(existing);
+                                    }
+                                }
+                            }
+                        }
+                        if let Err(err) = serde_json::to_vec(&registry)
+                            .context("failed to serialize the ACP registry")
+                            .and_then(|bytes| {
+                                AppPaths::discover().and_then(|paths| {
+                                    crate::app_data::write_file_atomic(
+                                        &paths.registry_file(),
+                                        bytes,
+                                    )
+                                    .context("failed to save the ACP registry")
+                                })
+                            })
+                        {
+                            tracing::warn!("{err:#}");
+                        }
+                        *REGISTRY.lock().expect("registry lock poisoned") =
+                            Some(Arc::new(registry));
+                    }
+                    Err(err) => tracing::warn!("Failed to fetch the ACP registry: {err:#}"),
                 }
-                *REGISTRY.lock().expect("registry lock poisoned") = Some(Arc::new(registry));
             }
-            Err(err) => tracing::warn!("Failed to fetch the ACP registry: {err:#}"),
+            Err(err) => tracing::warn!("Failed to build registry HTTP client: {err:#}"),
         }
         REGISTRY_REFRESHING.store(false, Ordering::Release);
     });
@@ -266,18 +338,22 @@ fn candidates_for_platform(registry: Registry, platform: &str) -> Vec<AgentCandi
             });
         }
     }
-    // DeepSeek Harness is not in the registry; its adapter runs standalone
-    // through npx and fetches its dsh runtime on first start.
-    candidates.push(AgentCandidate {
-        id: "dsh".to_string(),
-        name: "DeepSeek Harness".to_string(),
-        cli: None,
-        launch: AgentLaunch::Npx {
-            package: "@openma/deepseek-harness-acp@latest".to_string(),
-            args: Vec::new(),
-            env: HashMap::new(),
-        },
-    });
+    // DeepSeek Harness is not in the bundled registry; once `refresh_registry`
+    // resolves its npm version it is saved into `registry.json` like any other
+    // npx agent, so this `@latest` fallback only applies before the first
+    // fetch.
+    if !candidates.iter().any(|candidate| candidate.id == "dsh") {
+        candidates.push(AgentCandidate {
+            id: "dsh".to_string(),
+            name: "DeepSeek Harness".to_string(),
+            cli: None,
+            launch: AgentLaunch::Npx {
+                package: format!("{DSH_PACKAGE_NAME}@latest"),
+                args: Vec::new(),
+                env: HashMap::new(),
+            },
+        });
+    }
     candidates
 }
 

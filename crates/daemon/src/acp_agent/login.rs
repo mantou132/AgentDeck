@@ -56,16 +56,17 @@ pub(super) fn pi_needs_login() -> bool {
 }
 
 pub(super) async fn opencode_needs_login() -> bool {
-    let Ok(Ok(command)) = tokio::task::spawn_blocking(|| {
-        prepare_agent_command(catalog::agent_candidate("opencode")?, &|| {})
+    let Ok(Ok(prepared)) = tokio::task::spawn_blocking(|| {
+        prepare_agent_command(catalog::agent_candidate("opencode")?, false, &|| {})
     })
     .await
     else {
         return false;
     };
-    let Ok(mut p) = split_prepared_command(&command) else {
+    let Ok(mut p) = split_prepared_command(&prepared.command) else {
         return false;
     };
+    let _managed = prepared.managed;
     p.prefix_args.extend(["auth".into(), "list".into()]);
     let (program, args) = provision::resolve_program_for_spawn(&p.program, &p.prefix_args);
     let mut cmd = tokio::process::Command::new(program);
@@ -86,13 +87,15 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
 
     catalog::refresh_registry();
     let agent_id = agent.to_string();
-    let command = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {
+    let launch = tokio::task::spawn_blocking(move || {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
             println!("Installing {agent_id}...");
         })
     })
     .await
     .context("agent preparation task failed")??;
+    let command = launch.command;
+    let _managed = launch.managed;
 
     let prepared = split_prepared_command(&command)?;
     let launch_line = prepared.line();
@@ -211,13 +214,15 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
 
     catalog::refresh_registry();
     let agent_id = agent.to_string();
-    let command = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {
+    let launch = tokio::task::spawn_blocking(move || {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
             println!("Installing {agent_id}...");
         })
     })
     .await
     .context("agent preparation task failed")??;
+    let command = launch.command;
+    let _managed = launch.managed;
 
     let prepared = split_prepared_command(&command)?;
     let launch_line = prepared.line();
@@ -281,13 +286,15 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
 pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
     catalog::refresh_registry();
     let agent_id = agent.to_string();
-    let command = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {
+    let launch = tokio::task::spawn_blocking(move || {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
             println!("Installing {agent_id}...");
         })
     })
     .await
     .context("agent preparation task failed")??;
+    let command = launch.command;
+    let _managed = launch.managed;
 
     let prepared = split_prepared_command(&command)?;
     let Some(cmd) = resolve_open_command(agent, &prepared, args) else {

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env,
     ffi::OsString,
     fs::{self, File},
@@ -22,6 +22,16 @@ const DOWNLOAD_TOTAL_TIMEOUT: Duration = Duration::from_secs(600);
 
 static AGENT_INSTALL_LOCKS: OnceLock<StdMutex<HashMap<PathBuf, Arc<StdMutex<()>>>>> =
     OnceLock::new();
+/// Managed agent root → version with a background update in flight, so two
+/// starts don't download the same version twice and a prune keeps it until the
+/// manifest points at it.
+static AGENT_UPDATES: OnceLock<StdMutex<HashMap<PathBuf, String>>> = OnceLock::new();
+/// Executables of managed versions in use by a live agent process. A start that
+/// switches to a newer version must not delete a directory still listed here.
+static MANAGED_BINARY_USES: OnceLock<StdMutex<HashMap<PathBuf, usize>>> = OnceLock::new();
+/// npx package specs with a prefetch in flight, so concurrent starts don't run
+/// the same `npx` prefetch twice.
+static NPX_PREFETCHES: OnceLock<StdMutex<HashSet<String>>> = OnceLock::new();
 
 fn agent_install_lock(root: &Path) -> Arc<StdMutex<()>> {
     let locks = AGENT_INSTALL_LOCKS.get_or_init(|| StdMutex::new(HashMap::new()));
@@ -186,6 +196,13 @@ struct PreparedProgram {
     args: Vec<String>,
 }
 
+/// A prepared launch and the lease that keeps its managed version on disk
+/// while the process runs. Callers must hold it until the agent exits.
+pub(super) struct PreparedAgentCommand {
+    pub(super) command: Vec<String>,
+    pub(super) managed: Option<ManagedBinaryUse>,
+}
+
 fn safe_join(root: &Path, relative: &str) -> Result<PathBuf> {
     let mut path = root.to_path_buf();
     let mut has_name = false;
@@ -251,20 +268,28 @@ pub(crate) fn inspect_managed_binary(
     }))
 }
 
+fn read_manifest(runtime: &app_data::AgentPaths) -> Option<ManagedBinaryManifest> {
+    let bytes = fs::read(runtime.manifest_file()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn prepared_from_manifest(
+    runtime: &app_data::AgentPaths,
+    manifest: &ManagedBinaryManifest,
+) -> Option<PreparedProgram> {
+    let executable = safe_join(runtime.root(), &manifest.command).ok()?;
+    executable.is_file().then(|| PreparedProgram {
+        executable,
+        args: manifest.args.clone(),
+    })
+}
+
 fn cached_managed_binary(runtime: &app_data::AgentPaths, version: &str) -> Option<PreparedProgram> {
-    let manifest_bytes = fs::read(runtime.manifest_file()).ok()?;
-    let manifest: ManagedBinaryManifest = serde_json::from_slice(&manifest_bytes).ok()?;
+    let manifest = read_manifest(runtime)?;
     if manifest.version != version {
         return None;
     }
-    let executable = safe_join(runtime.root(), &manifest.command).ok()?;
-    if !executable.is_file() {
-        return None;
-    }
-    Some(PreparedProgram {
-        executable,
-        args: manifest.args,
-    })
+    prepared_from_manifest(runtime, &manifest)
 }
 
 fn extract_zip(archive_path: &Path, destination: &Path) -> Result<()> {
@@ -515,7 +540,6 @@ fn install_registry_binary(
                 manifest_path.display()
             )
         })?;
-        remove_other_versions(&version_dir);
 
         Ok(PreparedProgram {
             executable,
@@ -526,17 +550,163 @@ fn install_registry_binary(
     result
 }
 
-/// Drop superseded versions once the manifest points at the new one. A file
-/// still in use (Windows) is left for the next upgrade.
-fn remove_other_versions(version_dir: &Path) {
-    let Some(Ok(entries)) = version_dir.parent().map(fs::read_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.path() != version_dir {
-            let _ = fs::remove_dir_all(entry.path());
+/// The installed binary when it is already the requested version; otherwise a
+/// start keeps the installed version and (when `background_update` is set)
+/// downloads the new one in the background. Only a first install (nothing
+/// usable on disk) waits for the download.
+fn resolve_registry_binary(
+    runtime: &app_data::AgentPaths,
+    registry_id: &str,
+    version: &str,
+    binary: &RegistryBinaryTarget,
+    background_update: bool,
+    on_install: &dyn Fn(),
+) -> Result<(PreparedProgram, ManagedBinaryUse)> {
+    if let Some(manifest) = read_manifest(runtime)
+        && let Some(program) = prepared_from_manifest(runtime, &manifest)
+    {
+        let lease = ManagedBinaryUse::acquire(&program.executable);
+        if program.executable.is_file() {
+            if manifest.version == version {
+                tracing::info!("Reusing cached managed {registry_id} binary");
+                prune_other_versions(runtime, version);
+            } else if background_update {
+                tracing::info!(
+                    "Using the installed {registry_id} while version {version} downloads in the \
+                     background"
+                );
+                spawn_managed_binary_update(runtime.clone(), registry_id, version, binary);
+            } else {
+                tracing::info!("Reusing installed managed {registry_id} binary");
+            }
+            return Ok((program, lease));
         }
     }
+    let program = install_registry_binary(runtime, registry_id, version, binary, on_install)?;
+    let lease = ManagedBinaryUse::acquire(&program.executable);
+    prune_other_versions(runtime, version);
+    Ok((program, lease))
+}
+
+/// Keeps the managed executable's version directory alive while its process
+/// runs.
+pub(super) struct ManagedBinaryUse(PathBuf);
+
+impl ManagedBinaryUse {
+    fn acquire(executable: &Path) -> Self {
+        let uses = MANAGED_BINARY_USES.get_or_init(|| StdMutex::new(HashMap::new()));
+        *uses
+            .lock()
+            .expect("managed binary use table poisoned")
+            .entry(executable.to_path_buf())
+            .or_default() += 1;
+        Self(executable.to_path_buf())
+    }
+}
+
+impl Drop for ManagedBinaryUse {
+    fn drop(&mut self) {
+        if let Some(uses) = MANAGED_BINARY_USES.get()
+            && let Ok(mut uses) = uses.lock()
+            && let Some(count) = uses.get_mut(&self.0)
+        {
+            *count -= 1;
+            if *count == 0 {
+                uses.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Drop versions other than `version` now that a runtime switched to it, except
+/// the installed version (the manifest still points at it), the one downloading
+/// in the background, and directories a live process still uses (`free` and
+/// `opencode` share one).
+fn prune_other_versions(runtime: &app_data::AgentPaths, version: &str) {
+    let mut keep = vec![runtime.version_dir(version)];
+    if let Some(manifest_version) = read_manifest(runtime).map(|manifest| manifest.version) {
+        keep.push(runtime.version_dir(&manifest_version));
+    }
+    let pending_version = AGENT_UPDATES.get().and_then(|updates| {
+        let updates = updates.lock().ok()?;
+        updates.get(runtime.root()).cloned()
+    });
+    if let Some(pending_version) = pending_version {
+        keep.push(runtime.version_dir(&pending_version));
+    }
+    let Ok(entries) = fs::read_dir(runtime.root().join("versions")) else {
+        return;
+    };
+    let active: Vec<PathBuf> = MANAGED_BINARY_USES
+        .get()
+        .and_then(|uses| {
+            uses.lock()
+                .ok()
+                .map(|uses| uses.keys().cloned().collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if keep.contains(&path) {
+            continue;
+        }
+        if active
+            .iter()
+            .any(|executable| executable.starts_with(&path))
+        {
+            continue;
+        }
+        if let Err(err) = fs::remove_dir_all(&path)
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(
+                "Failed to remove old managed agent version {}: {err}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Removes its root from `AGENT_UPDATES` even if the download panics, so the
+/// next start can retry.
+struct ManagedUpdateGuard(PathBuf);
+
+impl Drop for ManagedUpdateGuard {
+    fn drop(&mut self) {
+        if let Some(updates) = AGENT_UPDATES.get()
+            && let Ok(mut updates) = updates.lock()
+        {
+            updates.remove(&self.0);
+        }
+    }
+}
+
+fn spawn_managed_binary_update(
+    runtime: app_data::AgentPaths,
+    registry_id: &str,
+    version: &str,
+    binary: &RegistryBinaryTarget,
+) {
+    let root = runtime.root().to_path_buf();
+    {
+        let updates = AGENT_UPDATES.get_or_init(|| StdMutex::new(HashMap::new()));
+        let mut updates = updates.lock().expect("agent update lock table poisoned");
+        if updates.contains_key(&root) {
+            return;
+        }
+        updates.insert(root.clone(), version.to_string());
+    }
+    let registry_id = registry_id.to_string();
+    let version = version.to_string();
+    let binary = binary.clone();
+    std::thread::spawn(move || {
+        let _guard = ManagedUpdateGuard(runtime.root().to_path_buf());
+        tracing::info!("Updating managed {registry_id} to {version} in the background");
+        match install_registry_binary(&runtime, &registry_id, &version, &binary, &|| {}) {
+            Ok(_) => tracing::info!("Managed {registry_id} updated to {version}"),
+            Err(err) => tracing::warn!("Failed to update managed {registry_id}: {err:#}"),
+        }
+    });
 }
 
 fn prepare_native_command(
@@ -544,8 +714,10 @@ fn prepare_native_command(
     user_cli: Option<PathBuf>,
     version: &str,
     binary: &RegistryBinaryTarget,
+    background_update: bool,
     on_install: &dyn Fn(),
-) -> Result<Vec<String>> {
+) -> Result<PreparedAgentCommand> {
+    let mut managed = None;
     let program = if let Some(executable) = user_cli {
         tracing::info!(
             "Using user-installed {} CLI: {}",
@@ -564,9 +736,17 @@ fn prepare_native_command(
             candidate.name,
             runtime.root().display()
         );
-        install_registry_binary(&runtime, owner, version, binary, on_install)?
+        let (program, lease) = resolve_registry_binary(
+            &runtime,
+            owner,
+            version,
+            binary,
+            background_update,
+            on_install,
+        )?;
+        managed = Some(lease);
+        program
     };
-
     let path_entries = user_path_entries();
     let mut command = vec![format!(
         "PATH={}",
@@ -576,7 +756,117 @@ fn prepare_native_command(
         command.push(format!("{k}={v}"));
     }
     append_program(&mut command, &program.executable, &program.args);
-    Ok(command)
+    Ok(PreparedAgentCommand { command, managed })
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct NpxManifest {
+    packages: Vec<String>,
+}
+
+fn read_npx_manifest(runtime: &app_data::AgentPaths) -> Option<Vec<String>> {
+    let bytes = fs::read(runtime.npx_manifest_file()).ok()?;
+    let manifest: NpxManifest = serde_json::from_slice(&bytes).ok()?;
+    (!manifest.packages.is_empty()).then_some(manifest.packages)
+}
+
+fn write_npx_manifest(runtime: &app_data::AgentPaths, packages: &[String]) {
+    let Ok(bytes) = serde_json::to_vec_pretty(&NpxManifest {
+        packages: packages.to_vec(),
+    }) else {
+        return;
+    };
+    if let Err(err) = app_data::write_file_atomic(&runtime.npx_manifest_file(), bytes) {
+        tracing::warn!(
+            "Failed to save npx manifest {}: {err}",
+            runtime.npx_manifest_file().display()
+        );
+    }
+}
+
+/// Prefetch the new pinned package list into its own `_npx/<hash>` directory
+/// without touching the running version's cache, then update the manifest so
+/// the next start switches to it.
+fn spawn_npx_prefetch(
+    runtime: app_data::AgentPaths,
+    npx: &Path,
+    packages: &[String],
+    path: OsString,
+    env: &HashMap<String, String>,
+) {
+    let key = packages.join("\n");
+    {
+        let prefetches = NPX_PREFETCHES.get_or_init(|| StdMutex::new(HashSet::new()));
+        let mut prefetches = prefetches.lock().expect("npx prefetch table poisoned");
+        if !prefetches.insert(key.clone()) {
+            return;
+        }
+    }
+    let npx = npx.to_path_buf();
+    let packages = packages.to_vec();
+    let env: Vec<(String, String)> = env
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    std::thread::spawn(move || {
+        let _guard = NpxPrefetchGuard(key);
+        let mut command = executable_command(&npx);
+        command.arg("-y");
+        for package in &packages {
+            command.arg(format!("--package={package}"));
+        }
+        command
+            .args(["--", "node", "-e", ""])
+            .env("PATH", path)
+            .stdin(std::process::Stdio::null());
+        for (key, value) in &env {
+            command.env(key, value);
+        }
+        let names = packages.join(", ");
+        match command.output() {
+            Ok(output) if output.status.success() => {
+                write_npx_manifest(&runtime, &packages);
+                tracing::info!("Updated npx agent packages: {names}");
+            }
+            Ok(output) => tracing::warn!(
+                "Failed to update npx agent packages {names}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+            Err(err) => tracing::warn!("Failed to update npx agent packages {names}: {err}"),
+        }
+    });
+}
+
+struct NpxPrefetchGuard(String);
+
+impl Drop for NpxPrefetchGuard {
+    fn drop(&mut self) {
+        if let Some(prefetches) = NPX_PREFETCHES.get()
+            && let Ok(mut prefetches) = prefetches.lock()
+        {
+            prefetches.remove(&self.0);
+        }
+    }
+}
+
+/// Keeps launching the last cached package list while a registry bump
+/// prefetches into a separate npx cache directory in the background.
+fn resolve_npx_packages(
+    runtime: &app_data::AgentPaths,
+    npx: &Path,
+    target: &[String],
+    path: OsString,
+    env: &HashMap<String, String>,
+    background_update: bool,
+) -> Vec<String> {
+    if let Some(cached) = read_npx_manifest(runtime) {
+        if cached != target && background_update {
+            spawn_npx_prefetch(runtime.clone(), npx, target, path, env);
+        }
+        return cached;
+    }
+    write_npx_manifest(runtime, target);
+    target.to_vec()
 }
 
 fn prepare_npx_command(
@@ -584,6 +874,7 @@ fn prepare_npx_command(
     package: &str,
     args: &[String],
     env: &HashMap<String, String>,
+    background_update: bool,
 ) -> Result<Vec<String>> {
     let npx = find_working_command("npx").with_context(|| {
         format!(
@@ -592,25 +883,41 @@ fn prepare_npx_command(
         )
     })?;
     let path_entries = user_path_entries();
-    let mut command = vec![format!(
-        "PATH={}",
-        joined_path(&path_entries)?.to_string_lossy()
-    )];
+    let path = joined_path(&path_entries)?;
+    let mut command = vec![format!("PATH={}", path.to_string_lossy())];
     for (k, v) in env {
         command.push(format!("{k}={v}"));
     }
-    let mut npx_args = if candidate.id == "pi-acp" && find_working_command("pi").is_none() {
+    let pi_wrapper = candidate.id == "pi-acp" && find_working_command("pi").is_none();
+    let target = if pi_wrapper {
         vec![
-            "-y".to_string(),
-            "-p".to_string(),
             "@earendil-works/pi-coding-agent".to_string(),
-            "-p".to_string(),
             package.to_string(),
-            "pi-acp".to_string(),
         ]
     } else {
-        vec!["-y".to_string(), package.to_string()]
+        vec![package.to_string()]
     };
+    let packages = match app_data::AppPaths::discover() {
+        Ok(paths) => resolve_npx_packages(
+            &paths.agent(&candidate.id),
+            &npx,
+            &target,
+            path,
+            env,
+            background_update,
+        ),
+        Err(_) => target,
+    };
+    let mut npx_args = vec!["-y".to_string(), "--prefer-offline".to_string()];
+    if packages.len() > 1 {
+        for package in &packages {
+            npx_args.push("-p".to_string());
+            npx_args.push(package.clone());
+        }
+        npx_args.push("pi-acp".to_string());
+    } else {
+        npx_args.push(packages[0].clone());
+    }
     npx_args.extend(args.iter().cloned());
     append_program(&mut command, &npx, &npx_args);
     Ok(command)
@@ -673,36 +980,98 @@ fn prepare_custom_command(
     Ok(command)
 }
 
-/// `on_install` runs before a managed binary is downloaded.
+/// `on_install` runs before a managed binary is downloaded. `background_update`
+/// is only enabled for long-lived daemon runtimes so short-lived CLI commands
+/// don't spawn detached downloads or npx prefetches.
 pub(super) fn prepare_agent_command(
     candidate: AgentCandidate,
+    background_update: bool,
     on_install: &dyn Fn(),
-) -> Result<Vec<String>> {
+) -> Result<PreparedAgentCommand> {
     let user_cli = candidate.cli.as_deref().and_then(find_working_command);
     match &candidate.launch {
-        AgentLaunch::Binary { version, target } => {
-            prepare_native_command(&candidate, user_cli, version, target, on_install)
-        }
-        AgentLaunch::Npx { package, args, env } => {
-            prepare_npx_command(&candidate, package, args, env)
-        }
-        AgentLaunch::Uvx { package, args, env } => {
-            prepare_uvx_command(&candidate, package, args, env)
-        }
-        AgentLaunch::Command { command, args, env } => {
-            prepare_custom_command(&candidate, command, args, env)
-        }
+        AgentLaunch::Binary { version, target } => prepare_native_command(
+            &candidate,
+            user_cli,
+            version,
+            target,
+            background_update,
+            on_install,
+        ),
+        AgentLaunch::Npx { package, args, env } => Ok(PreparedAgentCommand {
+            command: prepare_npx_command(&candidate, package, args, env, background_update)?,
+            managed: None,
+        }),
+        AgentLaunch::Uvx { package, args, env } => Ok(PreparedAgentCommand {
+            command: prepare_uvx_command(&candidate, package, args, env)?,
+            managed: None,
+        }),
+        AgentLaunch::Command { command, args, env } => Ok(PreparedAgentCommand {
+            command: prepare_custom_command(&candidate, command, args, env)?,
+            managed: None,
+        }),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{
-        io::Write,
-        time::{SystemTime, UNIX_EPOCH},
+        io::{Read, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicBool, Ordering},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use super::{cached_managed_binary, extract_agent_archive, remove_other_versions, safe_join};
+    use super::{cached_managed_binary, extract_agent_archive, resolve_registry_binary, safe_join};
+
+    #[test]
+    fn npx_keeps_cached_packages_until_manifest_updates() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("agentdeck-npx-{unique}"));
+        let runtime = crate::app_data::AgentPaths::new(root.join("qwen"));
+        let env = std::collections::HashMap::new();
+        let v1 = vec!["@qwen-code/qwen-code@0.29.4".to_string()];
+        let v2 = vec!["@qwen-code/qwen-code@0.30.0".to_string()];
+
+        // First launch records the target package list.
+        let first = super::resolve_npx_packages(
+            &runtime,
+            std::path::Path::new("npx"),
+            &v1,
+            std::ffi::OsString::new(),
+            &env,
+            false,
+        );
+        assert_eq!(first, v1);
+        assert_eq!(super::read_npx_manifest(&runtime), Some(v1.clone()));
+
+        // A registry bump keeps launching the cached version until a prefetch
+        // updates the manifest.
+        let bumped = super::resolve_npx_packages(
+            &runtime,
+            std::path::Path::new("npx"),
+            &v2,
+            std::ffi::OsString::new(),
+            &env,
+            false,
+        );
+        assert_eq!(bumped, v1);
+
+        super::write_npx_manifest(&runtime, &v2);
+        let switched = super::resolve_npx_packages(
+            &runtime,
+            std::path::Path::new("npx"),
+            &v2,
+            std::ffi::OsString::new(),
+            &env,
+            false,
+        );
+        assert_eq!(switched, v2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn extracts_tar_gz_zip_and_standalone_agents() {
@@ -779,23 +1148,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_the_installed_version() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock should be after unix epoch")
-            .as_nanos();
-        let runtime_dir = std::env::temp_dir().join(format!("agentdeck-versions-{unique}"));
-        let runtime = crate::app_data::AgentPaths::new(runtime_dir.clone());
-        for version in ["1.0.0", "2.0.0"] {
-            std::fs::create_dir_all(runtime.version_dir(version)).unwrap();
-        }
-        remove_other_versions(&runtime.version_dir("2.0.0"));
-        assert!(!runtime.version_dir("1.0.0").exists());
-        assert!(runtime.version_dir("2.0.0").is_dir());
-        std::fs::remove_dir_all(&runtime_dir).unwrap();
-    }
-
-    #[test]
     fn loads_cached_managed_binary_manifest() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -855,6 +1207,99 @@ mod tests {
         )
         .expect("write binary manifest");
         executable
+    }
+
+    fn agent_archive(content: &[u8]) -> Vec<u8> {
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut archive = tar::Builder::new(gzip);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        archive.append_data(&mut header, "agent", content).unwrap();
+        archive.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn serve_archive(body: Vec<u8>) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+            stream.flush().unwrap();
+        });
+        (format!("http://{addr}/agent.tar.gz"), server)
+    }
+
+    #[test]
+    fn keeps_using_the_installed_binary_while_a_newer_version_downloads() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("agentdeck-update-{unique}"));
+        let paths = crate::app_data::AppPaths::new(root.clone());
+        let runtime = paths.agent("agent");
+        let installed = write_cached_stub(&runtime, "1.0.0");
+
+        let (archive_url, server) = serve_archive(agent_archive(b"new agent"));
+        let target = super::RegistryBinaryTarget {
+            archive: archive_url,
+            cmd: "agent".to_string(),
+            args: vec!["acp".to_string()],
+            env: std::collections::HashMap::new(),
+            sha256: None,
+        };
+        let on_install_called = AtomicBool::new(false);
+
+        let (program, installed_lease) =
+            resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
+                on_install_called.store(true, Ordering::SeqCst);
+            })
+            .expect("start with the installed version");
+        assert_eq!(program.executable, installed);
+        assert!(!on_install_called.load(Ordering::SeqCst));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while super::read_manifest(&runtime).map(|manifest| manifest.version)
+            != Some("2.0.0".to_string())
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "background update did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        server.join().unwrap();
+
+        // Switching to the new version leaves the one still in use alone.
+        let (switched, _switched_lease) =
+            resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
+                panic!("the installed version must be reused");
+            })
+            .expect("use the updated version");
+        assert_eq!(
+            switched.executable,
+            runtime.version_dir("2.0.0").join("agent")
+        );
+        assert!(runtime.version_dir("1.0.0").is_dir());
+
+        drop(installed_lease);
+        let _latest = resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
+            panic!("the installed version must be reused");
+        })
+        .expect("prune the unused version");
+        assert!(!runtime.version_dir("1.0.0").exists());
+        assert!(runtime.version_dir("2.0.0").is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -961,6 +1406,39 @@ mod tests {
 
         assert_eq!(resolved, executable);
         assert!(!on_install_called.load(Ordering::SeqCst));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prune_keeps_the_installed_and_downloading_versions() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("agentdeck-prune-{unique}"));
+        let runtime = crate::app_data::AgentPaths::new(root.join("agent"));
+        let installed = write_cached_stub(&runtime, "1.0.0");
+        let pending = runtime.version_dir("2.0.0");
+        std::fs::create_dir_all(&pending).unwrap();
+        super::AGENT_UPDATES
+            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+            .lock()
+            .unwrap()
+            .insert(runtime.root().to_path_buf(), "2.0.0".to_string());
+
+        // A start that asks for a third version must keep the one the manifest
+        // points at and the one still downloading.
+        super::prune_other_versions(&runtime, "3.0.0");
+
+        assert!(installed.is_file());
+        assert!(pending.is_dir());
+
+        super::AGENT_UPDATES
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .remove(runtime.root());
         let _ = std::fs::remove_dir_all(&root);
     }
 

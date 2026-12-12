@@ -216,8 +216,8 @@ impl AcpRuntime {
         catalog::refresh_registry();
         let agent = self.agent.clone();
         let status = self.status.clone();
-        let command = tokio::task::spawn_blocking(move || {
-            prepare_agent_command(catalog::agent_candidate(&agent)?, &|| {
+        let prepared = tokio::task::spawn_blocking(move || {
+            prepare_agent_command(catalog::agent_candidate(&agent)?, true, &|| {
                 status.send_replace(Some(AgentStatus::Installing));
             })
         })
@@ -227,10 +227,16 @@ impl AcpRuntime {
             return Ok(());
         }
         self.status.send_replace(Some(AgentStatus::Starting));
-        tracing::info!("Starting {} ACP agent: {}", self.agent, command.join(" "));
+        tracing::info!(
+            "Starting {} ACP agent: {}",
+            self.agent,
+            prepared.command.join(" ")
+        );
+        // Held until the agent exits so its installed version stays on disk.
+        let _managed = prepared.managed;
         // `from_args` treats leading `NAME=value` args as env overrides for the
         // spawned subprocess.
-        let acp_agent = ManagedAcpAgent::from_args(command)?;
+        let acp_agent = ManagedAcpAgent::from_args(prepared.command)?;
         self.connect_agent(generation, acp_agent).await
     }
 

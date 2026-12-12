@@ -153,6 +153,10 @@ impl AgentPaths {
         self.root.join("managed-binary.json")
     }
 
+    pub fn npx_manifest_file(&self) -> PathBuf {
+        self.root.join("npx-manifest.json")
+    }
+
     /// Agent state AgentDeck owns, such as the free agent's sessions; kept by
     /// reset.
     pub fn data_dir(&self) -> PathBuf {

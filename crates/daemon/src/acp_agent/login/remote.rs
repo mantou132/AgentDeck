@@ -178,11 +178,13 @@ impl RemoteLoginManager {
         let methods = sessions.raw_auth_methods(agent).await;
 
         let agent_id = agent.to_string();
-        let command = tokio::task::spawn_blocking(move || {
-            prepare_agent_command(catalog::agent_candidate(&agent_id)?, &|| {})
+        let launch = tokio::task::spawn_blocking(move || {
+            prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {})
         })
         .await
         .context("agent preparation task failed")??;
+        let command = launch.command;
+        let managed = launch.managed;
         let prepared = split_prepared_command(&command)?;
 
         let plan = if agent == "opencode" {
@@ -242,6 +244,7 @@ impl RemoteLoginManager {
             RemotePlan::ApiKey { .. } => unreachable!("handled above"),
             RemotePlan::Authenticate(method) => {
                 self.spawn(agent, move |agent, token| async move {
+                    let _managed = managed;
                     run_remote_authenticate(
                         sessions,
                         &agent,
@@ -259,6 +262,7 @@ impl RemoteLoginManager {
             }
             RemotePlan::Terminal(cmd) => {
                 self.spawn(agent, move |agent, token| async move {
+                    let _managed = managed;
                     run_remote_terminal(sessions, &agent, cmd, before_tabs, token, notify).await;
                 });
                 Ok(LoginStateUpdate::Pending {

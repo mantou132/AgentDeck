@@ -20,7 +20,7 @@
   - `acp_agent.rs` / `runtime.rs`：ACP 客户端入口与共享子进程生命周期（`AcpRuntime`）。
   - `login.rs`（`login/{command,remote}.rs`）：CLI `login`/`logout`/`open` 与远端登录 `RemoteLoginManager`（复用 `remote_auth`，成功后重启 `AcpRuntime`）。
   - `session.rs` / `meta.rs`：会话 actor（`(epoch, seq)` 有界事件日志、流式 chunk 合并、多端订阅、后台回合与未作答请求）与主机级元数据 `session_meta.json`（reset 保留）。
-  - `catalog.rs` / `provision.rs` / `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。
+  - `catalog.rs` / `provision.rs` / `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。托管二进制发现新版时先启动已装版本、后台下载，下次 runtime 启动切新版并清理旧版本；清理跳过仍被 runtime 使用、manifest 指向和正在后台下载的目录（`free` 与 `opencode` 共用安装目录）。npx 型 agent 用 `npx-manifest.json` 记录上次缓存的精确 package 列表并以 `--prefer-offline` 启动，registry 升级时后台预热新版到独立的 npx 缓存目录，完成后更新 manifest 供下次切换（仅长驻 runtime 触发后台更新）；自定义 agent 的 `command` 不受影响。
 - `src/agent_rpc.rs`（`agent_rpc/{files,git,prompt}.rs`）：远端 RPC 入口、`peer_attach`（版本与 `--features` / `--agents` 过滤、返回 `customAgents`、`allowedAgents` 与 `restrictedFeatures`）、文件/Git 接口与 prompt 组装。
 - `src/relay.rs`（`relay/{codec,encryption}.rs`）与 `src/peer.rs`：单 Relay 连接多设备复用（`remote_peers_v1.json`）、ephemeral 请求追踪、二进制帧编解码与 XChaCha20-Poly1305 + HKDF-SHA256 端到端加密。`handle_with_bytes` 将原始字节放传输层二进制帧（`result.data`，不做 base64）；ACP `AuthRequired` 统一附 `code: "auth_required"` 与 `authMethods`（含建会话与后台回合），供 App 弹出登录引导。
 - `src/push.rs`：FCM 推送（`response_complete` 与 `input_request`；正文由 App 原生本地化，新增类型需同步原生文案；`data.host` 用 Pairing ID 的 SHA-256 前 8 字节，不泄露密钥）。
