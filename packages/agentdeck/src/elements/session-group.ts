@@ -11,6 +11,9 @@ import type { DeckSession } from 'src/session/types';
 import { hostHome } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 
+const INITIAL_VISIBLE = 5;
+const EXPAND_STEP = 5;
+
 const formatSessionTime = (updatedAt?: string) => {
   if (!updatedAt) return '—';
   try {
@@ -38,33 +41,32 @@ export class DeckSessionGroupElement extends GemElement {
   @emitter requestDelete: Emitter<string>;
   @emitter toggleUnread: Emitter<string>;
 
-  #state = createState({ expanded: false });
+  #state = createState({ visibleCount: INITIAL_VISIBLE });
 
   @effect(() => [])
   #loadDraftKeys = () => {
     loadDraftKeys();
   };
 
-  #toggleExpand = () => {
-    if (this.sessions.length <= 5) return;
+  #onFooterClick = () => {
+    const shown = Math.min(this.#state.visibleCount, this.sessions.length);
     hapticSelection();
-    this.#state({ expanded: !this.#state.expanded });
+    this.#state({
+      visibleCount:
+        shown < this.sessions.length ? Math.min(this.sessions.length, shown + EXPAND_STEP) : INITIAL_VISIBLE,
+    });
   };
 
   @template()
   #render = () => {
-    const { expanded } = this.#state;
     const { cwd, sessions, deletingSessionSet, permissionSessionSet, pendingSessionSet, unreadSessionSet } = this;
-    const visibleSessions = expanded ? sessions : sessions.slice(0, 5);
+    const shown = Math.min(this.#state.visibleCount, sessions.length);
+    const remaining = sessions.length - shown;
+    const visibleSessions = sessions.slice(0, shown);
 
     return html`
       <section class="overflow-hidden rounded-[20px] border border-border bg-bg-light shadow-card">
-        <header
-          role="button"
-          aria-expanded=${expanded}
-          class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-light/80 px-4 py-3"
-          @click=${this.#toggleExpand}
-        >
+        <header class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-light/80 px-4 py-3">
           <span class="grid size-7 shrink-0 place-items-center rounded-[9px] bg-primary-soft text-primary-strong">
             <tap-use class="size-4" .element=${icons.folder}></tap-use>
           </span>
@@ -182,15 +184,14 @@ export class DeckSessionGroupElement extends GemElement {
             },
           )}
         </div>
-        <footer v-if=${sessions.length > 5} class="border-t border-border/70 bg-bg-light/40">
+        <footer v-if=${sessions.length > INITIAL_VISIBLE} class="border-t border-border/70 bg-bg-light/40">
           <button
             type="button"
-            aria-expanded=${expanded}
             class="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 border-0 bg-transparent text-sm font-semibold text-describe transition-colors hover:text-highlight active:bg-bg-hover"
-            @click=${this.#toggleExpand}
+            @click=${this.#onFooterClick}
           >
-            <span>${expanded ? i18n.get('session.collapse') : i18n.get('session.expandMore', String(sessions.length - 5))}</span>
-            <tap-use class="size-3.5" .element=${expanded ? icons.rollup : icons.expand}></tap-use>
+            <span>${remaining > 0 ? i18n.get('session.expandMore', String(remaining)) : i18n.get('session.collapse')}</span>
+            <tap-use class="size-3.5" .element=${remaining > 0 ? icons.expand : icons.rollup}></tap-use>
           </button>
         </footer>
       </section>
