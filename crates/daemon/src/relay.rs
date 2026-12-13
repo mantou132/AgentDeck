@@ -197,6 +197,9 @@ pub struct RemotePeerManager {
     peers_file: Option<PathBuf>,
     devices: Arc<Mutex<HashMap<String, RemoteDevice>>>,
     peers: Arc<Mutex<HashMap<u64, (Peer, PeerSkills)>>>,
+    /// Peers reported offline by Relay presence; skipped by broadcast
+    /// notifications so they don't pile up in Relay storage while disconnected.
+    disconnected_peers: Arc<Mutex<HashSet<u64>>>,
     ephemeral_calls: EphemeralCalls,
     next_peer_id: Arc<AtomicU64>,
     push_client: reqwest::Client,
@@ -239,6 +242,7 @@ impl RemotePeerManager {
             peers_file: None,
             devices: Arc::new(Mutex::new(initial_dev_map)),
             peers: Arc::default(),
+            disconnected_peers: Arc::default(),
             ephemeral_calls: Arc::default(),
             next_peer_id: Arc::new(AtomicU64::new(max_id + 1)),
             push_client: reqwest::Client::new(),
@@ -259,8 +263,17 @@ impl RemotePeerManager {
 
         let outbound_tx = self.outbound_tx.clone();
         let devices = self.devices.clone();
+        let disconnected_peers = self.disconnected_peers.clone();
         let ephemeral_calls = self.ephemeral_calls.clone();
         let peer = Peer::new(move |mut message, bytes, replace_key| {
+            if message.get("id").is_none()
+                && disconnected_peers
+                    .lock()
+                    .expect("lock poisoned")
+                    .contains(&peer_id)
+            {
+                return;
+            }
             awake::record_activity();
             let ephemeral = take_ephemeral_reply(&ephemeral_calls, peer_id, &message);
             if let Value::Object(ref mut map) = message {
@@ -293,17 +306,37 @@ impl RemotePeerManager {
         (peer, skills)
     }
 
-    pub(crate) fn on_device_connection_reset(&self, device_id: &str) {
-        let peer_id = self
-            .devices
+    pub(crate) fn on_device_connected(&self, device_id: &str) {
+        if let Some(peer_id) = self.device_peer_id(device_id) {
+            self.disconnected_peers
+                .lock()
+                .expect("lock poisoned")
+                .remove(&peer_id);
+            self.reset_peer_state(peer_id);
+        }
+    }
+
+    pub(crate) fn on_device_disconnected(&self, device_id: &str) {
+        if let Some(peer_id) = self.device_peer_id(device_id) {
+            self.disconnected_peers
+                .lock()
+                .expect("lock poisoned")
+                .insert(peer_id);
+            self.reset_peer_state(peer_id);
+        }
+    }
+
+    fn device_peer_id(&self, device_id: &str) -> Option<u64> {
+        self.devices
             .lock()
             .expect("lock poisoned")
             .get(device_id)
-            .map(|device| device.peer_id);
-        if let Some(peer_id) = peer_id {
-            self.service.stop_screen_streams(peer_id);
-            self.service.unsubscribe_peer(peer_id);
-        }
+            .map(|device| device.peer_id)
+    }
+
+    fn reset_peer_state(&self, peer_id: u64) {
+        self.service.stop_screen_streams(peer_id);
+        self.service.unsubscribe_peer(peer_id);
     }
 
     fn broadcaster(&self) -> Broadcaster {
@@ -394,6 +427,10 @@ impl RemotePeerManager {
         }
 
         let peer_id = payload.get("peerId").and_then(Value::as_u64).unwrap_or(1);
+        self.disconnected_peers
+            .lock()
+            .expect("lock poisoned")
+            .remove(&peer_id);
         let peer = self.get_or_create_peer(peer_id);
         if let Value::Object(ref mut map) = payload {
             map.remove("peerId");
@@ -420,6 +457,10 @@ impl RemotePeerManager {
         let requested_peer_id = params.get("peerId").and_then(Value::as_u64);
 
         let peer_id = self.resolve_peer_id(&device_id, requested_peer_id, params.get("fcmToken"));
+        self.disconnected_peers
+            .lock()
+            .expect("lock poisoned")
+            .remove(&peer_id);
         let (_peer, skills) = self.peer_entry(peer_id);
         let (declared, mut result) = agent_rpc::peer_attach(&params);
         *self.latest_skills.lock().expect("lock poisoned") = declared.clone();
@@ -486,11 +527,11 @@ impl ClientHandler for Handler {
         // A reconnecting or socket-replacing peer already dropped its ephemeral
         // calls and will re-open its active session; stop any stale streams and
         // clear old subscriptions from its previous connection.
-        self.manager.on_device_connection_reset(device_id);
+        self.manager.on_device_connected(device_id);
     }
 
     fn on_peer_disconnected(&self, device_id: &str) {
-        self.manager.on_device_connection_reset(device_id);
+        self.manager.on_device_disconnected(device_id);
     }
 
     fn on_connected(&self) {
@@ -916,5 +957,45 @@ mod tests {
             Some("req-a2")
         );
         assert!(res_running.get("result").is_some());
+    }
+
+    #[tokio::test]
+    async fn disconnected_peer_skips_notifications_until_reconnected() {
+        let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::unbounded_channel::<Outbound>();
+        let manager =
+            RemotePeerManager::with_devices(AgentService::new(), outbound_tx, HashMap::new());
+
+        for (id, device) in [("a1", "phone-a"), ("b1", "phone-b")] {
+            manager
+                .dispatch(json!({
+                    "id": id,
+                    "method": "peer_attach",
+                    "params": { "deviceId": device }
+                }))
+                .await;
+            let _ = outbound_rx.recv().await.unwrap();
+        }
+
+        // Disconnected phone-b does not receive broadcast notifications.
+        manager.on_device_disconnected("phone-b");
+        manager
+            .broadcaster()
+            .notify("task_updated", &json!({ "id": "t1" }));
+        let first = outbound_rx.recv().await.unwrap();
+        assert_eq!(first.target_device_id.as_deref(), Some("phone-a"));
+        assert_eq!(first.message["method"], "task_updated");
+        assert!(outbound_rx.try_recv().is_err());
+
+        // Reconnecting phone-b restores broadcast delivery.
+        manager.on_device_connected("phone-b");
+        manager
+            .broadcaster()
+            .notify("task_updated", &json!({ "id": "t2" }));
+        let mut targets = vec![
+            outbound_rx.recv().await.unwrap().target_device_id.unwrap(),
+            outbound_rx.recv().await.unwrap().target_device_id.unwrap(),
+        ];
+        targets.sort();
+        assert_eq!(targets, ["phone-a", "phone-b"]);
     }
 }
