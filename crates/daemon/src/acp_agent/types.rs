@@ -92,6 +92,7 @@ pub trait SessionObserver: Send + Sync {
     );
     fn on_user_input_resolved(&self, agent: &str, session_id: &str, request_id: &str);
     fn on_session_ended(&self, agent: &str, session_id: &str);
+    fn on_session_recycled(&self, agent: &str, session_id: &str);
     fn on_session_deleted(&self, agent: &str, session_id: &str);
     fn on_session_unread(&self, agent: &str, session_id: &str, unread: bool);
 }

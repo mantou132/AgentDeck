@@ -179,7 +179,7 @@ impl RemoteLoginManager {
 
         let agent_id = agent.to_string();
         let launch = tokio::task::spawn_blocking(move || {
-            prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {})
+            prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {})
         })
         .await
         .context("agent preparation task failed")??;

@@ -54,6 +54,8 @@ export type SessionRuntime = {
   creating?: boolean;
   /** Whether this client is currently subscribed to live `agent_session_event` frames for this session. */
   subscribed?: boolean;
+  /** Daemon gracefully recycled the agent runtime while this session was idle; reload lazily on next action. */
+  needsReload?: boolean;
   /** Actor epoch reported by the daemon, used for incremental `openSession` sync. */
   epoch?: string;
   /** Highest `seq` applied within `epoch`. */
@@ -80,7 +82,7 @@ export const sessionsStore = createStore({
   sessionsLoading: false,
   sessionsLoaded: false,
   sessionsError: '',
-  /** Whether the current agent mounts skills per session (`additionalDirectories`, excluding process-only agents). */
+  /** Whether the current agent supports client skill toggles (per-session, process-level auto-restart, or watched mount). */
   sessionSkillsSupported: false,
   /** Present when `listSessions` failed with `auth_required`; holds advertised `authMethods`. */
   sessionsAuthMethods: undefined as AuthMethodInfo[] | undefined,

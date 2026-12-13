@@ -439,7 +439,8 @@ export class AgentDeckSessionPageElement extends GemElement {
       (isConnecting() ? '' : agentdeckStore.connectionError) ||
       (!loaded && !loading ? i18n.get('session.notLoaded') : '');
     const connected = agentdeckStore.connection === 'connected';
-    const ready = connected && loaded && (Boolean(session.pendingCreation) || Boolean(runtime.subscribed));
+    const ready =
+      connected && loaded && (Boolean(session.pendingCreation) || Boolean(runtime.subscribed || runtime.needsReload));
     const questionPending = hasPendingElicitation(runtime.elicitations);
     const shortcuts = this.#homeShortcuts(session, ready, pending);
     return html`

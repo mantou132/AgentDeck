@@ -184,12 +184,14 @@ impl AgentSession {
 }
 
 /// Published by the actor for lock-free queries (`active_sessions`,
-/// `pending_user_inputs`, concurrent open checks).
+/// `pending_user_inputs`, concurrent open checks, idle-restart checks).
 #[derive(Clone, Default)]
 struct SessionStatus {
     ready: bool,
     /// A prompt turn runs, until the agent ends it.
     busy: bool,
+    has_control_tasks: bool,
+    has_subscribers: bool,
     cwd: Option<String>,
     title: Option<String>,
     updated_at: Option<String>,
@@ -197,6 +199,14 @@ struct SessionStatus {
     /// them again.
     pending_inputs: Vec<UserInput>,
     idle_since: Option<tokio::time::Instant>,
+}
+
+impl SessionStatus {
+    /// Whether the session is running active work that must not be interrupted
+    /// by a deferred runtime restart.
+    fn is_active_work(&self) -> bool {
+        !self.ready || self.busy || !self.pending_inputs.is_empty() || self.has_control_tasks
+    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -314,6 +324,17 @@ impl AgentSessionManager {
     }
 
     fn runtime(&self, agent: &str) -> AcpRuntime {
+        let on_update_ready: Option<provision::OnUpdateReady> =
+            tokio::runtime::Handle::try_current().ok().map(|handle| {
+                let manager = self.clone();
+                Arc::new(move |updated_agent: &str| {
+                    let manager = manager.clone();
+                    let updated_agent = updated_agent.to_string();
+                    handle.spawn(async move {
+                        manager.on_agent_updated(&updated_agent).await;
+                    });
+                }) as provision::OnUpdateReady
+            });
         self.runtimes
             .lock()
             .expect("runtimes lock poisoned")
@@ -322,6 +343,7 @@ impl AgentSessionManager {
                 AcpRuntime::new(
                     agent.to_string(),
                     self.sessions.clone(),
+                    on_update_ready,
                     self.shutting_down.child_token(),
                 )
             })
@@ -404,6 +426,139 @@ impl AgentSessionManager {
         if let Some(runtime) = runtime {
             runtime.shutdown().await;
         }
+    }
+
+    /// Mark `agent`'s runtime to stop as soon as none of its sessions have
+    /// active work, so the next operation lazily launches a fresh process.
+    /// No-op if `agent` is not currently running or connecting.
+    pub async fn request_restart_when_idle(&self, agent: &str) {
+        let runtime = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .get(agent)
+            .cloned();
+        let Some(runtime) = runtime else {
+            return;
+        };
+        {
+            let mut state = runtime.state.lock().await;
+            if state.connection.is_none() && !state.connecting {
+                return;
+            }
+            state.restart_pending = true;
+        }
+        self.try_recycle_runtime(agent).await;
+    }
+
+    /// Recycle every running process-level skill agent (`opencode`, `free`,
+    /// `codebuddy-code`, `github-copilot-cli`, `grok-build`) once idle.
+    pub async fn restart_process_skill_agents_when_idle(&self) {
+        let agents: Vec<String> = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .keys()
+            .filter(|id| catalog::skill_delivery(id) == catalog::SkillDelivery::ProcessArgs)
+            .cloned()
+            .collect();
+        for agent in agents {
+            self.request_restart_when_idle(&agent).await;
+        }
+    }
+
+    /// Called when a background managed-binary or npx update finishes writing
+    /// its new manifest; recycles every running agent sharing that install
+    /// (e.g. `opencode` and `free`) once idle.
+    pub(super) async fn on_agent_updated(&self, updated_agent: &str) {
+        let agents: Vec<String> = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .keys()
+            .filter(|id| *id == updated_agent || catalog::managed_binary_agent(id) == updated_agent)
+            .cloned()
+            .collect();
+        for agent in agents {
+            self.request_restart_when_idle(&agent).await;
+        }
+    }
+
+    /// If `agent` has a pending restart and all of its sessions are idle, close
+    /// those sessions, notify subscribed clients via `agent_session_recycled`,
+    /// and stop the subprocess (without immediately respawning).
+    async fn try_recycle_runtime(&self, agent: &str) {
+        if self.shutting_down.is_cancelled() {
+            return;
+        }
+        let runtime = self
+            .runtimes
+            .lock()
+            .expect("runtimes lock poisoned")
+            .get(agent)
+            .cloned();
+        let Some(runtime) = runtime else {
+            return;
+        };
+
+        // Lock order: `sessions` then `runtime.state` (never reversed).
+        let (matching, restarting_tx) = {
+            let sessions = self.sessions.lock().await;
+            let mut state = runtime.state.lock().await;
+            if !state.restart_pending || state.restarting.is_some() {
+                return;
+            }
+            let Some(connection) = state.connection.as_ref() else {
+                // Still connecting or already disconnected.
+                if !state.connecting {
+                    state.restart_pending = false;
+                }
+                return;
+            };
+            let load_supported = connection.capabilities.load_session;
+            let mut matching = Vec::new();
+            for (key, session) in sessions.iter() {
+                if key.agent != agent {
+                    continue;
+                }
+                let status = session.status.borrow();
+                if status.is_active_work() {
+                    return;
+                }
+                if !load_supported && status.has_subscribers {
+                    return;
+                }
+                matching.push((
+                    key.session_id.clone(),
+                    session.clone(),
+                    status.has_subscribers,
+                ));
+            }
+            state.restart_pending = false;
+            let (restarting_tx, restarting_rx) = watch::channel(false);
+            state.restarting = Some(restarting_rx);
+            for (_, session, _) in &matching {
+                session.closing.cancel();
+            }
+            (matching, restarting_tx)
+        };
+
+        tracing::info!(
+            "Recycling idle {} ACP runtime ({} session(s) closed)",
+            agent,
+            matching.len()
+        );
+        for (_, session, _) in &matching {
+            session.wait_closed().await;
+        }
+        if let Some(observer) = &self.observer {
+            for (session_id, _, had_subscribers) in &matching {
+                if *had_subscribers {
+                    observer.on_session_recycled(agent, session_id);
+                }
+            }
+        }
+        runtime.finish_recycle(restarting_tx).await;
     }
 
     pub async fn create_session(
@@ -555,6 +710,17 @@ impl AgentSessionManager {
             retained_timeout: self.retained_idle_timeout,
             notify: self.idle_notify.clone(),
         };
+        let on_idle_check: Arc<dyn Fn() + Send + Sync> = {
+            let manager = self.clone();
+            let agent = agent.to_string();
+            Arc::new(move || {
+                let manager = manager.clone();
+                let agent = agent.clone();
+                tokio::spawn(async move {
+                    manager.try_recycle_runtime(&agent).await;
+                });
+            })
+        };
         let actor = run_session_actor(
             cwd,
             load,
@@ -563,6 +729,7 @@ impl AgentSessionManager {
             epoch,
             self.idle_timeout,
             retention,
+            on_idle_check,
             self.observer.clone(),
             self.meta.clone(),
             runtime.clone(),
@@ -575,27 +742,32 @@ impl AgentSessionManager {
         let sessions = self.sessions.clone();
         let observer = self.observer.clone();
         let actor_handle = handle.clone();
+        let manager_on_exit = self.clone();
+        let agent_on_exit = agent.to_string();
         tokio::spawn(async move {
             let exit = actor.await;
-            let mut sessions = sessions.lock().await;
-            let key = sessions
-                .iter()
-                .find(|(_, session)| session.tx.same_channel(&actor_handle.tx))
-                .map(|(key, _)| key.clone());
-            if let Some(key) = key {
-                sessions.remove(&key);
-                runtime.forget_children(&key.session_id);
-                // Only unexpected runtime/connection failures broadcast
-                // `agent_session_ended`. Explicit close and idle reclamation
-                // exit quietly.
-                if exit == SessionExit::Failed
-                    && let Some(observer) = observer
-                {
-                    observer.on_session_ended(&key.agent, &key.session_id);
+            {
+                let mut sessions = sessions.lock().await;
+                let key = sessions
+                    .iter()
+                    .find(|(_, session)| session.tx.same_channel(&actor_handle.tx))
+                    .map(|(key, _)| key.clone());
+                if let Some(key) = key {
+                    sessions.remove(&key);
+                    runtime.forget_children(&key.session_id);
+                    // Only unexpected runtime/connection failures broadcast
+                    // `agent_session_ended`. Explicit close and idle
+                    // reclamation exit quietly.
+                    if exit == SessionExit::Failed
+                        && let Some(observer) = observer
+                    {
+                        observer.on_session_ended(&key.agent, &key.session_id);
+                    }
                 }
+                // Under the lock, so registering a created session sees it.
+                stopped_tx.send_replace(true);
             }
-            // Under the lock, so registering a created session sees it.
-            stopped_tx.send_replace(true);
+            manager_on_exit.try_recycle_runtime(&agent_on_exit).await;
         });
 
         // Readiness is bounded by the caller's timeout, not here.
@@ -920,11 +1092,13 @@ impl AgentSessionManager {
         {
             return Err(agent_client_protocol::Error::auth_required().into());
         }
-        let session_skills_supported = capabilities
-            .session_capabilities
-            .additional_directories
-            .is_some()
-            && catalog::additional_directories_loads_skills(agent);
+        let session_skills_supported = match catalog::skill_delivery(agent) {
+            catalog::SkillDelivery::ProcessArgs | catalog::SkillDelivery::WatchedMount => true,
+            catalog::SkillDelivery::SessionDirectories => capabilities
+                .session_capabilities
+                .additional_directories
+                .is_some(),
+        };
         let mut list = if capabilities.session_capabilities.list.is_none() {
             self.meta.list_sessions(agent, cwd.as_deref())
         } else {

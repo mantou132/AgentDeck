@@ -57,7 +57,7 @@ pub(super) fn pi_needs_login() -> bool {
 
 pub(super) async fn opencode_needs_login() -> bool {
     let Ok(Ok(prepared)) = tokio::task::spawn_blocking(|| {
-        prepare_agent_command(catalog::agent_candidate("opencode")?, false, &|| {})
+        prepare_agent_command(catalog::agent_candidate("opencode")?, None, &|| {})
     })
     .await
     else {
@@ -88,7 +88,7 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
     catalog::refresh_registry();
     let agent_id = agent.to_string();
     let launch = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {
             println!("Installing {agent_id}...");
         })
     })
@@ -215,7 +215,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
     catalog::refresh_registry();
     let agent_id = agent.to_string();
     let launch = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {
             println!("Installing {agent_id}...");
         })
     })
@@ -287,7 +287,7 @@ pub async fn open_agent(agent: &str, args: &[String]) -> Result<()> {
     catalog::refresh_registry();
     let agent_id = agent.to_string();
     let launch = tokio::task::spawn_blocking(move || {
-        prepare_agent_command(catalog::agent_candidate(&agent_id)?, false, &|| {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {
             println!("Installing {agent_id}...");
         })
     })

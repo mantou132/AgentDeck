@@ -10,8 +10,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    super::catalog::AgentCandidate, append_program, executable_command, find_working_command,
-    joined_path, user_path_entries,
+    super::catalog::AgentCandidate, OnUpdateReady, append_program, executable_command,
+    find_working_command, joined_path, user_path_entries,
 };
 use crate::app_data;
 
@@ -49,10 +49,12 @@ pub(super) fn write_npx_manifest(runtime: &app_data::AgentPaths, packages: &[Str
 /// the next start switches to it.
 fn spawn_npx_prefetch(
     runtime: app_data::AgentPaths,
+    agent_id: &str,
     npx: &Path,
     packages: &[String],
     path: OsString,
     env: &HashMap<String, String>,
+    on_update_ready: OnUpdateReady,
 ) {
     let key = packages.join("\n");
     {
@@ -62,6 +64,7 @@ fn spawn_npx_prefetch(
             return;
         }
     }
+    let agent_id = agent_id.to_string();
     let npx = npx.to_path_buf();
     let packages = packages.to_vec();
     let env: Vec<(String, String)> = env
@@ -87,6 +90,7 @@ fn spawn_npx_prefetch(
             Ok(output) if output.status.success() => {
                 write_npx_manifest(&runtime, &packages);
                 tracing::info!("Updated npx agent packages: {names}");
+                on_update_ready(&agent_id);
             }
             Ok(output) => tracing::warn!(
                 "Failed to update npx agent packages {names}: {}",
@@ -113,15 +117,26 @@ impl Drop for NpxPrefetchGuard {
 /// prefetches into a separate npx cache directory in the background.
 pub(super) fn resolve_npx_packages(
     runtime: &app_data::AgentPaths,
+    agent_id: &str,
     npx: &Path,
     target: &[String],
     path: OsString,
     env: &HashMap<String, String>,
-    background_update: bool,
+    on_update_ready: Option<OnUpdateReady>,
 ) -> Vec<String> {
     if let Some(cached) = read_npx_manifest(runtime) {
-        if cached != target && background_update {
-            spawn_npx_prefetch(runtime.clone(), npx, target, path, env);
+        if cached != target
+            && let Some(on_update_ready) = on_update_ready
+        {
+            spawn_npx_prefetch(
+                runtime.clone(),
+                agent_id,
+                npx,
+                target,
+                path,
+                env,
+                on_update_ready,
+            );
         }
         return cached;
     }
@@ -134,7 +149,7 @@ pub(super) fn prepare_npx_command(
     package: &str,
     args: &[String],
     env: &HashMap<String, String>,
-    background_update: bool,
+    on_update_ready: Option<OnUpdateReady>,
 ) -> Result<Vec<String>> {
     let npx = find_working_command("npx").with_context(|| {
         format!(
@@ -160,11 +175,12 @@ pub(super) fn prepare_npx_command(
     let packages = match app_data::AppPaths::discover() {
         Ok(paths) => resolve_npx_packages(
             &paths.agent(&candidate.id),
+            &candidate.id,
             &npx,
             &target,
             path,
             env,
-            background_update,
+            on_update_ready,
         ),
         Err(_) => target,
     };

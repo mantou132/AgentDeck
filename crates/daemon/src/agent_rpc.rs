@@ -39,10 +39,10 @@ pub type PeerPush = Arc<dyn Fn(PushKind, &str, &str) + Send + Sync>;
 /// Skills the peer declared in its latest `peer_attach`.
 pub type PeerSkills = Arc<Mutex<SkillSelection>>;
 
-/// The host side of `peer_attach`: the skills the client declares, with the
-/// ones this host doesn't offer dropped, and what the reply tells it about
-/// this host.
-pub fn peer_attach(params: &Value) -> (SkillSelection, Value) {
+/// The host side of `peer_attach`: the skills the client declares (with the
+/// ones this host doesn't offer dropped), whether the effective process-level
+/// skill snapshot changed, and what the reply tells the client about this host.
+pub fn peer_attach(params: &Value) -> (SkillSelection, bool, Value) {
     // Every attach re-declares the client's skills; later sessions use them.
     let mut declared: SkillSelection = params
         .get("skills")
@@ -53,7 +53,8 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, Value) {
     let restricted_features = render_skills::restricted_features(&declared.groups);
     // The client sends this version through `skills_install` before using the
     // host.
-    let skills_missing = !render_skills::select(&mut declared);
+    let outcome = render_skills::select(&mut declared);
+    let skills_missing = !outcome.installed;
     let mut info = json!({
         // Clients compare it against their minimum supported host version.
         "version": env!("CARGO_PKG_VERSION"),
@@ -69,7 +70,7 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, Value) {
     if let Some(allowed_agents) = acp_agent::allowed_agents() {
         info["allowedAgents"] = json!(allowed_agents);
     }
-    (declared, info)
+    (declared, outcome.changed, info)
 }
 
 #[derive(Clone)]
@@ -148,6 +149,13 @@ impl SessionObserver for ServiceObserver {
     fn on_session_ended(&self, agent: &str, session_id: &str) {
         self.broadcast(
             "agent_session_ended",
+            json!({ "agent": agent, "sessionId": session_id }),
+        );
+    }
+
+    fn on_session_recycled(&self, agent: &str, session_id: &str) {
+        self.broadcast(
+            "agent_session_recycled",
             json!({ "agent": agent, "sessionId": session_id }),
         );
     }
@@ -234,6 +242,13 @@ impl AgentService {
         let sessions = self.sessions.clone();
         tokio::spawn(async move {
             sessions.unsubscribe_all_peers().await;
+        });
+    }
+
+    pub fn on_process_skills_changed(&self) {
+        let sessions = self.sessions.clone();
+        tokio::spawn(async move {
+            sessions.restart_process_skill_agents_when_idle().await;
         });
     }
 
@@ -376,14 +391,21 @@ impl AgentService {
                 .map_err(|err| format!("Directory completion task failed: {err}"))?
         });
 
-        peer.handle("skills_install", move |params, _ctx| async move {
-            let bundle: render_skills::SkillBundle = serde_json::from_value(params)
-                .map_err(|err| format!("Invalid skills_install params: {err}"))?;
-            tokio::task::spawn_blocking(move || render_skills::install(&bundle))
-                .await
-                .map_err(|err| format!("Skills install task failed: {err}"))?
-                .map_err(|err| format!("Failed to install skills: {err:#}"))?;
-            Ok(json!({}))
+        let install_sessions = sessions.clone();
+        peer.handle("skills_install", move |params, _ctx| {
+            let sessions = install_sessions.clone();
+            async move {
+                let bundle: render_skills::SkillBundle = serde_json::from_value(params)
+                    .map_err(|err| format!("Invalid skills_install params: {err}"))?;
+                let changed = tokio::task::spawn_blocking(move || render_skills::install(&bundle))
+                    .await
+                    .map_err(|err| format!("Skills install task failed: {err}"))?
+                    .map_err(|err| format!("Failed to install skills: {err:#}"))?;
+                if changed {
+                    sessions.restart_process_skill_agents_when_idle().await;
+                }
+                Ok(json!({}))
+            }
         });
 
         peer.handle("file_browse", move |params, _ctx| async move {

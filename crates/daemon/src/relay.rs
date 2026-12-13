@@ -462,9 +462,12 @@ impl RemotePeerManager {
             .expect("lock poisoned")
             .remove(&peer_id);
         let (_peer, skills) = self.peer_entry(peer_id);
-        let (declared, mut result) = agent_rpc::peer_attach(&params);
+        let (declared, skills_changed, mut result) = agent_rpc::peer_attach(&params);
         *self.latest_skills.lock().expect("lock poisoned") = declared.clone();
         *skills.lock().expect("lock poisoned") = declared;
+        if skills_changed {
+            self.service.on_process_skills_changed();
+        }
         result["peerId"] = json!(peer_id);
         result["deviceId"] = json!(device_id);
 

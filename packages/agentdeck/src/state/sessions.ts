@@ -608,6 +608,7 @@ export const closeSession = async (sessionId: string) => {
     loadToken: undefined,
     running: false,
     subscribed: false,
+    needsReload: false,
     epoch: undefined,
     lastSeq: undefined,
     unread: false,
@@ -787,6 +788,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     let loadedOptions: SessionOptions = { modes: opened.modes, configOptions: opened.configOptions ?? [] };
     updateRuntime(sessionId, {
       subscribed: true,
+      needsReload: false,
       epoch: opened.epoch,
       lastSeq,
       running,
@@ -1063,6 +1065,17 @@ export const forkSession = async (session: DeckSession, messageId: string): Prom
   return forked;
 };
 
+/** Reloads a gracefully recycled session on demand (after waiting for any in-flight skill sync). */
+export const ensureSessionReady = async (sessionId: string): Promise<boolean> => {
+  const runtime = getRuntime(sessionId);
+  if (runtime.subscribed) return true;
+  if (!runtime.needsReload) return false;
+  await waitForHostSync();
+  await ensureSessionLoaded(sessionId, { force: true });
+  const refreshed = getRuntime(sessionId);
+  return refreshed.load === 'loaded' && Boolean(refreshed.subscribed);
+};
+
 export const sendPrompt = (
   sessionId: string,
   prompt: string,
@@ -1080,7 +1093,7 @@ export const sendPrompt = (
     session.pendingCreation ||
     agentdeckStore.connection !== 'connected' ||
     runtime.load !== 'loaded' ||
-    !runtime.subscribed ||
+    (!runtime.subscribed && !runtime.needsReload) ||
     (steering && !runtime.steeringSupported)
   ) {
     onFailed?.();
@@ -1088,6 +1101,29 @@ export const sendPrompt = (
   }
   const messages = completeThought(getMessages(sessionId));
   const userMessage: TextMessage = { id: crypto.randomUUID(), role: 'user', text, attachments, voiceChat };
+  if (runtime.needsReload) {
+    updateRuntime(sessionId, { running: true, error: '', authMethods: undefined, suggestion: '' });
+    ensureSessionReady(sessionId)
+      .then((ready) => {
+        const latest = getSession(sessionId);
+        if (!ready || !latest) {
+          updateRuntime(sessionId, { running: false });
+          onFailed?.();
+          return;
+        }
+        recordOptimisticMessage(sessionId, userMessage.id);
+        setMessages(sessionId, [...completeThought(getMessages(sessionId)), userMessage]);
+        startPromptOnSession(latest, userMessage, onFailed, false);
+      })
+      .catch((error) => {
+        updateRuntime(sessionId, {
+          running: false,
+          ...rpcErrorPatch(error, i18n.get('error.sendMessageFailed')),
+        });
+        onFailed?.();
+      });
+    return true;
+  }
   recordOptimisticMessage(sessionId, userMessage.id);
   setMessages(sessionId, [...messages, userMessage]);
   startPromptOnSession(session, userMessage, onFailed, steering);
@@ -1119,8 +1155,21 @@ export const endSession = (sessionId: string) => {
     load: 'idle',
     running: false,
     subscribed: false,
+    needsReload: false,
     epoch: undefined,
     lastSeq: undefined,
     error: i18n.get('error.remoteSessionEnded'),
+  });
+};
+
+/** Called when the daemon gracefully recycles an idle agent runtime (skill toggle or background update). */
+export const recycleSession = (sessionId: string) => {
+  const runtime = getRuntime(sessionId);
+  if (runtime.load !== 'loaded') return;
+  updateRuntime(sessionId, {
+    subscribed: false,
+    needsReload: true,
+    epoch: undefined,
+    lastSeq: undefined,
   });
 };

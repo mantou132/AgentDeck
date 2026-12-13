@@ -506,10 +506,25 @@ fn agentdeck_args(id: &str, args: &mut Vec<String>) {
     }
 }
 
-/// OpenCode (including `free` when backed by it) advertises
-/// `additionalDirectories` only as access grants, not as skill sources.
-pub(super) fn additional_directories_loads_skills(id: &str) -> bool {
-    managed_binary_agent(id) != "opencode"
+/// How an agent receives AgentDeck skills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SkillDelivery {
+    /// Per-session ACP `additionalDirectories`.
+    SessionDirectories,
+    /// Process-level env/args configured once at subprocess launch; requires
+    /// recycling the runtime when enabled skills or skill versions change.
+    ProcessArgs,
+    /// Daemon-managed `mounted/` root watched by the agent (`dsh`).
+    WatchedMount,
+}
+
+pub(super) fn skill_delivery(id: &str) -> SkillDelivery {
+    match id {
+        "dsh" => SkillDelivery::WatchedMount,
+        FREE_AGENT_BASE | FREE_AGENT_ID | "codebuddy-code" | "github-copilot-cli"
+        | "grok-build" => SkillDelivery::ProcessArgs,
+        _ => SkillDelivery::SessionDirectories,
+    }
 }
 
 /// Agent whose directory holds the managed binary: the free agent shares

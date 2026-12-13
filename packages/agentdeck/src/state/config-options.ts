@@ -73,14 +73,25 @@ export const applyConfigSelection = async (
 const sessionOptions = (sessionId: string): SessionOptions => getRuntime(sessionId).options ?? {};
 
 /** Selection takes effect immediately; warns and rolls back to previous value if remote call fails. */
-export const changeSessionConfig = async (session: DeckSession, configId: string, value: string) => {
+export const changeSessionConfig = async (
+  session: DeckSession,
+  configId: string,
+  value: string,
+  ensureReady?: (sessionId: string) => Promise<boolean>,
+) => {
   const { sessionId } = session;
   const select = getConfigSelects(sessionOptions(sessionId)).find((item) => item.id === configId);
   if (!select) return false;
   if (select.currentValue === value) return true;
   if (!session.pendingCreation) {
     const runtime = getRuntime(sessionId);
-    if (agentdeckStore.connection !== 'connected' || runtime.load !== 'loaded' || !runtime.subscribed) return false;
+    if (
+      agentdeckStore.connection !== 'connected' ||
+      runtime.load !== 'loaded' ||
+      (!runtime.subscribed && !runtime.needsReload)
+    ) {
+      return false;
+    }
   }
   const next = withConfigValue(sessionOptions(sessionId), select, value);
   updateSessionOptions(sessionId, next);
@@ -89,7 +100,12 @@ export const changeSessionConfig = async (session: DeckSession, configId: string
     return true;
   }
   try {
-    updateSessionOptions(sessionId, await applyRemoteConfig(session, next, select, value));
+    if (getRuntime(sessionId).needsReload) {
+      const ready = ensureReady ? await ensureReady(sessionId) : false;
+      if (!ready) throw new Error(i18n.get('error.switchConfigFailed'));
+    }
+    const base = withConfigValue(sessionOptions(sessionId), select, value);
+    updateSessionOptions(sessionId, await applyRemoteConfig(session, base, select, value));
     saveConfigDefaults(session.agent, sessionOptions(sessionId));
     return true;
   } catch (error) {

@@ -36,6 +36,7 @@ import {
   handleSessionUnread,
   handleUserInputResolved,
   markAllUnsubscribed,
+  recycleSession,
   refreshSessions,
   resetRemoteState,
   resetSessionList,
@@ -160,6 +161,10 @@ const handleTransportMessage = (message: TransportMessage) => {
     }
     case 'session_ended': {
       endSession(message.sessionId);
+      break;
+    }
+    case 'session_recycled': {
+      recycleSession(message.sessionId);
       break;
     }
     case 'session_deleted': {

@@ -82,13 +82,13 @@ AgentDeck delivers skills automatically depending on what each agent supports:
 
 ### Process-level configuration
 
-Configured once when the agent process starts, so all host-offered skills are exposed and per-session client toggles are not supported. Restart `agentdeckd` (`agentdeckd restart`) for skill updates to take effect, except for DeepSeek Harness, whose skill root is watched.
+Configured when the agent process starts with the client's enabled skills (filtered by host `--features`). When you toggle skills or update skill versions in the app, `agentdeckd` automatically recycles these agents as soon as they become idle so the next action launches them with the updated skills—no manual restart needed.
 
 - **OpenCode (`opencode` and `free`):** `OPENCODE_CONFIG_CONTENT` (`skills.paths`)
 - **CodeBuddy Code:** `CODEBUDDY_SESSION_SKILL_DIRS`
 - **GitHub Copilot CLI:** `COPILOT_SKILLS_DIRS`
 - **Grok Build:** `--plugin-dir` (additive with your own plugins, using unique `agentdeck-<skill>` plugin names)
-- **DeepSeek Harness (`dsh`):** `DSH_BUNDLED_SKILL_DIR` points at a daemon-managed `mounted/` root whose entries link to the current skill version; new skill versions appear without restarting the agent.
+- **DeepSeek Harness (`dsh`):** `DSH_BUNDLED_SKILL_DIR` points at a daemon-managed `mounted/` root whose entries link to the current version's enabled skills; skill toggles and version updates take effect without restarting the agent.
 
 ### Not yet integrated
 

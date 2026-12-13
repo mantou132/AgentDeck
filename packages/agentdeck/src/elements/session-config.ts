@@ -7,7 +7,7 @@ import { hapticSelection } from 'src/lib/haptics';
 import { type ConfigSelect, getConfigSelects, isModelSelect } from 'src/session/config-options';
 import { changeSessionConfig } from 'src/state/config-options';
 import { isSplitView } from 'src/state/layout';
-import { getSession } from 'src/state/sessions';
+import { ensureSessionReady, getSession } from 'src/state/sessions';
 import { agentdeckStore, getRuntime, sessionsStore } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, sheetCellGroupStyle, sheetPageStyle } from 'src/styles/theme';
@@ -47,14 +47,18 @@ export class DeckSessionConfigElement extends GemElement {
     if (!session) return false;
     if (session.pendingCreation) return true;
     const runtime = getRuntime(this.sessionId);
-    return agentdeckStore.connection === 'connected' && runtime.load === 'loaded' && Boolean(runtime.subscribed);
+    return (
+      agentdeckStore.connection === 'connected' &&
+      runtime.load === 'loaded' &&
+      Boolean(runtime.subscribed || runtime.needsReload)
+    );
   }
 
   #change = (select: ConfigSelect, value: string) => {
     const session = getSession(this.sessionId);
     if (!session) return;
     hapticSelection();
-    changeSessionConfig(session, select.id, value);
+    changeSessionConfig(session, select.id, value, ensureSessionReady);
   };
 
   #open = (select: ConfigSelect) => {

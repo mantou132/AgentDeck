@@ -7,6 +7,7 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
 };
 
 use anyhow::{Context, Result};
@@ -240,12 +241,16 @@ fn prepare_custom_command(
     Ok(command)
 }
 
-/// `on_install` runs before a managed binary is downloaded. `background_update`
-/// is only enabled for long-lived daemon runtimes so short-lived CLI commands
+/// Callback invoked on a background thread once a managed binary or npx
+/// package update finishes writing its new manifest, with the updated agent id.
+pub(super) type OnUpdateReady = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// `on_install` runs before a managed binary is downloaded. `on_update_ready`
+/// is only set for long-lived daemon runtimes so short-lived CLI commands
 /// don't spawn detached downloads or npx prefetches.
 pub(super) fn prepare_agent_command(
     candidate: AgentCandidate,
-    background_update: bool,
+    on_update_ready: Option<OnUpdateReady>,
     on_install: &dyn Fn(),
 ) -> Result<PreparedAgentCommand> {
     let user_cli = candidate.cli.as_deref().and_then(find_working_command);
@@ -255,11 +260,11 @@ pub(super) fn prepare_agent_command(
             user_cli,
             version,
             target,
-            background_update,
+            on_update_ready,
             on_install,
         ),
         AgentLaunch::Npx { package, args, env } => Ok(PreparedAgentCommand {
-            command: prepare_npx_command(&candidate, package, args, env, background_update)?,
+            command: prepare_npx_command(&candidate, package, args, env, on_update_ready)?,
             managed: None,
         }),
         AgentLaunch::Uvx { package, args, env } => Ok(PreparedAgentCommand {
@@ -299,11 +304,12 @@ mod tests {
         // First launch records the target package list.
         let first = super::resolve_npx_packages(
             &runtime,
+            "qwen",
             std::path::Path::new("npx"),
             &v1,
             std::ffi::OsString::new(),
             &env,
-            false,
+            None,
         );
         assert_eq!(first, v1);
         assert_eq!(super::read_npx_manifest(&runtime), Some(v1.clone()));
@@ -312,22 +318,24 @@ mod tests {
         // updates the manifest.
         let bumped = super::resolve_npx_packages(
             &runtime,
+            "qwen",
             std::path::Path::new("npx"),
             &v2,
             std::ffi::OsString::new(),
             &env,
-            false,
+            None,
         );
         assert_eq!(bumped, v1);
 
         super::write_npx_manifest(&runtime, &v2);
         let switched = super::resolve_npx_packages(
             &runtime,
+            "qwen",
             std::path::Path::new("npx"),
             &v2,
             std::ffi::OsString::new(),
             &env,
-            false,
+            None,
         );
         assert_eq!(switched, v2);
         std::fs::remove_dir_all(&root).unwrap();
@@ -520,32 +528,53 @@ mod tests {
         };
         let on_install_called = AtomicBool::new(false);
 
-        let (program, installed_lease) =
-            resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
+        let updated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let updated_cb = updated.clone();
+        let on_update_ready: super::OnUpdateReady = std::sync::Arc::new(move |id| {
+            updated_cb.lock().unwrap().push(id.to_string());
+        });
+
+        let (program, installed_lease) = resolve_registry_binary(
+            &runtime,
+            "agent",
+            "2.0.0",
+            &target,
+            Some(on_update_ready.clone()),
+            &|| {
                 on_install_called.store(true, Ordering::SeqCst);
-            })
-            .expect("start with the installed version");
+            },
+        )
+        .expect("start with the installed version");
         assert_eq!(program.executable, installed);
         assert!(!on_install_called.load(Ordering::SeqCst));
 
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while super::read_manifest(&runtime).map(|manifest| manifest.version)
-            != Some("2.0.0".to_string())
-        {
+        while updated.lock().unwrap().is_empty() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "background update did not finish"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(*updated.lock().unwrap(), vec!["agent".to_string()]);
+        assert_eq!(
+            super::read_manifest(&runtime).map(|manifest| manifest.version),
+            Some("2.0.0".to_string())
+        );
         server.join().unwrap();
 
         // Switching to the new version leaves the one still in use alone.
-        let (switched, _switched_lease) =
-            resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
+        let (switched, _switched_lease) = resolve_registry_binary(
+            &runtime,
+            "agent",
+            "2.0.0",
+            &target,
+            Some(on_update_ready.clone()),
+            &|| {
                 panic!("the installed version must be reused");
-            })
-            .expect("use the updated version");
+            },
+        )
+        .expect("use the updated version");
         assert_eq!(
             switched.executable,
             runtime.version_dir("2.0.0").join("agent")
@@ -553,9 +582,16 @@ mod tests {
         assert!(runtime.version_dir("1.0.0").is_dir());
 
         drop(installed_lease);
-        let _latest = resolve_registry_binary(&runtime, "agent", "2.0.0", &target, true, &|| {
-            panic!("the installed version must be reused");
-        })
+        let _latest = resolve_registry_binary(
+            &runtime,
+            "agent",
+            "2.0.0",
+            &target,
+            Some(on_update_ready),
+            &|| {
+                panic!("the installed version must be reused");
+            },
+        )
         .expect("prune the unused version");
         assert!(!runtime.version_dir("1.0.0").exists());
         assert!(runtime.version_dir("2.0.0").is_dir());

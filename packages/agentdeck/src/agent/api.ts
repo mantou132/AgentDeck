@@ -279,6 +279,11 @@ export class AgentApi {
   setSessionEndedHandler = (handler?: ((params: { agent: string; sessionId: string }) => void) | null) =>
     this.#peer.onNotify('agent_session_ended', (params) => handler?.(params as { agent: string; sessionId: string }));
 
+  setSessionRecycledHandler = (handler?: ((params: { agent: string; sessionId: string }) => void) | null) =>
+    this.#peer.onNotify('agent_session_recycled', (params) =>
+      handler?.(params as { agent: string; sessionId: string }),
+    );
+
   setSessionDeletedHandler = (handler?: ((params: { agent: string; sessionId: string }) => void) | null) =>
     this.#peer.onNotify('agent_session_deleted', (params) => handler?.(params as { agent: string; sessionId: string }));
 

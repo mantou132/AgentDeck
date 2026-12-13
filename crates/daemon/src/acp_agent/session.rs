@@ -77,6 +77,7 @@ pub(super) async fn run_session_actor(
     epoch: String,
     idle_timeout: Duration,
     retention: IdleRetention,
+    on_idle_check: Arc<dyn Fn() + Send + Sync>,
     observer: Option<Arc<dyn SessionObserver>>,
     meta: Arc<SessionMetaStore>,
     runtime: AcpRuntime,
@@ -115,6 +116,7 @@ pub(super) async fn run_session_actor(
                     task_push,
                     idle_timeout,
                     retention,
+                    on_idle_check,
                     observer,
                     meta,
                     rx,
@@ -154,6 +156,7 @@ async fn serve_started_session(
     task_push: Option<TaskInputPush>,
     idle_timeout: Duration,
     retention: IdleRetention,
+    on_idle_check: Arc<dyn Fn() + Send + Sync>,
     observer: Option<Arc<dyn SessionObserver>>,
     meta: Arc<SessionMetaStore>,
     mut rx: mpsc::Receiver<SessionCommand>,
@@ -211,6 +214,7 @@ async fn serve_started_session(
         task_push,
         idle_timeout,
         retention,
+        on_idle_check,
         idle_since: None,
         idle_retained: false,
         ready: false,
@@ -353,6 +357,7 @@ struct SessionActor {
     task_push: Option<TaskInputPush>,
     idle_timeout: Duration,
     retention: IdleRetention,
+    on_idle_check: Arc<dyn Fn() + Send + Sync>,
     idle_since: Option<tokio::time::Instant>,
     idle_retained: bool,
     ready: bool,
@@ -1308,18 +1313,27 @@ impl SessionActor {
             || !self.pending_inputs.is_empty()
             || !self.control_tasks.is_empty()
             || !self.subscribers.is_empty();
+        let mut changed = false;
         if active {
             if self.idle_since.take().is_some() {
                 self.idle_retained = false;
-                self.publish();
+                changed = true;
             }
         } else if self.idle_since.is_none() {
             self.idle_since = Some(tokio::time::Instant::now());
             self.idle_retained = false;
-            self.publish();
+            changed = true;
             if supports_idle_retention(&self.agent) {
                 self.retention.notify_idle_changed();
             }
+        }
+        let status_changed = {
+            let current = self.status.borrow();
+            current.has_control_tasks != !self.control_tasks.is_empty()
+                || current.has_subscribers != !self.subscribers.is_empty()
+        };
+        if changed || status_changed {
+            self.publish();
         }
     }
 
@@ -1392,9 +1406,15 @@ impl SessionActor {
     }
 
     fn publish(&self) {
-        self.status.send_replace(SessionStatus {
+        let (was_active_work, had_subscribers) = {
+            let current = self.status.borrow();
+            (current.is_active_work(), current.has_subscribers)
+        };
+        let next = SessionStatus {
             ready: self.ready,
             busy: self.turn.is_some(),
+            has_control_tasks: !self.control_tasks.is_empty(),
+            has_subscribers: !self.subscribers.is_empty(),
             cwd: Some(self.cwd.clone()),
             title: self.title.clone(),
             updated_at: self.updated_at.clone(),
@@ -1404,7 +1424,13 @@ impl SessionActor {
                 .map(|pending| pending.input.clone())
                 .collect(),
             idle_since: self.idle_since,
-        });
+        };
+        let now_idle_work = !next.is_active_work();
+        let subscribers_dropped = had_subscribers && !next.has_subscribers;
+        self.status.send_replace(next);
+        if (was_active_work && now_idle_work) || (now_idle_work && subscribers_dropped) {
+            (self.on_idle_check)();
+        }
     }
 }
 

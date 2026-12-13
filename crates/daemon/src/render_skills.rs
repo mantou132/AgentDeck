@@ -9,7 +9,7 @@
 //! versions and mounted with it, for notes agents write while using it.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     path::{Component, Path, PathBuf},
     sync::{Mutex, OnceLock},
@@ -94,20 +94,58 @@ const KEPT_VERSIONS: usize = 3;
 /// Stable root that exposes the current version as `<skill>/SKILL.md`.
 const MOUNT_DIR: &str = "mounted";
 
-/// Version the latest attaching client uses, for agents configured once per
-/// process.
-static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+/// Active skill state from the latest attaching client, used for process-level
+/// agents (`all_skill_paths`, `all_plugin_paths`) and `mounted/`.
+#[derive(Clone, Debug, Default)]
+struct ActiveSkills {
+    /// Installed bundle version currently active.
+    hash: Option<String>,
+    /// Enabled skills of the latest attaching client, filtered by `--features`.
+    enabled: BTreeSet<String>,
+    /// Skill groups of the latest attaching client.
+    groups: FeatureGroups,
+}
+
+impl ActiveSkills {
+    fn snapshot(&self) -> (Option<String>, BTreeSet<String>) {
+        (self.hash.clone(), self.enabled.clone())
+    }
+}
+
+/// Outcome of `select` for `peer_attach`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectOutcome {
+    /// Whether the declared skill bundle version is already installed.
+    pub installed: bool,
+    /// Whether the effective process-level skill set `(hash, enabled)` changed.
+    pub changed: bool,
+}
+
+static ACTIVE: OnceLock<Mutex<ActiveSkills>> = OnceLock::new();
+
+fn active_skills() -> &'static Mutex<ActiveSkills> {
+    ACTIVE.get_or_init(|| Mutex::new(ActiveSkills::default()))
+}
+
+/// Last `(hash, enabled)` snapshot for which process-level agents were
+/// reconciled, so reconnects with identical skills don't trigger restarts.
+static LAST_SNAPSHOT: Mutex<Option<(Option<String>, BTreeSet<String>)>> = Mutex::new(None);
 
 /// Serializes reconciliation of the skill mount.
 static MOUNT_LOCK: Mutex<()> = Mutex::new(());
 
-/// Skill groups of the latest attaching client, which filter `CURRENT` by
-/// `--features`.
-static CURRENT_GROUPS: Mutex<Option<FeatureGroups>> = Mutex::new(None);
-
 /// Serializes bundle installation so concurrent clients don't clobber the same
 /// staging dir.
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+
+fn record_snapshot_change(snapshot: (Option<String>, BTreeSet<String>)) -> bool {
+    let mut last = LAST_SNAPSHOT.lock().expect("lock poisoned");
+    if last.as_ref() == Some(&snapshot) {
+        return false;
+    }
+    *last = Some(snapshot);
+    true
+}
 
 fn skills_dir() -> Result<PathBuf> {
     Ok(AppPaths::discover()?.skills_dir())
@@ -211,28 +249,33 @@ fn ensure_skill_root_aliases(version: &Path) -> Result<()> {
 
 /// Whether the declared version is installed; an installed one becomes the
 /// current version. Drops the enabled skills this host doesn't offer.
-pub fn select(selection: &mut SkillSelection) -> bool {
+pub fn select(selection: &mut SkillSelection) -> SelectOutcome {
     selection
         .enabled
         .retain(|skill| allows(skill, &selection.groups));
-    *CURRENT_GROUPS.lock().expect("lock poisoned") = Some(selection.groups.clone());
     let installed = match selection.hash.as_deref() {
-        Some(hash) => {
-            let installed = match skills_dir().and_then(|root| version_dir(&root, hash)) {
-                Ok(dir) if dir.is_dir() => ensure_skill_root_aliases(&dir).is_ok(),
-                _ => false,
-            };
-            if installed {
-                *CURRENT.lock().expect("lock poisoned") = Some(hash.to_string());
-            }
-            installed
-        }
+        Some(hash) => match skills_dir().and_then(|root| version_dir(&root, hash)) {
+            Ok(dir) if dir.is_dir() => ensure_skill_root_aliases(&dir).is_ok(),
+            _ => false,
+        },
         None => true,
+    };
+    let snapshot = {
+        let mut active = active_skills().lock().expect("lock poisoned");
+        active.groups = selection.groups.clone();
+        active.enabled = selection.enabled.iter().cloned().collect();
+        if installed && let Some(hash) = &selection.hash {
+            active.hash = Some(hash.clone());
+        }
+        active.snapshot()
     };
     if let Err(error) = sync_skill_mount() {
         tracing::warn!("failed to refresh the skill mount: {error}");
     }
-    installed
+    // Wait for `skills_install` when the new version isn't on disk yet so
+    // process-level agents only recycle once.
+    let changed = installed && record_snapshot_change(snapshot);
+    SelectOutcome { installed, changed }
 }
 
 fn write_bundle(root: &Path, bundle: &SkillBundle) -> Result<()> {
@@ -308,15 +351,20 @@ fn prune(versions: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes a client's skills as a new version and makes it current.
-pub fn install(bundle: &SkillBundle) -> Result<()> {
+/// Writes a client's skills as a new version and makes it current. Returns
+/// whether the effective process-level skill snapshot changed.
+pub fn install(bundle: &SkillBundle) -> Result<bool> {
     write_bundle(&skills_dir()?, bundle)?;
-    *CURRENT.lock().expect("lock poisoned") = Some(bundle.hash.clone());
+    let snapshot = {
+        let mut active = active_skills().lock().expect("lock poisoned");
+        active.hash = Some(bundle.hash.clone());
+        active.snapshot()
+    };
     // Best effort: a mount failure must not fail the shared install.
     if let Err(error) = sync_skill_mount() {
         tracing::warn!("failed to refresh the skill mount: {error}");
     }
-    Ok(())
+    Ok(record_snapshot_change(snapshot))
 }
 
 /// Stable root exposing the current version as `<skill>/SKILL.md`.
@@ -327,30 +375,35 @@ pub fn skill_mount_root() -> Result<PathBuf> {
     Ok(skills_dir()?.join(MOUNT_DIR))
 }
 
-/// Reconcile the mount with the current version's offered skills.
+/// Reconcile the mount with the current version's enabled & offered skills.
 ///
 /// Skills are linked as `mounted/<skill>`, never the version directory itself:
 /// consumers scan a root one level deep.
 fn sync_skill_mount() -> Result<()> {
     let skills = skills_dir()?;
-    let version = CURRENT
-        .lock()
-        .expect("lock poisoned")
+    let active = active_skills().lock().expect("lock poisoned").clone();
+    let version = active
+        .hash
         .as_deref()
         .and_then(|hash| version_dir(&skills, hash).ok())
         .filter(|version| version.is_dir());
-    let groups = CURRENT_GROUPS
-        .lock()
-        .expect("lock poisoned")
-        .clone()
-        .unwrap_or_default();
     let _guard = MOUNT_LOCK.lock().expect("lock poisoned");
-    sync_mount(&skills.join(MOUNT_DIR), version.as_deref(), &groups)
+    sync_mount(
+        &skills.join(MOUNT_DIR),
+        version.as_deref(),
+        &active.enabled,
+        &active.groups,
+    )
 }
 
-fn sync_mount(mount: &Path, version: Option<&Path>, groups: &FeatureGroups) -> Result<()> {
+fn sync_mount(
+    mount: &Path,
+    version: Option<&Path>,
+    enabled: &BTreeSet<String>,
+    groups: &FeatureGroups,
+) -> Result<()> {
     fs::create_dir_all(mount)?;
-    let desired = version.map(|version| skill_links(version, groups));
+    let desired = version.map(|version| skill_links(version, enabled, groups));
     for entry in fs::read_dir(mount)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -376,20 +429,21 @@ fn sync_mount(mount: &Path, version: Option<&Path>, groups: &FeatureGroups) -> R
     Ok(())
 }
 
-/// One link per offered skill: `<version>/<skill>/.agents/skills/<skill>`.
-fn skill_links(version: &Path, groups: &FeatureGroups) -> HashMap<String, PathBuf> {
-    let Ok(entries) = fs::read_dir(version) else {
-        return HashMap::new();
-    };
+/// One link per enabled & offered skill:
+/// `<version>/<skill>/.agents/skills/<skill>`.
+fn skill_links(
+    version: &Path,
+    enabled: &BTreeSet<String>,
+    groups: &FeatureGroups,
+) -> HashMap<String, PathBuf> {
     let mut links = HashMap::new();
-    for entry in entries.flatten() {
-        let skill = entry.file_name().to_string_lossy().into_owned();
-        if skill.starts_with('.') || !allows(&skill, groups) {
+    for skill in enabled {
+        if skill.starts_with('.') || !allows(skill, groups) {
             continue;
         }
-        let source = entry.path().join(SKILL_ROOTS[0]).join(&skill);
+        let source = version.join(skill).join(SKILL_ROOTS[0]).join(skill);
         if source.join("SKILL.md").is_file() {
-            links.insert(skill, source);
+            links.insert(skill.clone(), source);
         }
     }
     links
@@ -475,35 +529,31 @@ pub fn skill_directories(selection: &SkillSelection) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Paths for every skill offered to the latest attaching client, optionally
-/// joined with a skill root for agents configured once per process.
+/// Paths for every enabled & offered skill of the latest attaching client,
+/// optionally joined with a skill root for agents configured once per process.
 pub fn current_skill_paths(root: Option<&str>) -> Vec<PathBuf> {
-    let Some(hash) = CURRENT.lock().expect("lock poisoned").clone() else {
+    let active = active_skills().lock().expect("lock poisoned").clone();
+    let Some(hash) = active.hash.as_deref() else {
         return Vec::new();
     };
-    let Ok(version) = skills_dir().and_then(|root| version_dir(&root, &hash)) else {
+    let Ok(version) = skills_dir().and_then(|root| version_dir(&root, hash)) else {
         return Vec::new();
     };
-    let groups = CURRENT_GROUPS
-        .lock()
-        .expect("lock poisoned")
-        .clone()
-        .unwrap_or_default();
-    skill_paths_in(&version, root, &groups)
+    skill_paths_in(&version, root, &active.enabled, &active.groups)
 }
 
-fn skill_paths_in(version: &Path, root: Option<&str>, groups: &FeatureGroups) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(version) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_name() != ".DS_Store")
-        .filter(|entry| allows(&entry.file_name().to_string_lossy(), groups))
-        .map(|entry| {
-            let path = entry.path();
-            root.map_or_else(|| path.clone(), |root| path.join(root))
-        })
+fn skill_paths_in(
+    version: &Path,
+    root: Option<&str>,
+    enabled: &BTreeSet<String>,
+    groups: &FeatureGroups,
+) -> Vec<PathBuf> {
+    enabled
+        .iter()
+        .filter(|skill| !skill.starts_with('.') && allows(skill, groups))
+        .map(|skill| version.join(skill))
+        .filter(|path| path.is_dir())
+        .map(|path| root.map_or_else(|| path.clone(), |root| path.join(root)))
         .collect()
 }
 
@@ -522,21 +572,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn current_skill_paths_omit_macos_metadata() {
+    fn current_skill_paths_respect_enabled_and_omit_dotfiles() {
         let version =
             std::env::temp_dir().join(format!("agentdeck-skill-paths-{}", std::process::id()));
         let _ = fs::remove_dir_all(&version);
         fs::create_dir_all(version.join("chart")).unwrap();
+        fs::create_dir_all(version.join("job")).unwrap();
         fs::write(version.join(".DS_Store"), "").unwrap();
 
-        let paths = skill_paths_in(&version, Some(".agents"), &FeatureGroups::default());
+        let enabled = BTreeSet::from(["chart".to_string(), ".DS_Store".to_string()]);
+        let paths = skill_paths_in(
+            &version,
+            Some(".agents"),
+            &enabled,
+            &FeatureGroups::default(),
+        );
         assert_eq!(paths, vec![version.join("chart/.agents")]);
 
         fs::remove_dir_all(version).unwrap();
     }
 
     #[test]
-    fn mounted_root_tracks_the_current_version() {
+    fn mounted_root_tracks_the_current_version_and_enabled_skills() {
         let root =
             std::env::temp_dir().join(format!("agentdeck-skills-mounted-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -550,19 +607,24 @@ mod tests {
         fs::create_dir_all(version.join("assets").join(SKILL_ROOTS[0]).join("assets")).unwrap();
         let mount = root.join("mounted");
 
-        sync_mount(&mount, Some(&version), &FeatureGroups::default()).unwrap();
+        let all = BTreeSet::from(["chart".to_string(), "job".to_string(), "assets".to_string()]);
+        sync_mount(&mount, Some(&version), &all, &FeatureGroups::default()).unwrap();
         for skill in ["chart", "job"] {
             assert!(mount.join(skill).join("SKILL.md").is_file(), "{skill}");
         }
         assert!(!mount.join("assets").exists());
 
-        let next = root.join("versions/def");
-        let chart = next.join("chart").join(SKILL_ROOTS[0]).join("chart");
-        fs::create_dir_all(&chart).unwrap();
-        fs::write(chart.join("SKILL.md"), "chart").unwrap();
-        sync_mount(&mount, Some(&next), &FeatureGroups::default()).unwrap();
+        // Toggling `job` off removes its link without touching the version dir.
+        let chart_only = BTreeSet::from(["chart".to_string()]);
+        sync_mount(
+            &mount,
+            Some(&version),
+            &chart_only,
+            &FeatureGroups::default(),
+        )
+        .unwrap();
         assert!(mount.join("chart").join("SKILL.md").is_file());
-        assert!(!mount.join("job").exists(), "stale entry removed");
+        assert!(!mount.join("job").exists(), "disabled skill removed");
         assert!(
             version
                 .join("job")
@@ -573,7 +635,15 @@ mod tests {
             "removing the entry keeps the installed version"
         );
 
-        sync_mount(&mount, None, &FeatureGroups::default()).unwrap();
+        let next = root.join("versions/def");
+        let chart = next.join("chart").join(SKILL_ROOTS[0]).join("chart");
+        fs::create_dir_all(&chart).unwrap();
+        fs::write(chart.join("SKILL.md"), "chart").unwrap();
+        sync_mount(&mount, Some(&next), &all, &FeatureGroups::default()).unwrap();
+        assert!(mount.join("chart").join("SKILL.md").is_file());
+        assert!(!mount.join("job").exists(), "stale entry removed");
+
+        sync_mount(&mount, None, &all, &FeatureGroups::default()).unwrap();
         assert!(!mount.join("chart").exists());
 
         fs::remove_dir_all(root).unwrap();

@@ -25,6 +25,7 @@ struct TestObserver {
     inputs: mpsc::UnboundedSender<(String, Value)>,
     resolved: mpsc::UnboundedSender<(String, String, String)>,
     ended: mpsc::UnboundedSender<(String, String)>,
+    recycled: mpsc::UnboundedSender<(String, String)>,
     deleted: mpsc::UnboundedSender<(String, String)>,
     unread: mpsc::UnboundedSender<(String, String, bool)>,
 }
@@ -34,6 +35,7 @@ struct ObserverRx {
     inputs: mpsc::UnboundedReceiver<(String, Value)>,
     resolved: mpsc::UnboundedReceiver<(String, String, String)>,
     ended: mpsc::UnboundedReceiver<(String, String)>,
+    recycled: mpsc::UnboundedReceiver<(String, String)>,
     deleted: mpsc::UnboundedReceiver<(String, String)>,
     unread: mpsc::UnboundedReceiver<(String, String, bool)>,
 }
@@ -44,6 +46,7 @@ impl TestObserver {
         let (inputs, inputs_rx) = mpsc::unbounded_channel();
         let (resolved, resolved_rx) = mpsc::unbounded_channel();
         let (ended, ended_rx) = mpsc::unbounded_channel();
+        let (recycled, recycled_rx) = mpsc::unbounded_channel();
         let (deleted, deleted_rx) = mpsc::unbounded_channel();
         let (unread, unread_rx) = mpsc::unbounded_channel();
         (
@@ -52,6 +55,7 @@ impl TestObserver {
                 inputs,
                 resolved,
                 ended,
+                recycled,
                 deleted,
                 unread,
             }),
@@ -60,6 +64,7 @@ impl TestObserver {
                 inputs: inputs_rx,
                 resolved: resolved_rx,
                 ended: ended_rx,
+                recycled: recycled_rx,
                 deleted: deleted_rx,
                 unread: unread_rx,
             },
@@ -93,6 +98,12 @@ impl SessionObserver for TestObserver {
 
     fn on_session_ended(&self, agent: &str, session_id: &str) {
         let _ = self.ended.send((agent.to_string(), session_id.to_string()));
+    }
+
+    fn on_session_recycled(&self, agent: &str, session_id: &str) {
+        let _ = self
+            .recycled
+            .send((agent.to_string(), session_id.to_string()));
     }
 
     fn on_session_deleted(&self, agent: &str, session_id: &str) {
@@ -287,6 +298,24 @@ impl MockAcp {
 
     async fn create(&mut self, id: &str) -> CreatedSession {
         self.create_for("codex-acp", id).await
+    }
+
+    async fn create_with(
+        &mut self,
+        id: &str,
+        subscriber: Option<SessionSubscriber>,
+    ) -> CreatedSession {
+        let manager = self.manager.clone();
+        let call = tokio::spawn(async move {
+            manager
+                .create_session("codex-acp", None, Default::default(), subscriber)
+                .await
+        });
+        let request = self.next("session/new").await;
+        self.respond(&request, json!({"sessionId": id}));
+        let ready = call.await.unwrap().unwrap();
+        assert_eq!(ready.session_id, id);
+        ready
     }
 
     async fn create_for(&mut self, agent: &str, id: &str) -> CreatedSession {
@@ -2302,4 +2331,219 @@ async fn daemon_tracks_title_updated_at_and_soft_delete_when_acp_omits_them() {
     );
     let list2 = listing2.await.unwrap().unwrap();
     assert!(list2["sessions"][0].get("unread").is_none());
+}
+
+#[tokio::test]
+async fn idle_restart_recycles_immediately_and_notifies_only_subscribed_sessions() {
+    let mut mock = MockAcp::new().await;
+    let (sub, _sub_rx) = make_subscriber(1);
+    mock.create_with("s-sub", Some(sub)).await;
+    mock.create("s-idle").await;
+
+    let manager = mock.manager.clone();
+    let recycle = tokio::spawn(async move {
+        manager.request_restart_when_idle("codex-acp").await;
+    });
+
+    // Both idle sessions send session/cancel then session/close gracefully.
+    let mut closed = 0;
+    while closed < 2 {
+        let msg = frame_json(mock.peer.rx.next().await.unwrap());
+        match msg.get("method").and_then(Value::as_str) {
+            Some("session/cancel") => {}
+            Some("session/close") => {
+                mock.respond(&msg, json!({}));
+                closed += 1;
+            }
+            other => panic!("unexpected ACP message while recycling: {other:?} ({msg})"),
+        }
+    }
+    recycle.await.unwrap();
+
+    // Only the subscribed session emits `agent_session_recycled`; neither emits
+    // `agent_session_ended`.
+    assert_eq!(
+        mock.observer.recycled.try_recv().unwrap(),
+        ("codex-acp".to_string(), "s-sub".to_string())
+    );
+    assert!(mock.observer.recycled.try_recv().is_err());
+    assert!(mock.observer.ended.try_recv().is_err());
+
+    // The underlying ACP runtime connection is stopped.
+    assert!(
+        mock.manager
+            .runtime("codex-acp")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn idle_restart_waits_for_running_turn_then_recycles_automatically() {
+    let mut mock = MockAcp::new().await;
+    let (sub, _sub_rx) = make_subscriber(1);
+    mock.create_with("s1", Some(sub)).await;
+
+    let prompt = mock.prompt("s1");
+    let prompt_req = mock.next("session/prompt").await;
+
+    // Request restart mid-turn: must NOT interrupt the turn or close the
+    // session.
+    mock.manager.request_restart_when_idle("codex-acp").await;
+    assert!(
+        mock.manager
+            .runtime("codex-acp")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_some()
+    );
+    assert!(mock.observer.recycled.try_recv().is_err());
+
+    // Finish the turn: the runtime recycles automatically once idle.
+    mock.respond(&prompt_req, json!({ "stopReason": "end_turn" }));
+    prompt.await.unwrap().unwrap();
+
+    mock.next("session/cancel").await;
+    let close_req = mock.next("session/close").await;
+    mock.respond(&close_req, json!({}));
+
+    let recycled = tokio::time::timeout(Duration::from_secs(2), mock.observer.recycled.recv())
+        .await
+        .expect("timed out waiting for recycled notification")
+        .unwrap();
+    assert_eq!(recycled, ("codex-acp".to_string(), "s1".to_string()));
+    assert!(mock.observer.ended.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn idle_restart_waits_for_unsubscribe_when_agent_cannot_load_sessions() {
+    let mut caps = full_capabilities();
+    caps["loadSession"] = json!(false);
+    let mut mock = MockAcp::with_capabilities(caps).await;
+    let (sub, _sub_rx) = make_subscriber(1);
+    mock.create_with("s1", Some(sub)).await;
+
+    // Subscribed session on a non-loadable agent must not be killed.
+    mock.manager.request_restart_when_idle("codex-acp").await;
+    assert!(
+        mock.manager
+            .runtime("codex-acp")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_some()
+    );
+
+    // Once the subscriber leaves, the pending restart completes.
+    mock.manager.unsubscribe_session("codex-acp", "s1", 1).await;
+    mock.next("session/cancel").await;
+    let close_req = mock.next("session/close").await;
+    mock.respond(&close_req, json!({}));
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while mock
+        .manager
+        .runtime("codex-acp")
+        .state
+        .lock()
+        .await
+        .connection
+        .is_some()
+    {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(mock.observer.recycled.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn process_skill_restart_only_recycles_process_args_agents_and_updates_share_binary() {
+    let (observer, _observer_rx) = TestObserver::new();
+    let manager = AgentSessionManager::new(Some(observer));
+    let (_p_free, _c_free) = MockAcp::connect_agent(&manager, "free", full_capabilities()).await;
+    let (_p_open, _c_open) =
+        MockAcp::connect_agent(&manager, "opencode", full_capabilities()).await;
+    let (_p_dsh, _c_dsh) = MockAcp::connect_agent(&manager, "dsh", full_capabilities()).await;
+    let (_p_claude, _c_claude) =
+        MockAcp::connect_agent(&manager, "claude-acp", full_capabilities()).await;
+
+    // Skill toggle recycles ProcessArgs (`free`, `opencode`) but leaves
+    // WatchedMount (`dsh`) and SessionDirectories (`claude-acp`) running.
+    manager.restart_process_skill_agents_when_idle().await;
+    assert!(
+        manager
+            .runtime("free")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_none()
+    );
+    assert!(
+        manager
+            .runtime("opencode")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_none()
+    );
+    assert!(
+        manager
+            .runtime("dsh")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_some()
+    );
+    assert!(
+        manager
+            .runtime("claude-acp")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_some()
+    );
+
+    // Reconnect `free` and `opencode`, then simulate a managed `opencode`
+    // binary update: both `opencode` and `free` (sharing the binary) recycle.
+    let (_p_free2, _c_free2) = MockAcp::connect_agent(&manager, "free", full_capabilities()).await;
+    let (_p_open2, _c_open2) =
+        MockAcp::connect_agent(&manager, "opencode", full_capabilities()).await;
+    manager.on_agent_updated("opencode").await;
+    assert!(
+        manager
+            .runtime("free")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_none()
+    );
+    assert!(
+        manager
+            .runtime("opencode")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_none()
+    );
+    assert!(
+        manager
+            .runtime("dsh")
+            .state
+            .lock()
+            .await
+            .connection
+            .is_some()
+    );
 }

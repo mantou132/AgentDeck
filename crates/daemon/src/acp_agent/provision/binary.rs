@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     super::catalog::{AgentCandidate, RegistryBinaryTarget, managed_binary_agent},
-    PreparedAgentCommand, append_program, joined_path, user_path_entries,
+    OnUpdateReady, PreparedAgentCommand, append_program, joined_path, user_path_entries,
 };
 use crate::app_data;
 
@@ -394,7 +394,7 @@ pub(super) fn install_registry_binary(
 }
 
 /// The installed binary when it is already the requested version; otherwise a
-/// start keeps the installed version and (when `background_update` is set)
+/// start keeps the installed version and (when `on_update_ready` is set)
 /// downloads the new one in the background. Only a first install (nothing
 /// usable on disk) waits for the download.
 pub(super) fn resolve_registry_binary(
@@ -402,7 +402,7 @@ pub(super) fn resolve_registry_binary(
     registry_id: &str,
     version: &str,
     binary: &RegistryBinaryTarget,
-    background_update: bool,
+    on_update_ready: Option<OnUpdateReady>,
     on_install: &dyn Fn(),
 ) -> Result<(PreparedProgram, ManagedBinaryUse)> {
     if let Some(manifest) = read_manifest(runtime)
@@ -413,12 +413,18 @@ pub(super) fn resolve_registry_binary(
             if manifest.version == version {
                 tracing::info!("Reusing cached managed {registry_id} binary");
                 prune_other_versions(runtime, version);
-            } else if background_update {
+            } else if let Some(on_update_ready) = on_update_ready {
                 tracing::info!(
                     "Using the installed {registry_id} while version {version} downloads in the \
                      background"
                 );
-                spawn_managed_binary_update(runtime.clone(), registry_id, version, binary);
+                spawn_managed_binary_update(
+                    runtime.clone(),
+                    registry_id,
+                    version,
+                    binary,
+                    on_update_ready,
+                );
             } else {
                 tracing::info!("Reusing installed managed {registry_id} binary");
             }
@@ -529,6 +535,7 @@ fn spawn_managed_binary_update(
     registry_id: &str,
     version: &str,
     binary: &RegistryBinaryTarget,
+    on_update_ready: OnUpdateReady,
 ) {
     let root = runtime.root().to_path_buf();
     {
@@ -546,7 +553,10 @@ fn spawn_managed_binary_update(
         let _guard = ManagedUpdateGuard(runtime.root().to_path_buf());
         tracing::info!("Updating managed {registry_id} to {version} in the background");
         match install_registry_binary(&runtime, &registry_id, &version, &binary, &|| {}) {
-            Ok(_) => tracing::info!("Managed {registry_id} updated to {version}"),
+            Ok(_) => {
+                tracing::info!("Managed {registry_id} updated to {version}");
+                on_update_ready(&registry_id);
+            }
             Err(err) => tracing::warn!("Failed to update managed {registry_id}: {err:#}"),
         }
     });
@@ -557,7 +567,7 @@ pub(super) fn prepare_native_command(
     user_cli: Option<PathBuf>,
     version: &str,
     binary: &RegistryBinaryTarget,
-    background_update: bool,
+    on_update_ready: Option<OnUpdateReady>,
     on_install: &dyn Fn(),
 ) -> Result<PreparedAgentCommand> {
     let mut managed = None;
@@ -584,7 +594,7 @@ pub(super) fn prepare_native_command(
             owner,
             version,
             binary,
-            background_update,
+            on_update_ready,
             on_install,
         )?;
         managed = Some(lease);

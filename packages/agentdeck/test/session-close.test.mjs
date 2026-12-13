@@ -110,3 +110,51 @@ test('re-opening a closed session triggers fresh openSession sequence', async ()
 
   assert.equal(f.app.isSessionOpened('s1'), true);
 });
+
+test('agent_session_recycled keeps messages without error and lazily reloads on next sendPrompt', async () => {
+  const f = documentFixture();
+  await f.connect();
+  await f.openSession();
+
+  f.app.setMessages('s1', [{ id: 'm1', role: 'agent', text: 'Previous answer' }]);
+
+  f.deliver({
+    method: 'agent_session_recycled',
+    peerId: 1,
+    params: { agent: 'codex', sessionId: 's1' },
+  });
+  await tick();
+
+  // Messages and loaded state stay intact with no error banner, and no immediate open_session is fired.
+  assert.equal(f.app.getRuntime('s1').load, 'loaded');
+  assert.equal(f.app.getRuntime('s1').subscribed, false);
+  assert.equal(f.app.getRuntime('s1').needsReload, true);
+  assert.equal(f.app.getRuntime('s1').error || '', '');
+  assert.equal(f.app.getMessages('s1').length, 1);
+  const openCountBefore = f.requests.filter((r) => r.payload.method === 'agent_session_open').length;
+
+  // Sending a prompt lazily reloads the session first, then sends agent_prompt.
+  assert.equal(f.app.sendPrompt('s1', 'Follow up'), true);
+  await tick();
+
+  const openReq = f.requests.filter((r) => r.payload.method === 'agent_session_open').at(-1);
+  assert.equal(f.requests.filter((r) => r.payload.method === 'agent_session_open').length, openCountBefore + 1);
+  f.reply(openReq, {
+    agent: 'codex',
+    sessionId: 's1',
+    epoch: 'e2',
+    seq: 0,
+    running: false,
+    fullReplay: true,
+    freshLoad: true,
+    events: [],
+  });
+  await tick();
+  await tick();
+
+  const promptReq = f.requests.filter((r) => r.payload.method === 'agent_prompt').at(-1);
+  assert.equal(promptReq.payload.params.prompt, 'Follow up');
+  assert.equal(f.app.getRuntime('s1').subscribed, true);
+  assert.equal(f.app.getRuntime('s1').needsReload, false);
+  f.reply(promptReq, { ok: true, agent: 'codex', sessionId: 's1' });
+});
