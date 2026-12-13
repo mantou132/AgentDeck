@@ -15,7 +15,7 @@ import {
 } from 'src/composer/references';
 import { i18n } from 'src/i18n';
 import { hapticSelection, hapticWarning } from 'src/lib/haptics';
-import { isMobileApp } from 'src/lib/platform';
+import { isFinePointer, isMobileApp } from 'src/lib/platform';
 import { ensureRecognitionPermission, startRecognitionSession } from 'src/lib/speech-recognition';
 import { icons } from 'src/styles/icons';
 
@@ -403,8 +403,8 @@ export class DeckComposerElement extends GemElement {
   };
 
   #onKeydown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    if (event.isComposing || event.keyCode === 229 || event.key !== 'Enter') return;
+    if (event.metaKey || event.ctrlKey || (isFinePointer && !event.shiftKey && !event.altKey)) {
       event.preventDefault();
       this.#send();
     }
