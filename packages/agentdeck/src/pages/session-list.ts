@@ -189,37 +189,24 @@ export class AgentDeckSessionListPageElement extends GemElement {
         </header>
 
         <main class="menu-scroll px-4 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]">
-          <div
+          <deck-banner
             v-if=${hasGroups && hasError}
-            class="flex items-center justify-between gap-3 rounded-2xl border border-negative/20 bg-negative/[0.06] px-4 py-3 text-xs leading-relaxed text-negative"
-          >
-            <div class="flex min-w-0 items-center gap-2">
-              <tap-use class="size-4 shrink-0" .element=${icons.error}></tap-use>
-              <span class="select-text truncate">${errorMessage}</span>
-            </div>
-            <button
-              class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
-              @click=${() =>
-                authMethods !== undefined ? startAgentLogin(settings.agent, authMethods) : refreshSessions()}
-            >
-              ${authMethods !== undefined ? i18n.get('login.action') : isConnected ? i18n.get('global.reload') : i18n.get('global.reconnect')}
-            </button>
-          </div>
-          <div
+            class="mb-2"
+            tone="error"
+            selectable
+            message=${errorMessage}
+            action-label=${authMethods !== undefined ? i18n.get('login.action') : isConnected ? i18n.get('global.reload') : i18n.get('global.reconnect')}
+            @action=${() =>
+              authMethods !== undefined ? startAgentLogin(settings.agent, authMethods) : refreshSessions()}
+          ></deck-banner>
+          <deck-banner
             v-else-if=${isPlayground && !hasError}
-            class="mb-2 flex items-center justify-between gap-3 rounded-2xl border border-notice/25 bg-notice/[0.06] px-4 py-3 text-xs leading-relaxed text-notice"
-          >
-            <div class="flex min-w-0 items-center gap-2">
-              <tap-use class="size-4 shrink-0" .element=${icons.error}></tap-use>
-              <span class="truncate">${i18n.get('playground.notice')}</span>
-            </div>
-            <button
-              class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
-              @click=${openSettings}
-            >
-              ${i18n.get('playground.connectOwn')}
-            </button>
-          </div>
+            class="mb-2"
+            tone="notice"
+            message=${i18n.get('playground.notice')}
+            action-label=${i18n.get('playground.connectOwn')}
+            @action=${openSettings}
+          ></deck-banner>
 
           <div v-if=${showSkeleton} class="flex flex-col gap-5 pt-2" aria-label=${i18n.get('sessionList.loading')}>
             ${[3, 2].map(

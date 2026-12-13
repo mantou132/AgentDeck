@@ -448,6 +448,17 @@ export class AgentDeckSessionPageElement extends GemElement {
       connected && loaded && (Boolean(session.pendingCreation) || Boolean(runtime.subscribed || runtime.needsReload));
     const questionPending = hasPendingElicitation(runtime.elicitations);
     const shortcuts = this.#homeShortcuts(session, ready, pending);
+    const errorAction = error
+      ? connected && runtime.authMethods !== undefined
+        ? { label: i18n.get('login.action'), run: () => startAgentLogin(session.agent, runtime.authMethods) }
+        : !connected || (!loading && (!loaded || !ready))
+          ? { label: connected ? i18n.get('global.retryLoad') : i18n.get('global.reconnect'), run: this.#retryLoad }
+          : agentdeckStore.connectionError || pending
+            ? { label: i18n.get('global.openSettings'), run: openSettings }
+            : connected
+              ? { label: i18n.get('global.close'), run: () => updateRuntime(session.sessionId, { error: '' }) }
+              : undefined
+      : undefined;
     return html`
       <tap-page ${this.#pageRef} class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
         ${this.#renderHeader(session.title || (session.pendingCreation ? i18n.get('session.newTitle') : i18n.get('session.untitled')), session.cwd)}
@@ -530,56 +541,24 @@ export class AgentDeckSessionPageElement extends GemElement {
           >
             <tap-use class="size-5" .element=${icons.arrowDown}></tap-use>
           </button>
-          <div v-if=${error} class="px-2.5 pb-2">
-            <div
-              class="mx-auto flex max-w-[760px] items-center gap-2 rounded-[11px] border border-negative/30 bg-negative/[0.07] px-3.5 py-2 text-sm leading-relaxed text-negative"
-            >
-              <span class="select-text min-w-0 flex-1">${error}</span>
-              <button
-                v-if=${connected && runtime.authMethods !== undefined}
-                class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative"
-                @click=${() => startAgentLogin(session.agent, runtime.authMethods)}
-              >
-                ${i18n.get('login.action')}
-              </button>
-              <button
-                v-else-if=${!connected || (!loading && (!loaded || !ready))}
-                class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative disabled:cursor-default disabled:opacity-45"
-                @click=${this.#retryLoad}
-              >
-                ${connected ? i18n.get('global.retryLoad') : i18n.get('global.reconnect')}
-              </button>
-              <button
-                v-else-if=${agentdeckStore.connectionError || pending}
-                class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative"
-                @click=${openSettings}
-              >
-                ${i18n.get('global.openSettings')}
-              </button>
-              <button
-                v-else-if=${connected}
-                class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold text-negative"
-                @click=${() => updateRuntime(session.sessionId, { error: '' })}
-              >
-                ${i18n.get('global.close')}
-              </button>
-            </div>
-          </div>
-          <div v-else-if=${isPlayground && !runtime.permission} class="px-2.5 pb-2">
-            <div
-              class="mx-auto flex max-w-[760px] items-center justify-between gap-2 rounded-[11px] border border-notice/25 bg-notice/[0.06] px-3.5 py-2 text-xs leading-relaxed text-notice"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <tap-use class="size-4 shrink-0" .element=${icons.error}></tap-use>
-                <span class="truncate">${i18n.get('playground.notice')}</span>
-              </div>
-              <button
-                class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
-                @click=${openSettings}
-              >
-                ${i18n.get('playground.connectOwn')}
-              </button>
-            </div>
+          <div v-if=${error || (isPlayground && !runtime.permission)} class="px-2.5 pb-2">
+            <deck-banner
+              v-if=${error}
+              class="mx-auto max-w-[760px]"
+              tone="error"
+              selectable
+              message=${error}
+              action-label=${errorAction?.label ?? ''}
+              @action=${() => errorAction?.run()}
+            ></deck-banner>
+            <deck-banner
+              v-else
+              class="mx-auto max-w-[760px]"
+              tone="notice"
+              message=${i18n.get('playground.notice')}
+              action-label=${i18n.get('playground.connectOwn')}
+              @action=${openSettings}
+            ></deck-banner>
           </div>
           <div v-if=${runtime.permission} class="px-2.5 pt-2">
             <deck-permission-request

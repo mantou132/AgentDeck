@@ -152,20 +152,16 @@ export class DeckFileBrowserElement extends GemElement {
         })}
       </div>
 
-      <div
+      <deck-banner
         v-if=${browseError}
-        class="mb-3 flex items-center gap-2 rounded-[13px] border border-negative/30 bg-negative/[0.07] px-3.5 py-2.5 text-sm leading-relaxed text-negative"
-      >
-        <tap-use class="size-3.5 shrink-0 text-negative" .element=${icons.error}></tap-use>
-        <span class="select-text min-w-0 flex-1">${browseError}</span>
-        <button
-          class="shrink-0 cursor-pointer rounded-lg border border-negative/25 bg-bg-light px-2.5 py-1.5 font-semibold disabled:opacity-45"
-          ?disabled=${loading || Boolean(navigatingPath)}
-          @click=${() => this.#navigateTo(currentPath)}
-        >
-          ${i18n.get('cwdPicker.retry')}
-        </button>
-      </div>
+        class="mb-3"
+        tone="error"
+        selectable
+        message=${browseError}
+        action-label=${i18n.get('cwdPicker.retry')}
+        ?action-disabled=${loading || Boolean(navigatingPath)}
+        @action=${() => this.#navigateTo(currentPath)}
+      ></deck-banner>
 
       <div class="entries-container">
         <deck-loading v-if=${loading || this.deferred} label=${i18n.get('cwdPicker.reading')}></deck-loading>

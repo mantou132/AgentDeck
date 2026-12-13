@@ -64,10 +64,10 @@ export class DeckGitLogPageElement extends GemElement {
           <span class="truncate font-mono text-xs font-medium text-text">${repoName}</span>
           <span
             v-if=${!!branch}
-            class="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong"
+            class="inline-flex max-w-[50%] shrink-0 items-center gap-1 rounded-md bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong"
           >
-            <tap-use class="size-3" .element=${icons.gitBranch}></tap-use>
-            ${branch}
+            <tap-use class="size-3 shrink-0" .element=${icons.gitBranch}></tap-use>
+            <span class="truncate">${branch}</span>
           </span>
         </div>
 

@@ -105,12 +105,12 @@ export class DeckChangesPageElement extends GemElement {
             <button
               v-if=${!!branch}
               type="button"
-              class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong active:scale-[0.95]"
+              class="inline-flex max-w-[50%] shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong active:scale-[0.95]"
               title=${i18n.get('changes.history')}
               @click=${() => openGitLog(this.cwd)}
             >
-              <tap-use class="size-3" .element=${icons.gitBranch}></tap-use>
-              ${branch}
+              <tap-use class="size-3 shrink-0" .element=${icons.gitBranch}></tap-use>
+              <span class="truncate">${branch}</span>
             </button>
             <span
               v-if=${!!commit}
