@@ -42,6 +42,7 @@ export const DATABASES = {
 export const WEBSITE_URL = 'https://agentdeck.xianqiao.wang';
 export const RELAY_URL = 'wss://api.xianqiao.wang/agentdeck/ws';
 export const FEEDBACK_URL = 'https://github.com/mantou132/AgentDeck/issues/new';
+export const PLAYGROUND_RELAY_ID = 'adk1_voILQeta8HZL4_jswphIaVYFBiHOKFeSEMM9OR1l49A';
 
 /** Raise when the app needs a newer agentdeckd; older hosts get an upgrade toast once per launch. */
 export const MIN_DAEMON_VERSION = '1.2.11';

@@ -6,7 +6,7 @@ import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
-import { HOME_SHORTCUT_SKILLS, SUPPORTED_SKILLS } from 'src/config';
+import { HOME_SHORTCUT_SKILLS, PLAYGROUND_RELAY_ID, SUPPORTED_SKILLS } from 'src/config';
 import type { ComposerInput, DeckComposerElement } from 'src/elements/composer';
 import { markSessionProposalStarted, type NewSessionProposal, updateSessionProposalId } from 'src/elements/new-session';
 import { pickSendTarget } from 'src/elements/send-to';
@@ -440,6 +440,7 @@ export class AgentDeckSessionPageElement extends GemElement {
       (isConnecting() ? '' : agentdeckStore.connectionError) ||
       (!loaded && !loading ? i18n.get('session.notLoaded') : '');
     const connected = agentdeckStore.connection === 'connected';
+    const isPlayground = agentdeckStore.settings.relayId === PLAYGROUND_RELAY_ID;
     const ready =
       connected && loaded && (Boolean(session.pendingCreation) || Boolean(runtime.subscribed || runtime.needsReload));
     const questionPending = hasPendingElicitation(runtime.elicitations);
@@ -557,6 +558,22 @@ export class AgentDeckSessionPageElement extends GemElement {
                 @click=${() => updateRuntime(session.sessionId, { error: '' })}
               >
                 ${i18n.get('global.close')}
+              </button>
+            </div>
+          </div>
+          <div v-else-if=${isPlayground && !runtime.permission} class="px-2.5 pb-2">
+            <div
+              class="mx-auto flex max-w-[760px] items-center justify-between gap-2 rounded-[11px] border border-notice/25 bg-notice/[0.06] px-3.5 py-2 text-xs leading-relaxed text-notice"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <tap-use class="size-4 shrink-0" .element=${icons.error}></tap-use>
+                <span class="truncate">${i18n.get('playground.notice')}</span>
+              </div>
+              <button
+                class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
+                @click=${openSettings}
+              >
+                ${i18n.get('playground.connectOwn')}
               </button>
             </div>
           </div>

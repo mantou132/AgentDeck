@@ -9,6 +9,7 @@ import { openWebBrowser } from 'src/navigation';
 @adoptedStyle(focusStyle)
 export class DeckRelayGuideElement extends GemElement {
   @emitter close: Emitter;
+  @emitter tryPlayground: Emitter;
 
   #goRepo = () => {
     this.close();
@@ -65,6 +66,13 @@ export class DeckRelayGuideElement extends GemElement {
     <tap-carousel class="mt-5" label=${i18n.get('relayGuide.carouselLabel')} .items=${this.#items}></tap-carousel>
     <button
       class="mt-5 h-12 w-full cursor-pointer rounded-xl border-0 bg-primary text-sm font-semibold text-white transition-transform active:scale-[0.985]"
+      @click=${() => this.tryPlayground()}
+    >
+      ${i18n.get('relayGuide.tryPlayground')}
+    </button>
+    <button
+      type="button"
+      class="mt-2 h-10 w-full cursor-pointer border-0 bg-transparent text-xs font-medium text-describe active:opacity-70"
       @click=${() => this.close()}
     >
       ${i18n.get('relayGuide.gotIt')}

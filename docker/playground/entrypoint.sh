@@ -11,7 +11,8 @@ if [ -d /opt/agentdeck-prebuilt/agents/opencode/install ]; then
   for entry in /opt/agentdeck-prebuilt/agents/opencode/install/*; do
     [ -e "${entry}" ] || continue
     target="${AGENTDECK_DATA}/agents/opencode/install/$(basename "${entry}")"
-    [ -e "${target}" ] || ln -s "${entry}" "${target}"
+    rm -rf "${target}"
+    ln -s "${entry}" "${target}"
   done
 fi
 if [ ! -e "${AGENTDECK_DATA}/registry.json" ] && [ -f /opt/agentdeck-prebuilt/registry.json ]; then

@@ -2,6 +2,7 @@ import { repeat } from '@mantou/gem/lib/element';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { sleep } from '@mantou/tap-ui/lib/timer';
 import { appendDraftAttachments, draftKey, setDraftQuote } from 'src/composer/drafts';
+import { PLAYGROUND_RELAY_ID } from 'src/config';
 import { openConnectionPicker } from 'src/elements/connection-picker';
 import { getConnectionLabel, i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
@@ -133,6 +134,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
     const errorMessage = reconnecting ? '' : connectionError || sessionsError;
     const authMethods = !reconnecting && !connectionError && isConnected ? sessionsAuthMethods : undefined;
     const hasError = Boolean(errorMessage);
+    const isPlayground = settings.relayId === PLAYGROUND_RELAY_ID;
     const hasGroups = Boolean(sessionGroups.length);
     const showSkeleton = !hasGroups && (sessionsLoading || !sessionsLoaded || reconnecting) && !hasError;
     const showErrorState = !showSkeleton && !hasGroups && hasError;
@@ -201,6 +203,21 @@ export class AgentDeckSessionListPageElement extends GemElement {
                 authMethods !== undefined ? startAgentLogin(settings.agent, authMethods) : refreshSessions()}
             >
               ${authMethods !== undefined ? i18n.get('login.action') : isConnected ? i18n.get('global.reload') : i18n.get('global.reconnect')}
+            </button>
+          </div>
+          <div
+            v-else-if=${isPlayground && !hasError}
+            class="mb-2 flex items-center justify-between gap-3 rounded-2xl border border-notice/25 bg-notice/[0.06] px-4 py-3 text-xs leading-relaxed text-notice"
+          >
+            <div class="flex min-w-0 items-center gap-2">
+              <tap-use class="size-4 shrink-0" .element=${icons.error}></tap-use>
+              <span class="truncate">${i18n.get('playground.notice')}</span>
+            </div>
+            <button
+              class="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
+              @click=${openSettings}
+            >
+              ${i18n.get('playground.connectOwn')}
             </button>
           </div>
 

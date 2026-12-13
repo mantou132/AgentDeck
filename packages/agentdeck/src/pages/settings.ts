@@ -5,7 +5,13 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { FEEDBACK_URL, type PairingRecord, parseConnectLink, RELAY_GUIDE_SEEN_KEY } from 'src/config';
+import {
+  FEEDBACK_URL,
+  type PairingRecord,
+  PLAYGROUND_RELAY_ID,
+  parseConnectLink,
+  RELAY_GUIDE_SEEN_KEY,
+} from 'src/config';
 import type { DeckQrScannerError } from 'src/elements/qr-scanner';
 import { i18n } from 'src/i18n';
 import { hardResetApp, removePairing, saveSettings } from 'src/state/app';
@@ -57,6 +63,16 @@ export class AgentDeckSettingsPageElement extends GemElement {
   };
 
   #closeRelayGuide = () => this.#state({ relayGuideOpen: false });
+
+  #tryPlayground = () => {
+    this.#state({
+      relayId: PLAYGROUND_RELAY_ID,
+      relayUrl: '',
+      agent: 'free',
+      relayGuideOpen: false,
+    });
+    this.#save();
+  };
 
   #openScanner = () => {
     Stack.push({
@@ -332,7 +348,10 @@ export class AgentDeckSettingsPageElement extends GemElement {
         ?open=${this.#state.relayGuideOpen}
         @close=${this.#closeRelayGuide}
         .content=${html`
-          <deck-relay-guide @close=${this.#closeRelayGuide}></deck-relay-guide>
+          <deck-relay-guide
+            @close=${this.#closeRelayGuide}
+            @try-playground=${this.#tryPlayground}
+          ></deck-relay-guide>
         `}
       ></deck-sheet>
     `;
