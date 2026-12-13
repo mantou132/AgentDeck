@@ -368,14 +368,14 @@ class AgentTransport {
         if (this.hostSession.peerId !== undefined) {
           (message as Record<string, unknown>).peerId = this.hostSession.peerId;
         }
-        if (message.ephemeral && message.id !== undefined) {
-          // The RPC id doubles as the Relay message id, so `onUndeliverable` names the call directly.
-          const messageId = String(message.id);
+        if (message.ephemeral) {
+          // For calls, the RPC id doubles as the Relay message id so `onUndeliverable` names the call directly.
+          const messageId = message.id !== undefined ? String(message.id) : crypto.randomUUID();
           const payload = codec.encode(message, true, messageId);
           try {
             client.sendEphemeral(payload, undefined, messageId);
           } catch {
-            throw new Error(i18n.get('error.remoteNotConnectedRetry'));
+            if (message.id !== undefined) throw new Error(i18n.get('error.remoteNotConnectedRetry'));
           }
           return;
         }

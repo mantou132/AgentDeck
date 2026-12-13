@@ -7,7 +7,7 @@ mod codec;
 pub(crate) mod encryption;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -568,6 +568,35 @@ impl ClientHandler for Handler {
     }
 }
 
+/// Drains any immediately queued outbound messages, coalescing older frames
+/// that share the same `(target_device_id, replace_key)` before encoding and
+/// encryption, and prioritizing non-replaceable control/RPC replies ahead of
+/// replaceable stream frames.
+async fn next_outbound(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Outbound>,
+    pending: &mut VecDeque<Outbound>,
+) -> Option<Outbound> {
+    if pending.is_empty() {
+        pending.push_back(rx.recv().await?);
+    }
+    while let Ok(item) = rx.try_recv() {
+        if let Some(key) = item.replace_key.as_deref()
+            && let Some(existing) = pending.iter_mut().find(|queued| {
+                queued.replace_key.as_deref() == Some(key)
+                    && queued.target_device_id == item.target_device_id
+            })
+        {
+            *existing = item;
+            continue;
+        }
+        pending.push_back(item);
+    }
+    if let Some(idx) = pending.iter().position(|item| item.replace_key.is_none()) {
+        return pending.remove(idx);
+    }
+    pending.pop_front()
+}
+
 /// Start the remote RPC transport with the configured relay URL and pairing ID.
 pub fn start(
     paths: &AppPaths,
@@ -603,13 +632,14 @@ pub fn start(
 
     let send_client = client.clone();
     tokio::spawn(async move {
+        let mut pending = VecDeque::new();
         while let Some(Outbound {
             message,
             bytes,
             target_device_id,
             ephemeral,
             replace_key,
-        }) = outbound_rx.recv().await
+        }) = next_outbound(&mut outbound_rx, &mut pending).await
         {
             let sent = match codec.encode(
                 message,
@@ -1000,5 +1030,41 @@ mod tests {
         ];
         targets.sort();
         assert_eq!(targets, ["phone-a", "phone-b"]);
+    }
+
+    #[tokio::test]
+    async fn next_outbound_coalesces_duplicate_replace_keys_before_encoding() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Outbound>();
+        let send = |msg: &str, device: &str, key: Option<&str>| {
+            tx.send(Outbound {
+                message: json!({ "n": msg }),
+                bytes: Some(msg.as_bytes().to_vec()),
+                target_device_id: Some(device.to_string()),
+                ephemeral: true,
+                replace_key: key.map(str::to_string),
+            })
+            .unwrap();
+        };
+
+        send("frame-1", "phone-a", Some("s:1"));
+        send("reliable-1", "phone-a", None);
+        send("frame-2", "phone-a", Some("s:1"));
+        send("frame-other-device", "phone-b", Some("s:1"));
+        send("frame-3", "phone-a", Some("s:1"));
+
+        let mut pending = VecDeque::new();
+        // Non-replaceable control/RPC messages take priority over replaceable
+        // frames.
+        let first = next_outbound(&mut rx, &mut pending).await.unwrap();
+        assert_eq!(first.message["n"], "reliable-1");
+
+        let second = next_outbound(&mut rx, &mut pending).await.unwrap();
+        assert_eq!(second.message["n"], "frame-3");
+        assert_eq!(second.target_device_id.as_deref(), Some("phone-a"));
+
+        let third = next_outbound(&mut rx, &mut pending).await.unwrap();
+        assert_eq!(third.message["n"], "frame-other-device");
+        assert_eq!(third.target_device_id.as_deref(), Some("phone-b"));
+        assert!(pending.is_empty());
     }
 }

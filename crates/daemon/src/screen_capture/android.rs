@@ -68,7 +68,12 @@ impl AndroidDriver {
         let png = png_res?;
         let dims = parse_png_dimensions(&png);
         let frame = self.frame_for_dimensions(dims).await;
-        Ok(Captured::Frame(png, frame, ImageFormat::Png))
+        Ok(Captured::Frame {
+            bytes: png,
+            frame,
+            format: ImageFormat::Png,
+            css_viewport: None,
+        })
     }
 
     async fn frame_for_dimensions(&mut self, dims: Option<(u32, u32)>) -> Value {

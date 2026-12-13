@@ -1,7 +1,7 @@
 import { createDecoratorTheme } from '@mantou/gem/helper/theme';
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { AXIS_LOCK_SLOP, type EndEventDetail, type TapGestureElement } from '@mantou/tap-ui/elements/gesture';
-import type { ScreenCapture } from 'src/agent/api';
+import type { ScreenCapture, ScreenFrame } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { hapticImpact } from 'src/lib/haptics';
@@ -10,8 +10,10 @@ import { agentdeckStore, showErrorToast } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
 
-type ScreenShot = ScreenCapture & { src: string };
+type ScreenShot = ScreenCapture & { src?: string };
 export type ScreenTap = { x: number; y: number };
+
+const MAX_STREAM_DIM = 1200;
 
 /** Latest frame per target, shared by the cards and the live page. */
 const screenStore = createStore({ shots: {} as Record<string, ScreenShot | undefined> });
@@ -21,7 +23,30 @@ const setScreenFrame = (target: string, capture: ScreenCapture & { data: Uint8Ar
   const previous = screenStore.shots[target];
   const src = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
   screenStore({ shots: { ...screenStore.shots, [target]: { ...info, src } } });
-  if (previous) URL.revokeObjectURL(previous.src);
+  if (previous?.src) {
+    const oldSrc = previous.src;
+    requestAnimationFrame(() => URL.revokeObjectURL(oldSrc));
+  }
+};
+
+const sameFrame = (a: ScreenFrame, b: ScreenFrame) => {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'browser' && b.kind === 'browser') {
+    return a.title === b.title && a.url === b.url && a.mobile === b.mobile;
+  }
+  if (a.kind === 'phone' && b.kind === 'phone') {
+    return a.cornerRadius === b.cornerRadius && JSON.stringify(a.cutouts) === JSON.stringify(b.cutouts);
+  }
+  return false;
+};
+
+const sameCaptureMeta = (a?: ScreenCapture, b?: ScreenCapture) =>
+  !!a && !!b && a.width === b.width && a.height === b.height && sameFrame(a.frame, b.frame);
+
+const streamBounds = () => {
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const maxSide = Math.min(Math.round(Math.max(innerWidth, innerHeight) * scale), MAX_STREAM_DIM);
+  return { maxWidth: maxSide, maxHeight: maxSide };
 };
 
 const captureScreen = async (target: string, maxWidth: number) => {
@@ -234,13 +259,19 @@ const deviceStyle = css`
       transform: translate(-50%, -50%) rotate(90deg);
     }
   }
-  img {
+  img,
+  canvas {
     display: block;
     width: 100%;
     aspect-ratio: ${deviceTheme.ratio};
     pointer-events: none;
     user-select: none;
     -webkit-user-drag: none;
+  }
+  .fallback {
+    position: absolute;
+    inset: 0;
+    height: 100%;
   }
   .phone {
     --bezel: 0.625rem;
@@ -334,8 +365,76 @@ export class DeckScreenDeviceElement extends GemElement {
   @property shot?: ScreenShot;
   @emitter tap: Emitter<ScreenTap>;
 
+  #canvasRef = createRef<HTMLCanvasElement>();
   #rippleRef = createRef<HTMLSpanElement>();
+  #state = createState({ painted: false });
   #multiTouch = false;
+  #pendingBytes?: Uint8Array<ArrayBuffer>;
+  #lastBytes?: Uint8Array<ArrayBuffer>;
+  #paintedCanvas?: HTMLCanvasElement;
+  #decoding = false;
+
+  /** Clears cached live canvas state when switching to a different target. */
+  reset = () => {
+    this.#pendingBytes = undefined;
+    this.#lastBytes = undefined;
+    this.#paintedCanvas = undefined;
+    if (this.#state.painted) this.#state({ painted: false });
+  };
+
+  /** Decodes and paints a live JPEG frame directly onto the canvas without triggering reactive re-renders. */
+  drawFrame = (data: Uint8Array<ArrayBuffer>) => {
+    this.#lastBytes = data;
+    this.#pendingBytes = data;
+    if (!this.#decoding) this.#drainDecode();
+  };
+
+  #drainDecode = async () => {
+    this.#decoding = true;
+    try {
+      while (this.#pendingBytes) {
+        const bytes = this.#pendingBytes;
+        this.#pendingBytes = undefined;
+        const canvas = this.#canvasRef.value;
+        if (!canvas || !this.isConnected) return;
+        const blob = new Blob([bytes], { type: 'image/jpeg' });
+        let bitmap: ImageBitmap;
+        try {
+          bitmap = await createImageBitmap(blob);
+        } catch {
+          continue;
+        }
+        const currentCanvas = this.#canvasRef.value;
+        if (!currentCanvas || !this.isConnected) {
+          bitmap.close();
+          return;
+        }
+        if (currentCanvas.width !== bitmap.width || currentCanvas.height !== bitmap.height) {
+          currentCanvas.width = bitmap.width;
+          currentCanvas.height = bitmap.height;
+        }
+        const ctx = currentCanvas.getContext('2d');
+        ctx?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        this.#paintedCanvas = currentCanvas;
+        if (!this.#state.painted) this.#state({ painted: true });
+      }
+    } finally {
+      this.#decoding = false;
+      if (this.#pendingBytes && this.#canvasRef.value && this.isConnected) {
+        this.#drainDecode();
+      }
+    }
+  };
+
+  // Repaint the latest live frame if the canvas mounts after the first frame arrived or switches between window/phone shells.
+  @effect((i) => [i.shot?.frame.kind, i.shot?.frame.kind === 'browser' ? i.shot.frame.mobile : undefined])
+  #syncCanvas = () => {
+    const canvas = this.#canvasRef.value;
+    if (canvas && this.#lastBytes && this.#paintedCanvas !== canvas) {
+      this.drawFrame(this.#lastBytes);
+    }
+  };
 
   #preventDefault = (evt: Event) => evt.preventDefault();
 
@@ -399,6 +498,7 @@ export class DeckScreenDeviceElement extends GemElement {
     const shot = this.shot;
     if (!shot) return html``;
     const { frame } = shot;
+    const showFallback = !this.#state.painted && !!shot.src;
     if (frame.kind === 'browser' && !frame.mobile) {
       return html`
         <div class=${isLandscapeBrowser(shot) ? 'stage landscape' : 'stage'}>
@@ -413,7 +513,8 @@ export class DeckScreenDeviceElement extends GemElement {
               @pinch=${this.#onMultiTouch}
               @contextmenu=${this.#preventDefault}
             >
-              <img src=${shot.src} alt=${frame.title} />
+              <canvas ${this.#canvasRef} aria-label=${frame.title}></canvas>
+              <img v-if=${showFallback} class="fallback" src=${shot.src} alt=${frame.title} />
               <span ${this.#rippleRef} class="ripple" aria-hidden="true"></span>
             </tap-gesture>
           </div>
@@ -430,7 +531,8 @@ export class DeckScreenDeviceElement extends GemElement {
             @pinch=${this.#onMultiTouch}
             @contextmenu=${this.#preventDefault}
           >
-            <img src=${shot.src} alt="" />
+            <canvas ${this.#canvasRef}></canvas>
+            <img v-if=${showFallback} class="fallback" src=${shot.src} alt="" />
             <svg v-if=${!!cutouts} viewBox="0 0 ${shot.width} ${shot.height}" aria-hidden="true">
               ${cutouts?.map(({ path, transform }) => svg`<path d=${path} transform=${transform}></path>`)}
             </svg>
@@ -450,9 +552,23 @@ export class DeckScreenDeviceElement extends GemElement {
 export class DeckScreenPageElement extends GemElement {
   @property target = '';
 
-  #state = createState({ error: '', revision: 0, deferFrame: false, entered: false });
+  #deviceRef = createRef<DeckScreenDeviceElement>();
+  #latestFrame?: ScreenCapture & { data: Uint8Array<ArrayBuffer> };
+  #state = createState({
+    error: '',
+    revision: 0,
+    deferFrame: false,
+    entered: false,
+    liveMeta: undefined as ScreenCapture | undefined,
+  });
 
   #retry = () => this.#state({ error: '', revision: this.#state.revision + 1 });
+
+  #flushSnapshot = (target: string) => {
+    const latest = this.#latestFrame;
+    if (!latest || !target) return;
+    setScreenFrame(target, latest);
+  };
 
   #onTap = async (evt: CustomEvent<ScreenTap>) => {
     if (!this.target || this.#state.error || agentdeckStore.connection !== 'connected') return;
@@ -467,7 +583,19 @@ export class DeckScreenPageElement extends GemElement {
 
   // When there is no cached frame, the initial frame may arrive midway through enter animation; wait until animation completes before displaying device frame. Existing cached frames are displayed immediately
   @effect((i) => [i.target])
-  #checkCache = () => this.#state({ deferFrame: !screenStore.shots[this.target] });
+  #checkCache = () => {
+    this.#latestFrame = undefined;
+    this.#deviceRef.value?.reset();
+    this.#state({ deferFrame: !screenStore.shots[this.target], liveMeta: undefined });
+  };
+
+  // Paint buffered live frame once `<deck-screen-device>` mounts after enter animation completes.
+  @effect((i) => [i.#state.entered, !!i.#state.liveMeta, i.#state.error])
+  #paintMounted = () => {
+    if (this.#latestFrame && this.#deviceRef.value) {
+      this.#deviceRef.value.drawFrame(this.#latestFrame.data);
+    }
+  };
 
   @effect((i) => [i.target, i.#state.revision, agentdeckStore.connection])
   #live = () => {
@@ -475,7 +603,7 @@ export class DeckScreenPageElement extends GemElement {
     if (!target || agentdeckStore.connection !== 'connected') return;
 
     let stopped = false;
-    const maxWidth = Math.round(Math.min(innerWidth, 1024) * devicePixelRatio);
+    const { maxWidth, maxHeight } = streamBounds();
 
     const stopOnHost = () => {
       if (agentdeckStore.connection === 'connected') {
@@ -487,9 +615,21 @@ export class DeckScreenPageElement extends GemElement {
       if (document.hidden || stopped || agentdeckStore.connection !== 'connected') return;
       this.#state({ error: '' });
       try {
-        await agentApi.streamScreen(target, maxWidth, (frame) => {
-          if (!stopped && !document.hidden) setScreenFrame(target, frame);
-        });
+        await agentApi.streamScreen(
+          target,
+          maxWidth,
+          (frame) => {
+            if (stopped || document.hidden) return;
+            this.#latestFrame = frame;
+            const { data, ...meta } = frame;
+            if (!sameCaptureMeta(this.#state.liveMeta, meta)) {
+              this.#state({ liveMeta: meta });
+            }
+            this.#deviceRef.value?.drawFrame(data);
+          },
+          undefined,
+          maxHeight,
+        );
       } catch (error) {
         if (stopped || document.hidden || agentdeckStore.connection !== 'connected') return;
         stopOnHost();
@@ -499,6 +639,7 @@ export class DeckScreenPageElement extends GemElement {
 
     const onVisibilityChange = () => {
       if (document.hidden) {
+        this.#flushSnapshot(target);
         stopOnHost();
       } else if (!stopped) {
         runStream();
@@ -510,6 +651,7 @@ export class DeckScreenPageElement extends GemElement {
 
     return () => {
       stopped = true;
+      this.#flushSnapshot(target);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       stopOnHost();
     };
@@ -517,14 +659,20 @@ export class DeckScreenPageElement extends GemElement {
 
   @template()
   #render = () => {
-    const { error, deferFrame, entered } = this.#state;
-    const shot = screenStore.shots[this.target];
+    const { error, deferFrame, entered, liveMeta } = this.#state;
+    const cached = screenStore.shots[this.target];
+    const shot: ScreenShot | undefined = liveMeta ? { ...liveMeta, src: cached?.src } : cached;
     const showShot = !!shot && (!deferFrame || entered);
     return html`
       <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
         <tap-navbar slot="header" title=${targetName(this.target, shot)} back default-back></tap-navbar>
         <main class="relative h-full overflow-hidden">
-          <deck-screen-device v-if=${showShot && !error} .shot=${shot} @tap=${this.#onTap}></deck-screen-device>
+          <deck-screen-device
+            ${this.#deviceRef}
+            v-if=${showShot && !error}
+            .shot=${shot}
+            @tap=${this.#onTap}
+          ></deck-screen-device>
           <deck-loading v-else-if=${!error} label=${i18n.get('screen.loading')}></deck-loading>
           <deck-error
             v-if=${!!error}

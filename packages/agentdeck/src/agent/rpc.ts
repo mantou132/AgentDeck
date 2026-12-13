@@ -133,6 +133,11 @@ export class RpcPeer {
 
   onNotify = (method: string, handler: Handler) => this.#notifyHandlers.set(method, handler);
 
+  /** Fire-and-forget notification; set `ephemeral` to bypass the Relay outbox. */
+  notify = (method: string, params: unknown = {}, ephemeral = false) => {
+    this.#post({ method, params, ...(ephemeral ? { ephemeral: true } : {}) });
+  };
+
   dispatch = (message: RpcMessage) => {
     const { id, method } = message;
     if (id !== undefined && method !== undefined) {

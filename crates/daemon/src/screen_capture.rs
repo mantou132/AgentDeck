@@ -43,10 +43,15 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 const DEFAULT_MAX_WIDTH: u32 = 800;
+const LEGACY_STREAM_MAX_DIM: u32 = 960;
 const JPEG_QUALITY: u8 = 80;
+const STREAM_JPEG_QUALITY: u8 = 60;
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const INPUT_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const MAX_IN_FLIGHT_FRAMES: u64 = 2;
+const FLOW_CONTROL_ACK_TIMEOUT: Duration = Duration::from_millis(1500);
+const LEGACY_PUSH_INTERVAL: Duration = Duration::from_millis(125);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RawPixelFormat {
@@ -67,7 +72,12 @@ impl RawPixelFormat {
 
 enum Captured {
     IosPng(Vec<u8>, RgbImage, Value),
-    Frame(Vec<u8>, Value, ImageFormat),
+    Frame {
+        bytes: Vec<u8>,
+        frame: Value,
+        format: ImageFormat,
+        css_viewport: Option<(f64, f64)>,
+    },
     RawPixels {
         bytes: Vec<u8>,
         offset: usize,
@@ -82,8 +92,15 @@ impl Captured {
     fn raw_bytes(&self) -> &[u8] {
         match self {
             Captured::IosPng(bytes, _, _) => bytes,
-            Captured::Frame(bytes, _, _) => bytes,
+            Captured::Frame { bytes, .. } => bytes,
             Captured::RawPixels { bytes, offset, .. } => &bytes[*offset..],
+        }
+    }
+
+    fn css_viewport(&self) -> Option<(f64, f64)> {
+        match self {
+            Captured::Frame { css_viewport, .. } => *css_viewport,
+            _ => None,
         }
     }
 }
@@ -94,20 +111,66 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-fn process_captured(captured: Captured, max_width: u32) -> Result<(Value, Vec<u8>), String> {
+fn read_jpeg_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
+    ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg)
+        .into_dimensions()
+        .map_err(|err| format!("Failed to read JPEG dimensions: {err}"))
+}
+
+enum PassthroughOutcome {
+    Ready(Result<(Value, Vec<u8>), String>),
+    NeedsProcessing(Captured),
+}
+
+fn try_passthrough_jpeg(captured: Captured, max_width: u32) -> PassthroughOutcome {
+    let Captured::Frame {
+        bytes,
+        frame,
+        format: ImageFormat::Jpeg,
+        css_viewport,
+    } = captured
+    else {
+        return PassthroughOutcome::NeedsProcessing(captured);
+    };
+    let (width, height) = match read_jpeg_dimensions(&bytes) {
+        Ok(dims) => dims,
+        Err(err) => return PassthroughOutcome::Ready(Err(err)),
+    };
+    if width <= max_width {
+        return PassthroughOutcome::Ready(Ok((
+            json!({ "width": width, "height": height, "frame": frame }),
+            bytes,
+        )));
+    }
+    PassthroughOutcome::NeedsProcessing(Captured::Frame {
+        bytes,
+        frame,
+        format: ImageFormat::Jpeg,
+        css_viewport,
+    })
+}
+
+fn process_captured(
+    captured: Captured,
+    max_width: u32,
+    quality: u8,
+) -> Result<(Value, Vec<u8>), String> {
     match captured {
         Captured::IosPng(_raw, image, frame) => {
             let (width, height) = (image.width(), image.height());
-            let jpeg = encode_jpeg(image, max_width)?;
+            let jpeg = encode_jpeg(image, max_width, quality)?;
             Ok((
                 json!({ "width": width, "height": height, "frame": frame }),
                 jpeg,
             ))
         }
-        Captured::Frame(bytes, frame, ImageFormat::Jpeg) => {
-            let (width, height) = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Jpeg)
-                .into_dimensions()
-                .map_err(|err| format!("Failed to read JPEG dimensions: {err}"))?;
+        Captured::Frame {
+            bytes,
+            frame,
+            format: ImageFormat::Jpeg,
+            ..
+        } => {
+            let (width, height) = read_jpeg_dimensions(&bytes)?;
             if width <= max_width {
                 return Ok((
                     json!({ "width": width, "height": height, "frame": frame }),
@@ -117,18 +180,23 @@ fn process_captured(captured: Captured, max_width: u32) -> Result<(Value, Vec<u8
             let image = image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg)
                 .map_err(|err| format!("Failed to decode screenshot: {err}"))?
                 .into_rgb8();
-            let jpeg = encode_jpeg(image, max_width)?;
+            let jpeg = encode_jpeg(image, max_width, quality)?;
             Ok((
                 json!({ "width": width, "height": height, "frame": frame }),
                 jpeg,
             ))
         }
-        Captured::Frame(bytes, frame, format) => {
+        Captured::Frame {
+            bytes,
+            frame,
+            format,
+            ..
+        } => {
             let image = image::load_from_memory_with_format(&bytes, format)
                 .map_err(|err| format!("Failed to decode screenshot: {err}"))?
                 .into_rgb8();
             let (width, height) = (image.width(), image.height());
-            let jpeg = encode_jpeg(image, max_width)?;
+            let jpeg = encode_jpeg(image, max_width, quality)?;
             Ok((
                 json!({ "width": width, "height": height, "frame": frame }),
                 jpeg,
@@ -142,7 +210,14 @@ fn process_captured(captured: Captured, max_width: u32) -> Result<(Value, Vec<u8
             format,
             frame,
         } => {
-            let jpeg = encode_raw_pixels_jpeg(&bytes[offset..], width, height, format, max_width)?;
+            let jpeg = encode_raw_pixels_jpeg(
+                &bytes[offset..],
+                width,
+                height,
+                format,
+                max_width,
+                quality,
+            )?;
             Ok((
                 json!({ "width": width, "height": height, "frame": frame }),
                 jpeg,
@@ -157,6 +232,7 @@ fn encode_raw_pixels_jpeg(
     height: u32,
     format: RawPixelFormat,
     max_width: u32,
+    quality: u8,
 ) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 {
         return Err("Raw screenshot has zero dimensions".to_string());
@@ -207,13 +283,13 @@ fn encode_raw_pixels_jpeg(
     let image = RgbImage::from_raw(out_w, out_h, rgb)
         .ok_or_else(|| "Failed to build RGB image from raw screenshot".to_string())?;
     let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+    JpegEncoder::new_with_quality(&mut jpeg, quality)
         .encode_image(&image)
         .map_err(|err| format!("Failed to encode screenshot: {err}"))?;
     Ok(jpeg)
 }
 
-fn encode_jpeg(image: RgbImage, max_width: u32) -> Result<Vec<u8>, String> {
+fn encode_jpeg(image: RgbImage, max_width: u32, quality: u8) -> Result<Vec<u8>, String> {
     let image = if image.width() > max_width {
         let height = (image.height() as u64 * max_width as u64 / image.width() as u64) as u32;
         imageops::resize(&image, max_width, height.max(1), FilterType::Nearest)
@@ -221,7 +297,7 @@ fn encode_jpeg(image: RgbImage, max_width: u32) -> Result<Vec<u8>, String> {
         image
     };
     let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+    JpegEncoder::new_with_quality(&mut jpeg, quality)
         .encode_image(&image)
         .map_err(|err| format!("Failed to encode screenshot: {err}"))?;
     Ok(jpeg)
@@ -294,9 +370,29 @@ impl ScreenTarget {
             Self::Browser(tab_id) => Ok(Box::new(browser::BrowserDriver::connect(*tab_id).await?)),
         }
     }
+
+    async fn connect_stream(
+        &self,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<Box<dyn ScreenDriver>, String> {
+        match self {
+            Self::Ios(udid) => Ok(Box::new(ios::IosDriver::new(udid.clone()))),
+            Self::Android(serial) => Ok(Box::new(android::AndroidDriver::new(serial.clone()))),
+            Self::Browser(tab_id) => Ok(Box::new(
+                browser::BrowserDriver::connect_stream(*tab_id, max_width, max_height).await?,
+            )),
+        }
+    }
 }
 
 trait ScreenDriver: Send {
+    fn is_push(&self) -> bool {
+        false
+    }
+    fn min_frame_interval(&self) -> Duration {
+        Duration::from_millis(33)
+    }
     fn capture(
         &mut self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Captured, String>> + Send + '_>>;
@@ -313,8 +409,60 @@ trait ScreenDriver: Send {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn wake_display_briefly() {
+    // Declares user activity to wake a sleeping macOS display (restoring
+    // CoreDisplay VSync for Chrome's compositor while staying locked); the
+    // process self-exits after 5 seconds and is reaped in the background.
+    if let Ok(mut child) = Command::new("/usr/bin/caffeinate")
+        .args(["-u", "-t", "5"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wake_display_briefly() {}
+
+/// Holds a cross-platform display-awake assertion for the duration of a live
+/// browser stream (and wakes an already-asleep macOS display on start).
+struct DisplayAwakeGuard {
+    _stop: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl DisplayAwakeGuard {
+    fn acquire() -> Self {
+        wake_display_briefly();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("screen-display-awake".into())
+            .spawn(move || {
+                let _inhibitor = keepawake::Builder::default()
+                    .display(true)
+                    .reason("AgentDeck live screen")
+                    .app_name("AgentDeck")
+                    .app_reverse_domain("com.agentdeck.daemon")
+                    .create()
+                    .ok();
+                let _ = rx.recv();
+            });
+        Self {
+            _stop: spawned.ok().map(|_| tx),
+        }
+    }
+}
+
 async fn capture_raw(target: &str) -> Result<Captured, String> {
     let parsed = ScreenTarget::parse(target)?;
+    if matches!(parsed, ScreenTarget::Browser(_)) {
+        wake_display_briefly();
+    }
     let mut driver = parsed.connect().await?;
     let captured = tokio::time::timeout(CAPTURE_TIMEOUT, driver.capture())
         .await
@@ -333,7 +481,7 @@ pub async fn capture(
         .unwrap_or(DEFAULT_MAX_WIDTH);
     let captured = capture_raw(target).await?;
     tokio::task::spawn_blocking(move || {
-        let (info, jpeg) = process_captured(captured, max_width)?;
+        let (info, jpeg) = process_captured(captured, max_width, JPEG_QUALITY)?;
         Ok((info, Some(jpeg)))
     })
     .await
@@ -344,6 +492,9 @@ struct StreamEntry {
     id: u64,
     token: CancellationToken,
     cdp_input: Arc<AtomicBool>,
+    wake: Arc<tokio::sync::Notify>,
+    acked_seq: Arc<AtomicU64>,
+    ack_notify: Arc<tokio::sync::Notify>,
     browser_peer: Option<browser::BrowserPeer>,
 }
 
@@ -371,16 +522,25 @@ pub struct ScreenStreamManager {
     next_id: Arc<AtomicU64>,
 }
 
+struct StreamHandle {
+    id: u64,
+    token: CancellationToken,
+    cdp_input: Arc<AtomicBool>,
+    wake: Arc<tokio::sync::Notify>,
+    acked_seq: Arc<AtomicU64>,
+    ack_notify: Arc<tokio::sync::Notify>,
+    _guard: StreamEntryGuard,
+}
+
 impl ScreenStreamManager {
-    fn register(
-        &self,
-        peer_id: u64,
-        target: &str,
-    ) -> (u64, CancellationToken, Arc<AtomicBool>, StreamEntryGuard) {
+    fn register(&self, peer_id: u64, target: &str) -> StreamHandle {
         let target = target.trim();
         let stream_id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let token = CancellationToken::new();
         let cdp_input = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let acked_seq = Arc::new(AtomicU64::new(0));
+        let ack_notify = Arc::new(tokio::sync::Notify::new());
         {
             let mut streams = self.streams.lock().expect("lock poisoned");
             if let Some(old) = streams.insert(
@@ -389,6 +549,9 @@ impl ScreenStreamManager {
                     id: stream_id,
                     token: token.clone(),
                     cdp_input: cdp_input.clone(),
+                    wake: wake.clone(),
+                    acked_seq: acked_seq.clone(),
+                    ack_notify: ack_notify.clone(),
                     browser_peer: None,
                 },
             ) {
@@ -401,7 +564,34 @@ impl ScreenStreamManager {
             target: target.to_string(),
             stream_id,
         };
-        (stream_id, token, cdp_input, guard)
+        StreamHandle {
+            id: stream_id,
+            token,
+            cdp_input,
+            wake,
+            acked_seq,
+            ack_notify,
+            _guard: guard,
+        }
+    }
+
+    pub fn ack_stream(&self, peer_id: u64, target: &str, seq: u64) {
+        let key = (peer_id, target.trim().to_string());
+        let streams = self.streams.lock().expect("lock poisoned");
+        if let Some(entry) = streams.get(&key) {
+            entry.acked_seq.fetch_max(seq, Ordering::AcqRel);
+            entry.ack_notify.notify_one();
+        }
+    }
+
+    fn wake_target(&self, target: &str) {
+        let target = target.trim();
+        let streams = self.streams.lock().expect("lock poisoned");
+        for ((_, t), entry) in streams.iter() {
+            if t == target {
+                entry.wake.notify_one();
+            }
+        }
     }
 
     fn attach_browser_peer(
@@ -542,10 +732,11 @@ impl ScreenStreamManager {
     }
 
     pub async fn tap(&self, target: &str, x: f64, y: f64) -> Result<(), String> {
+        let started = tokio::time::Instant::now();
         let x = validate_ratio("x", x)?;
         let y = validate_ratio("y", y)?;
         let target_key = target.trim();
-        match ScreenTarget::parse(target_key)? {
+        let result = match ScreenTarget::parse(target_key)? {
             ScreenTarget::Android(serial) => {
                 let (width, height) = match self.frame_size(target_key) {
                     Some(size) => size,
@@ -562,60 +753,102 @@ impl ScreenStreamManager {
                 };
                 let px = normalized_to_pixel(x, width);
                 let py = normalized_to_pixel(y, height);
-                tokio::time::timeout(INPUT_TIMEOUT, android::tap(&serial, px, py))
+                let result = tokio::time::timeout(INPUT_TIMEOUT, android::tap(&serial, px, py))
                     .await
-                    .map_err(|_| format!("Timed out sending tap to {target_key}"))?
+                    .map_err(|_| format!("Timed out sending tap to {target_key}"))?;
+                if result.is_ok() {
+                    self.wake_target(target_key);
+                }
+                result
             }
             ScreenTarget::Browser(tab_id) => {
-                let (peer, temp_client, cdp_attached) = match self.browser_stream(target_key) {
-                    Some((peer, cdp_attached)) => {
-                        // Mark before dispatch so a concurrent stream shutdown
-                        // still detaches CDP.
-                        self.mark_cdp_input(target_key);
-                        (peer, None, cdp_attached)
-                    }
-                    None => {
-                        let client = browser::connect_browser4agent().await?;
-                        let peer = client.peer().clone();
-                        (peer, Some(client), false)
-                    }
-                };
                 let frame_size = self.frame_size(target_key);
-                let cached_viewport = if cdp_attached {
+                let fast_outcome = if let Some(viewport) =
                     frame_size.and_then(|size| self.cached_browser_viewport(target_key, size))
+                {
+                    match tokio::time::timeout(
+                        INPUT_TIMEOUT,
+                        browser::tap_fast(tab_id, x, y, viewport),
+                    )
+                    .await
+                    {
+                        Ok(browser::FastTapResult::Handled) => {
+                            self.wake_target(target_key);
+                            Some(Ok(()))
+                        }
+                        Ok(browser::FastTapResult::Error(err)) => {
+                            self.clear_browser_viewport(target_key);
+                            Some(Err(err))
+                        }
+                        Ok(browser::FastTapResult::Unavailable) => None,
+                        Err(_) => Some(Err(format!("Timed out sending tap to {target_key}"))),
+                    }
                 } else {
                     None
                 };
-                let result = tokio::time::timeout(
-                    INPUT_TIMEOUT,
-                    browser::tap(&peer, tab_id, x, y, cached_viewport),
-                )
-                .await
-                .map_err(|_| format!("Timed out sending tap to {target_key}"))
-                .and_then(|res| res);
-                match &result {
-                    Ok(viewport) => {
-                        if let Some(size) = frame_size {
-                            self.record_browser_viewport(target_key, size, *viewport);
+
+                if let Some(outcome) = fast_outcome {
+                    outcome
+                } else {
+                    let (peer, temp_client, cdp_attached) = match self.browser_stream(target_key) {
+                        Some((peer, cdp_attached)) => {
+                            // Mark before dispatch so a concurrent stream
+                            // shutdown still detaches CDP.
+                            self.mark_cdp_input(target_key);
+                            (peer, None, cdp_attached)
                         }
-                        if !self.mark_cdp_input(target_key) {
-                            browser::detach_cdp(&peer, tab_id).await;
+                        None => {
+                            let client = browser::connect_browser4agent().await?;
+                            let peer = client.peer().clone();
+                            (peer, Some(client), false)
+                        }
+                    };
+                    let cached_viewport = if cdp_attached {
+                        frame_size.and_then(|size| self.cached_browser_viewport(target_key, size))
+                    } else {
+                        None
+                    };
+                    let result = tokio::time::timeout(
+                        INPUT_TIMEOUT,
+                        browser::tap(&peer, tab_id, x, y, cached_viewport),
+                    )
+                    .await
+                    .map_err(|_| format!("Timed out sending tap to {target_key}"))
+                    .and_then(|res| res);
+                    match &result {
+                        Ok(viewport) => {
+                            if let Some(size) = frame_size {
+                                self.record_browser_viewport(target_key, size, *viewport);
+                            }
+                            if !self.mark_cdp_input(target_key) {
+                                browser::detach_cdp(&peer, tab_id).await;
+                                self.clear_browser_viewport(target_key);
+                            } else {
+                                self.wake_target(target_key);
+                            }
+                        }
+                        Err(_) => {
                             self.clear_browser_viewport(target_key);
                         }
                     }
-                    Err(_) => {
-                        self.clear_browser_viewport(target_key);
+                    if let Some(client) = temp_client {
+                        let _ = client.cancel().await;
                     }
+                    result.map(|_| ())
                 }
-                if let Some(client) = temp_client {
-                    let _ = client.cancel().await;
-                }
-                result.map(|_| ())
             }
             ScreenTarget::Ios(_) => {
                 Err("Tap input is not supported for iOS Simulator yet".to_string())
             }
+        };
+        if started.elapsed() > Duration::from_secs(1) {
+            tracing::warn!(
+                "Slow screen tap on {target_key}: {:?} (ok={})",
+                started.elapsed(),
+                result.is_ok()
+            );
         }
+        result
     }
 
     pub async fn start_stream(
@@ -623,68 +856,157 @@ impl ScreenStreamManager {
         peer_id: u64,
         target: &str,
         max_width: Option<u64>,
+        max_height: Option<u64>,
+        flow_control: bool,
         ctx: crate::peer::CallCtx,
     ) -> Result<Value, String> {
+        let dim_cap = if flow_control {
+            2000
+        } else {
+            LEGACY_STREAM_MAX_DIM as u64
+        };
         let max_width = max_width
-            .map(|width| width.clamp(160, 2000) as u32)
+            .map(|width| width.clamp(160, dim_cap) as u32)
             .unwrap_or(DEFAULT_MAX_WIDTH);
+        let max_height = max_height
+            .map(|height| height.clamp(160, dim_cap) as u32)
+            .unwrap_or(max_width);
         let parsed_target = ScreenTarget::parse(target)?;
 
-        // Register before `connect()` so a stop or disconnect arriving while
-        // connecting cancels this stream immediately.
-        let (stream_id, loop_token, cdp_input, _guard) = self.register(peer_id, target);
+        // Register before `connect_stream()` so a stop or disconnect arriving
+        // while connecting cancels this stream immediately.
+        let StreamHandle {
+            id: stream_id,
+            token: loop_token,
+            cdp_input,
+            wake,
+            acked_seq,
+            ack_notify,
+            _guard,
+        } = self.register(peer_id, target);
+        let _display_guard =
+            matches!(parsed_target, ScreenTarget::Browser(_)).then(DisplayAwakeGuard::acquire);
         let mut driver = tokio::select! {
             _ = loop_token.cancelled() => return Ok(json!({ "stopped": true })),
-            res = parsed_target.connect() => res?,
+            res = parsed_target.connect_stream(max_width, max_height) => res?,
         };
         if let Some(browser_peer) = driver.browser_peer() {
             self.attach_browser_peer(peer_id, target, stream_id, browser_peer);
         }
 
         let target_str = target.trim().to_string();
+        let is_push = driver.is_push();
+        let min_frame_duration = driver.min_frame_interval();
         // Opaque per-stream key so Relay coalesces unsent frames without
         // exposing target identifiers (UDID, serial, tab id) in plaintext.
         let replace_key = format!("s:{stream_id}");
         let mut last_hash: Option<u64> = None;
-        let mut last_emitted = tokio::time::Instant::now();
+        let mut sent_seq: u64 = 0;
+        let mut last_emitted = tokio::time::Instant::now() - LEGACY_PUSH_INTERVAL;
         let mut consecutive_errors = 0;
         let mut stream_error = None;
 
         while !loop_token.is_cancelled() {
+            // Apply client flow control (or conservative pacing for clients
+            // that don't send `screen_stream_ack`) before pulling the next
+            // frame. Push drivers keep draining into a 1-slot latest-frame
+            // buffer in the background, so waking up yields the newest frame.
+            if flow_control
+                && sent_seq.saturating_sub(acked_seq.load(Ordering::Acquire))
+                    >= MAX_IN_FLIGHT_FRAMES
+            {
+                let ack_deadline = tokio::time::Instant::now() + FLOW_CONTROL_ACK_TIMEOUT;
+                while !loop_token.is_cancelled()
+                    && sent_seq.saturating_sub(acked_seq.load(Ordering::Acquire))
+                        >= MAX_IN_FLIGHT_FRAMES
+                {
+                    let rem = ack_deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if rem.is_zero() {
+                        break;
+                    }
+                    tokio::select! {
+                        _ = loop_token.cancelled() => break,
+                        _ = ack_notify.notified() => {}
+                        _ = tokio::time::sleep(rem) => break,
+                    }
+                }
+            } else if !flow_control && is_push && last_emitted.elapsed() < LEGACY_PUSH_INTERVAL {
+                let rem = LEGACY_PUSH_INTERVAL - last_emitted.elapsed();
+                tokio::select! {
+                    _ = loop_token.cancelled() => break,
+                    _ = tokio::time::sleep(rem) => {}
+                }
+            }
+            if loop_token.is_cancelled() {
+                break;
+            }
+
             let frame_start = tokio::time::Instant::now();
-            let capture_res = tokio::select! {
-                _ = loop_token.cancelled() => break,
-                res = tokio::time::timeout(CAPTURE_TIMEOUT, driver.capture()) => match res {
-                    Ok(inner) => inner,
-                    Err(_) => Err(format!("Timed out capturing {target_str}")),
-                },
+            let capture_res = if is_push {
+                let next_fut = driver.capture();
+                tokio::pin!(next_fut);
+                let mut outcome = None;
+                loop {
+                    tokio::select! {
+                        _ = loop_token.cancelled() => break,
+                        res = &mut next_fut => {
+                            outcome = Some(res);
+                            break;
+                        }
+                        _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => {
+                            ctx.emit(json!({ "keepalive": true }));
+                            last_emitted = tokio::time::Instant::now();
+                        }
+                    }
+                }
+                match outcome {
+                    Some(res) => res,
+                    None => break,
+                }
+            } else {
+                tokio::select! {
+                    _ = loop_token.cancelled() => break,
+                    res = tokio::time::timeout(CAPTURE_TIMEOUT, driver.capture()) => match res {
+                        Ok(inner) => inner,
+                        Err(_) => Err(format!("Timed out capturing {target_str}")),
+                    },
+                }
             };
 
             match capture_res {
                 Ok(captured) => {
                     consecutive_errors = 0;
-                    let current_hash = hash_bytes(captured.raw_bytes());
-                    if last_hash == Some(current_hash) {
-                        // Screen unchanged: zero-bandwidth static detection,
-                        // with a periodic lightweight keepalive so the client's
-                        // inactivity timer does not expire on idle screens.
-                        if last_emitted.elapsed() >= KEEPALIVE_INTERVAL {
-                            ctx.emit(json!({ "keepalive": true }));
-                            last_emitted = tokio::time::Instant::now();
+                    if !is_push {
+                        let current_hash = hash_bytes(captured.raw_bytes());
+                        if last_hash == Some(current_hash) {
+                            // Screen unchanged: zero-bandwidth static
+                            // detection, with a periodic lightweight keepalive
+                            // so the client's inactivity timer does not expire
+                            // on idle screens.
+                            if last_emitted.elapsed() >= KEEPALIVE_INTERVAL {
+                                ctx.emit(json!({ "keepalive": true }));
+                                last_emitted = tokio::time::Instant::now();
+                            }
+                            let idle_sleep = min_frame_duration.max(Duration::from_millis(50));
+                            tokio::select! {
+                                _ = loop_token.cancelled() => break,
+                                _ = wake.notified() => {}
+                                _ = tokio::time::sleep(idle_sleep) => {}
+                            }
+                            continue;
                         }
-                        tokio::select! {
-                            _ = loop_token.cancelled() => break,
-                            _ = tokio::time::sleep(Duration::from_millis(50)) => {}
-                        }
-                        continue;
+                        last_hash = Some(current_hash);
                     }
-                    last_hash = Some(current_hash);
 
-                    let processed = tokio::select! {
-                        _ = loop_token.cancelled() => break,
-                        res = tokio::task::spawn_blocking(move || {
-                            process_captured(captured, max_width)
-                        }) => res,
+                    let css_viewport = captured.css_viewport();
+                    let processed = match try_passthrough_jpeg(captured, max_width) {
+                        PassthroughOutcome::Ready(res) => Ok(res),
+                        PassthroughOutcome::NeedsProcessing(captured) => tokio::select! {
+                            _ = loop_token.cancelled() => break,
+                            res = tokio::task::spawn_blocking(move || {
+                                process_captured(captured, max_width, STREAM_JPEG_QUALITY)
+                            }) => res,
+                        },
                     };
 
                     if loop_token.is_cancelled() {
@@ -692,12 +1014,20 @@ impl ScreenStreamManager {
                     }
 
                     match processed {
-                        Ok(Ok((info, bytes))) => {
+                        Ok(Ok((mut info, bytes))) => {
                             if let (Some(w), Some(h)) = (
                                 info.get("width").and_then(Value::as_u64),
                                 info.get("height").and_then(Value::as_u64),
                             ) {
-                                self.record_frame_size(&target_str, w as u32, h as u32);
+                                let size = (w as u32, h as u32);
+                                self.record_frame_size(&target_str, size.0, size.1);
+                                if let Some(viewport) = css_viewport {
+                                    self.record_browser_viewport(&target_str, size, viewport);
+                                }
+                            }
+                            sent_seq += 1;
+                            if let Value::Object(ref mut map) = info {
+                                map.insert("seq".to_string(), json!(sent_seq));
                             }
                             ctx.emit_with_bytes(info, bytes, Some(replace_key.clone()));
                             last_emitted = tokio::time::Instant::now();
@@ -712,17 +1042,24 @@ impl ScreenStreamManager {
                         }
                     }
 
-                    // Pace active frames up to ~30 FPS without extra latency.
-                    let elapsed = frame_start.elapsed();
-                    let min_frame_duration = Duration::from_millis(33);
-                    if elapsed < min_frame_duration {
-                        tokio::select! {
-                            _ = loop_token.cancelled() => break,
-                            _ = tokio::time::sleep(min_frame_duration - elapsed) => {}
+                    if !is_push {
+                        // Pace active frames up to target FPS without extra
+                        // latency.
+                        let elapsed = frame_start.elapsed();
+                        if elapsed < min_frame_duration {
+                            tokio::select! {
+                                _ = loop_token.cancelled() => break,
+                                _ = wake.notified() => {}
+                                _ = tokio::time::sleep(min_frame_duration - elapsed) => {}
+                            }
                         }
                     }
                 }
                 Err(err) => {
+                    if is_push {
+                        stream_error = Some(err);
+                        break;
+                    }
                     consecutive_errors += 1;
                     tracing::debug!("Screen capture error for {target_str}: {err}");
                     if consecutive_errors >= 5 {
@@ -829,8 +1166,14 @@ mod tests {
         let frame = json!({ "kind": "phone", "cornerRadius": 48 });
 
         let (info, output) = process_captured(
-            Captured::Frame(jpeg.clone(), frame.clone(), ImageFormat::Jpeg),
+            Captured::Frame {
+                bytes: jpeg.clone(),
+                frame: frame.clone(),
+                format: ImageFormat::Jpeg,
+                css_viewport: None,
+            },
             DEFAULT_MAX_WIDTH,
+            JPEG_QUALITY,
         )
         .unwrap();
 
@@ -849,8 +1192,17 @@ mod tests {
             .unwrap();
         let frame = json!({ "kind": "browser", "title": "t", "url": "https://a", "mobile": false });
 
-        let (info, output) =
-            process_captured(Captured::Frame(jpeg, frame.clone(), ImageFormat::Jpeg), 160).unwrap();
+        let (info, output) = process_captured(
+            Captured::Frame {
+                bytes: jpeg,
+                frame: frame.clone(),
+                format: ImageFormat::Jpeg,
+                css_viewport: None,
+            },
+            160,
+            STREAM_JPEG_QUALITY,
+        )
+        .unwrap();
 
         assert_eq!(info["width"], 320);
         assert_eq!(info["height"], 160);
@@ -864,11 +1216,11 @@ mod tests {
     #[tokio::test]
     async fn screen_stream_manager_cancels_active_stream() {
         let manager = ScreenStreamManager::default();
-        let (_id, token, _cdp, _guard) = manager.register(1, "test:target");
+        let handle = manager.register(1, "test:target");
 
-        assert!(!token.is_cancelled());
+        assert!(!handle.token.is_cancelled());
         manager.stop_stream(1, "test:target");
-        assert!(token.is_cancelled());
+        assert!(handle.token.is_cancelled());
         assert!(
             !manager
                 .streams
@@ -881,15 +1233,15 @@ mod tests {
     #[tokio::test]
     async fn replacing_stream_does_not_let_old_guard_cancel_new_stream() {
         let manager = ScreenStreamManager::default();
-        let (_id_a, token_a, _cdp_a, guard_a) = manager.register(1, "test:target");
-        let (_id_b, token_b, _cdp_b, _guard_b) = manager.register(1, "test:target");
+        let handle_a = manager.register(1, "test:target");
+        let handle_b = manager.register(1, "test:target");
 
-        assert!(token_a.is_cancelled());
-        assert!(!token_b.is_cancelled());
+        assert!(handle_a.token.is_cancelled());
+        assert!(!handle_b.token.is_cancelled());
 
-        drop(guard_a);
+        drop(handle_a);
 
-        assert!(!token_b.is_cancelled());
+        assert!(!handle_b.token.is_cancelled());
         assert!(
             manager
                 .streams
@@ -902,17 +1254,17 @@ mod tests {
     #[tokio::test]
     async fn stop_peer_and_stop_all_isolate_streams_by_peer() {
         let manager = ScreenStreamManager::default();
-        let (_id1, token1, _c1, _g1) = manager.register(1, "ios:booted");
-        let (_id2, token2, _c2, _g2) = manager.register(1, "browser:1");
-        let (_id3, token3, _c3, _g3) = manager.register(2, "ios:booted");
+        let h1 = manager.register(1, "ios:booted");
+        let h2 = manager.register(1, "browser:1");
+        let h3 = manager.register(2, "ios:booted");
 
         manager.stop_peer(1);
-        assert!(token1.is_cancelled());
-        assert!(token2.is_cancelled());
-        assert!(!token3.is_cancelled());
+        assert!(h1.token.is_cancelled());
+        assert!(h2.token.is_cancelled());
+        assert!(!h3.token.is_cancelled());
 
         manager.stop_all();
-        assert!(token3.is_cancelled());
+        assert!(h3.token.is_cancelled());
         assert!(manager.streams.lock().unwrap().is_empty());
     }
 
@@ -944,15 +1296,15 @@ mod tests {
         let manager = ScreenStreamManager::default();
         assert!(!manager.mark_cdp_input("browser:7"));
 
-        let (id1, _t1, cdp1, _g1) = manager.register(1, "browser:7");
-        let (_id2, _t2, cdp2, _g2) = manager.register(2, "browser:7");
+        let h1 = manager.register(1, "browser:7");
+        let h2 = manager.register(2, "browser:7");
         assert!(manager.mark_cdp_input("browser:7"));
-        assert!(cdp1.load(Ordering::Relaxed));
-        assert!(cdp2.load(Ordering::Relaxed));
-        assert!(manager.has_other_stream(1, "browser:7", id1));
+        assert!(h1.cdp_input.load(Ordering::Relaxed));
+        assert!(h2.cdp_input.load(Ordering::Relaxed));
+        assert!(manager.has_other_stream(1, "browser:7", h1.id));
 
         manager.stop_stream(2, "browser:7");
-        assert!(!manager.has_other_stream(1, "browser:7", id1));
+        assert!(!manager.has_other_stream(1, "browser:7", h1.id));
     }
 
     #[test]
@@ -972,6 +1324,7 @@ mod tests {
                 frame: frame.clone(),
             },
             160,
+            STREAM_JPEG_QUALITY,
         )
         .unwrap();
 

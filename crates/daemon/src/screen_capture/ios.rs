@@ -107,7 +107,12 @@ async fn capture_ios_jpeg(udid: &str, frame: Value) -> Result<Captured, String> 
         return Err("iOS Simulator is only available on macOS".into());
     }
     let jpeg = simctl_screenshot(udid, "jpeg", "black").await?;
-    Ok(Captured::Frame(jpeg, frame, ImageFormat::Jpeg))
+    Ok(Captured::Frame {
+        bytes: jpeg,
+        frame,
+        format: ImageFormat::Jpeg,
+        css_viewport: None,
+    })
 }
 
 async fn simctl_screenshot(udid: &str, format: &str, mask: &str) -> Result<Vec<u8>, String> {

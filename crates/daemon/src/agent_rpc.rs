@@ -462,7 +462,23 @@ impl AgentService {
             async move {
                 let target = required_str(&params, "target", "screen_stream")?;
                 let max_width = params.get("maxWidth").and_then(Value::as_u64);
-                mgr.start_stream(peer_id, target, max_width, ctx).await
+                let max_height = params.get("maxHeight").and_then(Value::as_u64);
+                let flow_control = params
+                    .get("flowControl")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                mgr.start_stream(peer_id, target, max_width, max_height, flow_control, ctx)
+                    .await
+            }
+        });
+
+        let ack_mgr = self.screen_streams.clone();
+        peer.on_notify("screen_stream_ack", move |params| {
+            if let (Some(target), Some(seq)) = (
+                params.get("target").and_then(Value::as_str),
+                params.get("seq").and_then(Value::as_u64),
+            ) {
+                ack_mgr.ack_stream(peer_id, target, seq);
             }
         });
 

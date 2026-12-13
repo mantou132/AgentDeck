@@ -390,15 +390,20 @@ export class AgentApi {
   streamScreen = (
     target: string,
     maxWidth: number,
-    onFrame: (frame: ScreenCapture & { data: Uint8Array<ArrayBuffer> }) => void,
+    onFrame: (frame: ScreenCapture & { data: Uint8Array<ArrayBuffer>; seq?: number }) => void,
     callId?: string,
+    maxHeight?: number,
   ) =>
     this.#peer.call<void>(
       'screen_stream',
-      { target, maxWidth },
+      { target, maxWidth, ...(maxHeight ? { maxHeight } : {}), flowControl: true },
       (event) => {
         if ((event as { keepalive?: boolean } | null)?.keepalive) return;
-        onFrame(event as ScreenCapture & { data: Uint8Array<ArrayBuffer> });
+        const frame = event as ScreenCapture & { data: Uint8Array<ArrayBuffer>; seq?: number };
+        if (typeof frame.seq === 'number') {
+          this.#peer.notify('screen_stream_ack', { target, seq: frame.seq }, true);
+        }
+        onFrame(frame);
       },
       { timeoutMs: 30_000, timeoutMessage: i18n.get('screen.timeout'), ephemeral: true },
       callId,
