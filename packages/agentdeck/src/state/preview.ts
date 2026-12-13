@@ -4,13 +4,16 @@ import { i18n } from 'src/i18n';
 import { getMimeType } from 'src/lib/file-preview';
 import { serve } from 'src/lib/js-protocol';
 import { escapeHtml } from 'src/lib/markdown';
-import { PREVIEW_SCHEME, previewSupported, resolvePreviewPath } from 'src/lib/preview';
+import { PREVIEW_READY_MESSAGE, PREVIEW_SCHEME, previewSupported, resolvePreviewPath } from 'src/lib/preview';
 import { RangeChunkCache } from 'src/lib/range-cache';
 import { getSafeAreaScript } from 'src/lib/safe-area';
 import { agentdeckStore, isConnecting, waitForReconnect } from 'src/state/store';
 
+const READY_SCRIPT = `addEventListener('DOMContentLoaded',()=>parent.postMessage({type:${JSON.stringify(PREVIEW_READY_MESSAGE)}},'*'));`;
+
 // A body with a content type lets the frame finish loading; WebKit never fires `load` for an untyped empty 404.
 const errorPage = (detail: string) => `<!doctype html>
+<script>${READY_SCRIPT}</script>
 <meta name="viewport" content="width=device-width">
 <meta name="color-scheme" content="light dark">
 <style>body { font-family: system-ui; padding: 1rem; } pre { white-space: pre-wrap; word-break: break-all; }</style>
@@ -18,10 +21,10 @@ const errorPage = (detail: string) => `<!doctype html>
 <pre>${escapeHtml(detail)}</pre>`;
 
 // After the doctype so the page stays in standards mode.
-const injectSafeArea = (data: Uint8Array) => {
+const injectPreviewScript = (data: Uint8Array) => {
   const page = new TextDecoder().decode(data);
   const at = page.match(/^\s*<!doctype[^>]*>/i)?.[0].length || 0;
-  return `${page.slice(0, at)}<script>${getSafeAreaScript()}</script>${page.slice(at)}`;
+  return `${page.slice(0, at)}<script>${getSafeAreaScript()}${READY_SCRIPT}</script>${page.slice(at)}`;
 };
 
 // Android's WebView gives up on a protocol request after 30 s (wry's `MAIN_PIPE_TIMEOUT * 3`), so a wait stays below it.
@@ -73,7 +76,7 @@ export const startPreviewServer = async () => {
     try {
       if (!path) throw new Error(url);
       const { data, size } = range ? await rangeCache.read(path, range.offset, range.length) : await readHostFile(path);
-      const body = safeArea && !range && /\.html?$/i.test(path) ? injectSafeArea(data) : data;
+      const body = safeArea && !range && /\.html?$/i.test(path) ? injectPreviewScript(data) : data;
       return { body, size, contentType: getMimeType(path) || undefined };
     } catch (error) {
       console.warn('Preview request failed:', url, agentdeckStore.connection, error);

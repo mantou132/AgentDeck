@@ -13,7 +13,7 @@ import { i18n } from 'src/i18n';
 import { getMimeType } from 'src/lib/file-preview';
 import { parseMessageLink } from 'src/lib/links';
 import { getBaseName } from 'src/lib/path';
-import { toPreviewUrl } from 'src/lib/preview';
+import { PREVIEW_READY_MESSAGE, toPreviewUrl } from 'src/lib/preview';
 import type { AgentDeckSessionPageElement } from 'src/pages/session';
 import { isSplitView } from 'src/state/layout';
 import { icons } from 'src/styles/icons';
@@ -93,7 +93,25 @@ export const shareHostFile = async (path: string, cwd?: string) => {
   }
 };
 
+const showPreviewLoading = () => {
+  const closeToast = Toast.open({ type: 'loading', content: i18n.get('file.opening'), duration: 20_000 });
+  const controller = new AbortController();
+  const done = () => {
+    controller.abort();
+    closeToast();
+  };
+  window.addEventListener(
+    'message',
+    (event) => {
+      if (event.data?.type === PREVIEW_READY_MESSAGE) done();
+    },
+    { signal: controller.signal },
+  );
+  return done;
+};
+
 export const openPreview = (path: string, { edgeToEdge, headerless, stack }: PreviewOptions = {}) => {
+  const closeLoading = headerless ? showPreviewLoading() : undefined;
   const result = Browser.open({
     src: toPreviewUrl(path, edgeToEdge || headerless),
     floatheader: edgeToEdge,
@@ -115,6 +133,7 @@ export const openPreview = (path: string, { edgeToEdge, headerless, stack }: Pre
       },
     ],
   });
+  if (closeLoading) result.finally(closeLoading);
   return result;
 };
 

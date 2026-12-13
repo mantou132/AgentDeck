@@ -2,6 +2,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { protocolUrl } from 'src/lib/js-protocol';
 
 export const PREVIEW_SCHEME = 'agentdeck-preview';
+export const PREVIEW_READY_MESSAGE = 'agentdeck-preview-ready';
 
 /** Only the App registers the `agentdeck-preview` protocol serving host files. */
 export const previewSupported = isTauri();
