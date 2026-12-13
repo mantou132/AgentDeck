@@ -11,6 +11,7 @@
 monorepo（pnpm workspace + Cargo workspace）：
 
 - `packages/agentdeck/`：客户端前端、移动端适配与本地持久化，见 [CLAUDE.md](packages/agentdeck/CLAUDE.md)。
+- `packages/gem-genui/`：可独立发布的 Gem 流式 Generative UI 核心库与 Tap UI 适配层（`@mantou/gem-genui`，零 `<script>`、无沙箱）。
 - `packages/extension/`：浏览器扩展（Chrome & Firefox），见 [CLAUDE.md](packages/extension/CLAUDE.md)。
 - `packages/website/`：官网（`https://agentdeck.xianqiao.wang`），Gemkit，中英双语，见 [CLAUDE.md](packages/website/CLAUDE.md)。
 - `crates/daemon/`：后台守护服务 `agentdeckd`（CLI、存储布局、Relay 配置、防睡眠、重置），见 [CLAUDE.md](crates/daemon/CLAUDE.md)。

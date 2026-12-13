@@ -1,0 +1,72 @@
+{
+  "name": "@mantou/gem-genui",
+  "version": "0.1.0",
+  "description": "Streaming Generative UI runtime and Tap UI element adapters built on Gem custom elements — zero <script>, zero sandbox.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./core": "./src/core/index.ts",
+    "./tap": "./src/tap/index.ts",
+    "./prompt": "./src/prompt/index.ts"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./core": {
+        "types": "./dist/core/index.d.ts",
+        "import": "./dist/core/index.js"
+      },
+      "./tap": {
+        "types": "./dist/tap/index.d.ts",
+        "import": "./dist/tap/index.js"
+      },
+      "./prompt": {
+        "types": "./dist/prompt/index.d.ts",
+        "import": "./dist/prompt/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "gen:prompt": "node scripts/gen-prompt.mjs",
+    "prebuild": "pnpm run gen:prompt",
+    "prepublishOnly": "pnpm run build",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --test --test-timeout=30000 test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@mantou/gem": "^2.3.0",
+    "@mantou/tap-ui": "^0.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@mantou/tap-ui": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@mantou/gem": "^2.3.4",
+    "@mantou/tap-ui": "^0.2.4",
+    "gem-analyzer": "^2.3.4"
+  },
+  "keywords": [
+    "gem",
+    "genui",
+    "generative-ui",
+    "web-components",
+    "custom-elements",
+    "streaming-ui",
+    "tap-ui"
+  ],
+  "license": "MIT"
+}

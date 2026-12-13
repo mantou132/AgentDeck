@@ -17,7 +17,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 - **跨端类型**：`src/bindings/` 由 daemon 用 `ts-rs` 生成（`cargo test -p agentdeck-daemon export_bindings`），已从 Biome 排除，不要手改；改 wire 类型先改 Rust 再重新生成。
 - **连接与推送**：优先用 Relay presence 判断 host 在线状态（无 presence 时退回 `host_reconnected`）；自动重连期间不报连接/列表错误。`config.ts` 的 `MIN_DAEMON_VERSION` 只在需要 App 与 daemon 一起升级时调高。推送由 `@mantou/tauri-plugin-fcm` 暂存点击 `data`（经 `takeOpenedNotification` 取走），前台按当前打开会话过滤，点击支持自动切换到已知 host 与 agent。
 - **渲染能力与 Skill**：`agentdeck-*` 代码块由 `lib/markdown.ts` 渲染；skill 源码在 `skills/<组>/<能力>/`（`_shared/deck/` 供课件/演讲模板共用；`app` 有 `template`（工具）与 `template-game`（全屏游戏）两套模板），构建时打成独立 `dist/skills.json`（随热更新发布，dev 改 skill 需重启），attach 时按内容哈希按需 `skills_install`。
-  - `agentdeck-widget`（`elements/widget.ts`）：视为可信输出，用 shadow root 隔离样式、`new Function` 执行（不用 iframe）；`agentdeck.send()` 需用户激活且仅对最新回复生效。
+  - 生成式 UI（`<gen-surface>`）：Agent 直接在 Markdown 回复中输出 `<gen-surface>...</gen-surface>`（由 `@mantou/gem-genui` 提供，无需代码块围栏、无 `<script>`、无沙箱），边输出边原生流式渲染；`session-timeline.ts` 监听 `gen-action` 转发 `send`，需用户激活且仅对最新回复生效。
   - 预览协议（`lib/js-protocol.ts`、`state/preview.ts`）：通过 `file_read` raw 提供主机文件（媒体 Range 走 `lib/range-cache.ts` 分块缓存；Android IPC 前转 base64 以免字节被序列化成数字数组）；失败必须返回带正文的 404 HTML（WebKit 对空 404 不触发 iframe `load`）。`edge-to-edge` / `headerless` 预览在 doctype 后内联安全区脚本（`lib/safe-area.ts`）。
   - 保存的小应用（`agentdeck-app` 协议，`state/saved-apps.ts`）：打开时主窗口导航过去（iOS 重启会清空跨域 iframe 存储），请求 `/__agentdeck/exit` 返回；支持经官网 `/api/share` 预签名 S3 分享与导入。
 - **地图**（`elements/map.ts`、`lib/map.ts`）：国内走高德（官网 `/api/amap/*`，全链路 GCJ-02），海外走 Apple Maps（官网 `/map` 与 `/api/map-snapshot`），不可用时降级 MapLibre + OSM（`tauri://` 下需显式设 worker 地址）。

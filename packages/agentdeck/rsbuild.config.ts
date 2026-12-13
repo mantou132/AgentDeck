@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { formatElementsMarkdown } from '@mantou/gem-genui/prompt';
 import { defineConfig, type RsbuildPlugin } from '@rsbuild/core';
 import unpluginGem from 'unplugin-gem/rspack';
 
@@ -22,7 +23,11 @@ const readSkills = () => {
         if (group === '_shared') return [];
         groups[skill] = group;
         const key = [skill, ...rest].join('/').replace(/\.tmpl$/, '');
-        return [[key, readFileSync(file, 'utf8')]];
+        let content = readFileSync(file, 'utf8');
+        if (key === 'widget/SKILL.md') {
+          content = content.replace('{{GENUI_COMPONENTS}}', formatElementsMarkdown());
+        }
+        return [[key, content]];
       })
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   );

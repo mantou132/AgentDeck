@@ -17,9 +17,9 @@ import 'src/elements/screen';
 import('@gem-bind/diff2html');
 import('@gem-bind/latex');
 import('@gem-bind/mermaid');
-import('../elements/chart');
-import('../elements/map');
-import('../elements/widget');
+import('@mantou/gem-genui');
+import('src/elements/chart');
+import('src/elements/map');
 
 export const escapeHtml = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -94,11 +94,47 @@ const hostImagePath = (src: string, baseDir?: string) => {
   if (baseDir) return `${baseDir.replace(/[\\/]?$/, '/')}${link.path.replace(/^\.[\\/]/, '')}`;
 };
 
+const stripIncompleteTail = (raw: string) => {
+  let html = raw;
+  const commentStart = html.lastIndexOf('<!--');
+  if (commentStart >= 0 && html.indexOf('-->', commentStart + 4) === -1) {
+    html = html.slice(0, commentStart);
+  }
+  const lastOpen = html.lastIndexOf('<');
+  if (lastOpen >= 0 && html.indexOf('>', lastOpen) === -1) {
+    html = html.slice(0, lastOpen);
+  }
+  return html;
+};
+
+/**
+ * Keep `<gen-surface>...</gen-surface>` intact as a single HTML block even across blank lines
+ * or while streaming before the closing tag arrives.
+ */
+const genSurfaceBlock = {
+  name: 'genSurfaceBlock',
+  level: 'block' as const,
+  start(source: string) {
+    const match = /(?:^|\n)[ \t]*<gen-surface\b/i.exec(source);
+    return match ? match.index + (match[0].startsWith('\n') ? 1 : 0) : undefined;
+  },
+  tokenizer(source: string) {
+    const closed = /^[ \t]*<gen-surface\b[\s\S]*?<\/gen-surface>[ \t]*(?:\n|$)/i.exec(source);
+    if (closed) return { type: 'genSurfaceBlock', raw: closed[0], text: closed[0] };
+    if (/^[ \t]*<gen-surface\b/i.test(source)) {
+      return { type: 'genSurfaceBlock', raw: source, text: `${stripIncompleteTail(source)}</gen-surface>` };
+    }
+  },
+  renderer(token: { text: string }) {
+    return `${token.text}\n`;
+  },
+};
+
 const createMarkdownExtensions = (options: MarkdownOptions = {}): MarkedExtension[] => [
   {
     gfm: true,
     breaks: true,
-    extensions: [blockLatex, inlineLatex],
+    extensions: [genSurfaceBlock, blockLatex, inlineLatex],
     renderer: {
       link(token) {
         const label = this.parser.parseInline(token.tokens);
@@ -109,9 +145,6 @@ const createMarkdownExtensions = (options: MarkdownOptions = {}): MarkedExtensio
         const language = languageFromInfo(lang || '');
         const source = escapeHtml(text);
         const closed = isCodeBlockClosed(raw);
-        // Half-written apps cannot run, and their code is not meant to be read.
-        if (language === 'agentdeck-widget')
-          return closed ? `<deck-widget source="${source}"></deck-widget>` : '<deck-widget pending></deck-widget>';
         if (closed && language === 'mermaid')
           return `<gem-bind-mermaid no-controls tabindex="0">${source}</gem-bind-mermaid>`;
         if (closed && language === 'agentdeck-chart') return `<deck-chart source="${source}"></deck-chart>`;
@@ -244,7 +277,7 @@ const baseMarkdownStyle = `
     overflow: hidden;
   }
   pre code { background: none; padding: 0; }
-  deck-foldable, deck-widget { margin: .7rem 0; }
+  deck-foldable, gen-surface { margin: .7rem 0; }
   deck-foldable > :is(pre, tap-code-block) { margin: 0; }
   .table-scroll {
     overflow-x: auto;

@@ -65,17 +65,17 @@ test('agentdeck-speech comments are hidden, even while unclosed', () => {
   assert.equal(html.call({}, { text: '<!-- agentdeck-speech\nTests pass' }), '');
 });
 
-test('agentdeck-widget blocks render as apps once closed and as a placeholder while streaming', () => {
-  const { code } = exports.markdownExtensions()[0].renderer;
-  const text = '<button onclick="go()">Go</button>';
-  assert.equal(
-    code.call({}, { text, lang: 'agentdeck-widget', raw: `\`\`\`agentdeck-widget\n${text}\n\`\`\`` }),
-    '<deck-widget source="&lt;button onclick=&quot;go()&quot;&gt;Go&lt;/button&gt;"></deck-widget>',
-  );
-  assert.equal(
-    code.call({}, { text, lang: 'agentdeck-widget', raw: `\`\`\`agentdeck-widget\n${text}` }),
-    '<deck-widget pending></deck-widget>',
-  );
+test('gen-surface blocks stream inline HTML intact across blank lines and strip incomplete trailing tags', () => {
+  const genSurface = exports.markdownExtensions()[0].extensions.find((ext) => ext.name === 'genSurfaceBlock');
+  const closedInput =
+    '<gen-surface>\n<gen-card>Hi</gen-card>\n\n<gen-var name="x" value="1"></gen-var>\n</gen-surface>\n';
+  const closedToken = genSurface.tokenizer(closedInput);
+  assert.equal(closedToken.raw, closedInput);
+  assert.equal(genSurface.renderer(closedToken), `${closedInput}\n`);
+
+  const streamingInput = '<gen-surface>\n<gen-card><tap-slider name="seats" min="1';
+  const streamingToken = genSurface.tokenizer(streamingInput);
+  assert.equal(streamingToken.text, '<gen-surface>\n<gen-card></gen-surface>');
 });
 
 test('inline LaTeX does not match currency amounts whose closing $ precedes a digit', () => {

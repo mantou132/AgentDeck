@@ -1,6 +1,7 @@
 import { addListener } from '@mantou/gem';
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { repeat } from '@mantou/gem/lib/element';
+import type { GenActionDetail } from '@mantou/gem-genui';
 import type { CalloutItem } from '@mantou/tap-ui/elements/callout';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
@@ -43,6 +44,7 @@ export class DeckSessionTimelineElement extends GemElement {
   /** Selected reply text to send to a session the user picks. */
   @emitter sendTo: Emitter<string>;
   @emitter fork: Emitter<ForkRequest>;
+  @emitter widgetSend: Emitter<string>;
 
   /** User message id → the latest agent message before it, where a fork keeps the history up to. */
   @memo((i) => [i.messages, i.forkable])
@@ -127,11 +129,18 @@ export class DeckSessionTimelineElement extends GemElement {
   };
 
   // A widget's choices answer the reply it sits in; once the user has sent another message, they are out of context.
-  #onWidgetSend = (event: Event, messageId: string) => {
-    const lastUserIndex = this.messages.findLastIndex((message) => 'role' in message && message.role === 'user');
-    if (lastUserIndex < this.messages.findIndex(({ id }) => id === messageId)) return;
+  #onGenAction = (event: CustomEvent<GenActionDetail>, messageId: string) => {
+    const { type, payload } = event.detail || {};
+    if (type !== 'send') return;
     event.stopPropagation();
-    Toast.open('warning', i18n.get('widget.stale'));
+    const value = String(payload ?? '').trim();
+    if (!value || navigator.userActivation?.isActive === false) return;
+    const lastUserIndex = this.messages.findLastIndex((message) => 'role' in message && message.role === 'user');
+    if (lastUserIndex >= this.messages.findIndex(({ id }) => id === messageId)) {
+      Toast.open('warning', i18n.get('widget.stale'));
+      return;
+    }
+    this.widgetSend(value);
   };
 
   #renderTextMessage = (message: TextMessage) => {
@@ -195,7 +204,7 @@ export class DeckSessionTimelineElement extends GemElement {
     return html`
       <article
         @pointerdown=${this.#setSelectionMenu}
-        @widget-send=${(event: Event) => this.#onWidgetSend(event, message.id)}
+        @gen-action=${(event: CustomEvent<GenActionDetail>) => this.#onGenAction(event, message.id)}
         class="mb-4 min-w-0 text-base leading-[1.68] text-text">
         <div v-if=${attachments.length} class="mb-2 flex flex-wrap gap-2">
           ${attachments.map(
