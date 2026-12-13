@@ -4,7 +4,7 @@ mod saved_apps;
 mod share;
 
 /// Serves host files to the preview browser; answered by
-/// `packages/agentdeck/src/agent/preview.ts`.
+/// `packages/agentdeck/src/state/preview.ts`.
 const PREVIEW_SCHEME: &str = "agentdeck-preview";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

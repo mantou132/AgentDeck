@@ -1,10 +1,9 @@
-import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { ElicitationRequest, ElicitationResponse, PermissionRequest, UserInput } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
 import type { Elicitation } from 'src/session/elicitation';
-import { getMessages, getRuntime, isTurnRunning, updateRuntime } from 'src/state/store';
+import { getMessages, getRuntime, isTurnRunning, showErrorToast, updateRuntime } from 'src/state/store';
 
 // Requests waiting for the user (permissions and form elicitations) arrive as broadcast host notifications,
 // are included in `openSession` / `listActiveSessions` snapshots, and are cleared via `agent_user_input_resolved`
@@ -41,7 +40,7 @@ export const resolvePermission = async (sessionId: string, optionId: string | nu
     await agentApi.respondUserInput(request, optionId ? { optionId } : {});
   } catch {
     if (isTurnRunning(sessionId) && !getRuntime(sessionId).permission) setPermission(sessionId, request);
-    Toast.open('error', i18n.get('userInput.failed'));
+    showErrorToast(i18n.get('userInput.failed'));
   }
 };
 
@@ -59,7 +58,7 @@ export const answerElicitation = async (request: ElicitationRequest, response: E
     await agentApi.respondUserInput(request, response);
   } catch {
     setElicitationResponse(request);
-    Toast.open('error', i18n.get('userInput.failed'));
+    showErrorToast(i18n.get('userInput.failed'));
   }
 };
 

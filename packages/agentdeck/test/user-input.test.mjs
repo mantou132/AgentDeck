@@ -239,3 +239,50 @@ for (const [method, params, read] of [
     assert.equal(read(fresh.app).requestId, params.requestId);
   });
 }
+
+test('a permission answer tapped while reconnecting waits for the host instead of failing', async () => {
+  const f = await running();
+  f.deliver({ method: 'agent_permission_request', peerId: 1, params: permissionRequest() });
+  await tick();
+
+  f.sockets.at(-1).close();
+  await tick();
+  assert.equal(f.app.agentdeckStore.connection, 'reconnecting');
+
+  const resolving = f.app.resolvePermission('s1', 'allow');
+  await tick();
+  assert.equal(f.requests.filter((r) => r.payload.method === 'agent_user_input_respond').length, 0);
+
+  await f.advance(2000);
+  f.sockets.at(-1).open();
+  await f.settleHost();
+
+  const respond = f.requests.findLast((r) => r.payload.method === 'agent_user_input_respond');
+  assert.ok(respond, 'sent after reconnecting');
+  f.reply(respond, {});
+  await resolving;
+  assert.equal(f.app.getRuntime('s1').permission, undefined);
+});
+
+test('a permission answer does not time out while the app is hidden and resolves after resuming', async () => {
+  const f = await running();
+  f.deliver({ method: 'agent_permission_request', peerId: 1, params: permissionRequest() });
+  await tick();
+
+  const resolving = f.app.resolvePermission('s1', 'allow');
+  await tick();
+  const respond = f.requests.findLast((r) => r.payload.method === 'agent_user_input_respond');
+  assert.ok(respond);
+
+  f.document.visibilityState = 'hidden';
+  f.document.dispatchEvent(new Event('visibilitychange'));
+  await f.advance(60_000);
+  assert.equal(f.app.getRuntime('s1').permission, undefined, 'still pending while backgrounded');
+
+  f.document.visibilityState = 'visible';
+  f.document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  f.reply(respond, {});
+  await resolving;
+  assert.equal(f.app.getRuntime('s1').permission, undefined);
+});

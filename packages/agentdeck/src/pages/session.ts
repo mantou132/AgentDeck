@@ -4,7 +4,6 @@ import type { EndEventDetail } from '@mantou/tap-ui/elements/gesture';
 import type { TapPageElement } from '@mantou/tap-ui/elements/page';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
-import { suppressSessionPush } from 'src/agent/push';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
 import { HOME_SHORTCUT_SKILLS, SUPPORTED_SKILLS } from 'src/config';
@@ -24,6 +23,7 @@ import type { DeckSession } from 'src/session/types';
 import { setSkillEnabled } from 'src/state/app';
 import { startAgentLogin } from 'src/state/auth';
 import { layoutStore } from 'src/state/layout';
+import { suppressSessionPush } from 'src/state/push';
 import {
   cancelTurn,
   closeSession,
@@ -51,6 +51,7 @@ import {
   isTurnRunning,
   messagesStore,
   sessionsStore,
+  showErrorToast,
   updateRuntime,
 } from 'src/state/store';
 import { saveTaskFromSession, type TaskDraft } from 'src/state/tasks';
@@ -287,7 +288,7 @@ export class AgentDeckSessionPageElement extends GemElement {
     const session = getSession(this.sessionId);
     if (!session || session.pendingCreation) return;
     const { connection } = agentdeckStore;
-    if (connection !== 'connected') {
+    if (connection !== 'connected' && !isConnecting()) {
       Toast.open('warning', getConnectionLabel(connection));
       return;
     }
@@ -295,7 +296,7 @@ export class AgentDeckSessionPageElement extends GemElement {
       const result = await saveTaskFromSession(session, detail);
       Toast.open('success', i18n.get(result === 'created' ? 'task.created' : 'task.updated'));
     } catch (error) {
-      Toast.open('error', error instanceof Error ? error.message : i18n.get('task.actionFailed'));
+      showErrorToast(error instanceof Error ? error.message : i18n.get('task.actionFailed'));
     }
   };
 

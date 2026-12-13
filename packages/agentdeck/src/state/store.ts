@@ -1,3 +1,5 @@
+import { connect } from '@mantou/gem';
+import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { AgentStatus, AuthMethodInfo, PermissionRequest } from 'src/agent/api';
 import type { ConnectionState } from 'src/agent/transport';
 import {
@@ -100,6 +102,25 @@ const getPairing = (relayId: string) => agentdeckStore.pairingHistory.find((item
 
 /** Automatic reconnection in progress; errors raised meanwhile are cleared once connected. */
 export const isConnecting = () => ['connecting', 'reconnecting', 'attaching'].includes(agentdeckStore.connection);
+
+/** Resolves once automatic reconnection ends (connected or failed), or after `timeoutMs`. */
+export const waitForReconnect = (timeoutMs = 20_000) =>
+  new Promise<void>((resolve) => {
+    if (!isConnecting()) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      disconnect();
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    const disconnect = connect(agentdeckStore, () => !isConnecting() && done());
+  });
+
+/** Suppresses transient error toasts while the app is backgrounded or automatically reconnecting. */
+export const showErrorToast = (message: string) => {
+  if (isConnecting() || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+  Toast.open('error', message);
+};
 
 /** Home directory of the current host, remembered from its last handshake. */
 export const hostHome = () => getPairing(agentdeckStore.settings.relayId)?.home;

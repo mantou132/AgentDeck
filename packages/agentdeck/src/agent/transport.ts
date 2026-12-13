@@ -16,6 +16,7 @@ import { i18n } from 'src/i18n';
 
 /** Sent before the host counts as connected. */
 const HANDSHAKE_METHODS = new Set(['peer_attach', 'skills_install']);
+const CONNECTING_STATES = new Set<ConnectionState>(['connecting', 'reconnecting', 'attaching']);
 const ATTACH_RETRY_MIN_MS = 3_000;
 const ATTACH_RETRY_MAX_MS = 30_000;
 const ATTACH_RETRY_MAX_WITHOUT_PRESENCE = 3;
@@ -338,10 +339,23 @@ class AgentTransport {
   #attachRetryDelay = ATTACH_RETRY_MIN_MS;
   #attachRetryAttempts = 0;
   #unbindResume: (() => void) | undefined;
+  #connectionWaiters = new Set<() => void>();
 
   constructor() {
     this.agentApi = new AgentApi(
       async (message) => {
+        if (
+          message.method &&
+          !HANDSHAKE_METHODS.has(message.method) &&
+          !message.ephemeral &&
+          CONNECTING_STATES.has(this.#connectionState)
+        ) {
+          await this.#waitForReconnect();
+          if (message.id !== undefined) {
+            if (!this.agentApi.isPending(message.id)) return;
+            this.agentApi.touch(message.id);
+          }
+        }
         const client = this.#relayClient;
         const codec = this.#codec;
         if (!client || !codec) throw new Error(i18n.get('error.relayNotConfigured'));
@@ -406,6 +420,11 @@ class AgentTransport {
     for (const handler of this.#messageHandlers) handler(message);
   }
 
+  #waitForReconnect(): Promise<void> {
+    if (!CONNECTING_STATES.has(this.#connectionState)) return Promise.resolve();
+    return new Promise((resolve) => this.#connectionWaiters.add(resolve));
+  }
+
   #emitConnection(connection: ConnectionState, error = '') {
     this.#connectionState = connection;
     if (connection !== 'unavailable') this.#unavailableReason = undefined;
@@ -422,6 +441,10 @@ class AgentTransport {
       restrictedFeatures: host?.restrictedFeatures,
       skillsReady: host?.skillsReady,
     });
+    if (!CONNECTING_STATES.has(connection) && this.#connectionWaiters.size) {
+      for (const resolve of this.#connectionWaiters) resolve();
+      this.#connectionWaiters.clear();
+    }
   }
 
   #reportReplyFailure() {
@@ -512,8 +535,15 @@ class AgentTransport {
 
   #bindResume() {
     this.#unbindResume?.();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.agentApi.pauseTimers();
+    }
     const onVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') {
+        this.agentApi.pauseTimers();
+      } else if (document.visibilityState === 'visible') {
+        this.agentApi.resumeTimers();
         this.#handleResume();
       }
     };
@@ -712,6 +742,7 @@ class AgentTransport {
     this.hostSession.reset();
     this.#clearAttachRetry(true);
     previous?.close();
+    this.agentApi.resumeTimers();
     this.agentApi.rejectAll(new Error(i18n.get('error.relayClosed')));
     this.#emitConnection('disconnected');
   }

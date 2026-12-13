@@ -137,8 +137,17 @@ export function documentFixture(previous, options = {}) {
     },
     clearTimeout: (id) => timers.delete(id),
     createStore: (initial) => {
-      const state = (patch) => Object.assign(state, patch);
+      const listeners = new Set();
+      const state = (patch) => {
+        Object.assign(state, patch);
+        for (const fn of [...listeners]) fn();
+      };
+      state.__listeners = listeners;
       return Object.assign(state, initial);
+    },
+    connect: (store, fn) => {
+      store.__listeners?.add(fn);
+      return () => store.__listeners?.delete(fn);
     },
   });
   class MockI18n {
@@ -241,6 +250,9 @@ export function documentFixture(previous, options = {}) {
         if (file.endsWith('/@mantou/tap-ui/lib/encode.js') && name === './number') return {};
         if (name === 'relay-client-ts') {
           return load(path.join(root, 'node_modules/relay-client-ts/src/relay-client.ts'));
+        }
+        if (name === '@mantou/gem') {
+          return { connect: context.connect };
         }
         if (name === '@mantou/gem/helper/i18n') {
           return { I18n: MockI18n };

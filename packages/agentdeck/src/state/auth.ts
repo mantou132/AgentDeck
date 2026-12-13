@@ -13,7 +13,7 @@ import {
   openSecretInputSheet,
 } from 'src/state/remote-auth';
 import { getSession, handleAgentLoggedIn } from 'src/state/sessions';
-import { agentdeckStore, hostAgents } from 'src/state/store';
+import { agentdeckStore, hostAgents, isConnecting, showErrorToast } from 'src/state/store';
 
 const DEFAULT_RESUME_PROMPT = 'Authorization completed. Continue with the previous task.';
 
@@ -176,13 +176,13 @@ export const startAgentLogin = async (agent: string, methods: AuthMethodInfo[] =
     await handleAuthState(state);
   } catch (error) {
     closeActiveUi(false);
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('login.failed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('login.failed'));
   }
 };
 
 /** Starts a remote CLI authorization flow when the user taps an `agentdeck-auth` card. */
 export const startToolAuth = async ({ title, command, cwd, resume }: ToolAuthRequest) => {
-  if (agentdeckStore.connection !== 'connected') {
+  if (agentdeckStore.connection !== 'connected' && !isConnecting()) {
     Toast.open('warning', i18n.get('error.remoteNotConnected'));
     return;
   }
@@ -203,6 +203,6 @@ export const startToolAuth = async ({ title, command, cwd, resume }: ToolAuthReq
     await handleAuthState(state);
   } catch (error) {
     closeActiveUi(false);
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('login.failed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('login.failed'));
   }
 };

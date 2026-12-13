@@ -1,7 +1,6 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
-import { invalidatePreviewCache, syncPreviewFile } from 'src/agent/preview';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getCodeLang, getMediaKind, getMimeType, isSmallTextFile, type MediaKind } from 'src/lib/file-preview';
@@ -9,6 +8,7 @@ import { fileViewerMarkdownStyle, unfoldedMarkdownExtensions } from 'src/lib/mar
 import { getBaseName, getDirName } from 'src/lib/path';
 import { previewSupported, toPreviewUrl } from 'src/lib/preview';
 import { openFileBrowser, openMessageLink, shareHostFile } from 'src/navigation';
+import { invalidatePreviewCache, syncPreviewFile } from 'src/state/preview';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
 

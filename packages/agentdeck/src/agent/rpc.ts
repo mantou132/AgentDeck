@@ -53,6 +53,7 @@ export class RpcPeer {
   #pending = new Map<RpcId, PendingCall>();
   #handlers = new Map<string, Handler>();
   #notifyHandlers = new Map<string, Handler>();
+  #timersPaused = false;
 
   constructor(send: (message: RpcMessage) => void | Promise<void>, onTimeout?: (id: RpcId) => void | Promise<void>) {
     this.#send = send;
@@ -79,6 +80,10 @@ export class RpcPeer {
         // Counted from the last frame: a long event stream (e.g. a load replay) keeps the call alive.
         pending.startTimer = () => {
           clearTimeout(pending.timer);
+          if (this.#timersPaused && !pending.ephemeral) {
+            pending.timer = undefined;
+            return;
+          }
           pending.timer = setTimeout(() => {
             if (!this.#takePending(id)) return;
             reject(new Error(options.timeoutMessage));
@@ -102,6 +107,27 @@ export class RpcPeer {
 
   /** Restart a pending call's timeout, e.g. while frames queued ahead of its reply are still arriving. */
   touch = (id: RpcId) => this.#pending.get(id)?.startTimer?.();
+
+  hasPending = (id: RpcId) => this.#pending.has(id);
+
+  /** Suspends reliable call timeouts while the app is hidden so backgrounding does not cause false timeouts on resume. */
+  pauseTimers = () => {
+    this.#timersPaused = true;
+    for (const pending of this.#pending.values()) {
+      if (pending.ephemeral) continue;
+      clearTimeout(pending.timer);
+      pending.timer = undefined;
+    }
+  };
+
+  /** Restarts suspended reliable call timeouts when the app returns to the foreground. */
+  resumeTimers = () => {
+    if (!this.#timersPaused) return;
+    this.#timersPaused = false;
+    for (const pending of this.#pending.values()) {
+      if (!pending.ephemeral) pending.startTimer?.();
+    }
+  };
 
   handle = (method: string, handler: Handler) => this.#handlers.set(method, handler);
 

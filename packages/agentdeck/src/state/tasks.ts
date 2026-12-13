@@ -7,7 +7,7 @@ import { getConfigSelects } from 'src/session/config-options';
 import type { DeckSession } from 'src/session/types';
 import { readCachedTaskRuns, readCachedTasks, writeCachedTaskRuns, writeCachedTasks } from 'src/state/cache';
 import { refreshSessions } from 'src/state/sessions';
-import { agentdeckStore, getRuntime } from 'src/state/store';
+import { agentdeckStore, getRuntime, showErrorToast } from 'src/state/store';
 
 /**
  * Scheduled tasks of the connected host, across all agents; the daemon runs them. Nobody has a turn in a run, and its
@@ -124,7 +124,7 @@ export const resolveTaskPermission = async (request: PermissionRequest, optionId
   try {
     await agentApi.respondUserInput(request, optionId ? { optionId } : {});
   } catch {
-    Toast.open('error', i18n.get('userInput.failed'));
+    showErrorToast(i18n.get('userInput.failed'));
     refreshTasks();
   }
 };
@@ -186,7 +186,7 @@ export const runTaskAction = async (action: () => Promise<unknown>, success?: st
     await action();
     if (success) Toast.open('success', success);
   } catch (error) {
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('task.actionFailed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('task.actionFailed'));
   } finally {
     refreshTasks();
   }

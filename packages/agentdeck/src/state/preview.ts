@@ -7,7 +7,7 @@ import { escapeHtml } from 'src/lib/markdown';
 import { PREVIEW_SCHEME, previewSupported, resolvePreviewPath } from 'src/lib/preview';
 import { RangeChunkCache } from 'src/lib/range-cache';
 import { getSafeAreaScript } from 'src/lib/safe-area';
-import { agentdeckStore, isConnecting } from 'src/state/store';
+import { agentdeckStore, isConnecting, waitForReconnect } from 'src/state/store';
 
 // A body with a content type lets the frame finish loading; WebKit never fires `load` for an untyped empty 404.
 const errorPage = (detail: string) => `<!doctype html>
@@ -27,19 +27,6 @@ const injectSafeArea = (data: Uint8Array) => {
 // Android's WebView gives up on a protocol request after 30 s (wry's `MAIN_PIPE_TIMEOUT * 3`), so a wait stays below it.
 const RECONNECT_WAIT_MS = 20_000;
 
-/** Resolves once automatic reconnection ends (connected or failed), or after `RECONNECT_WAIT_MS`. */
-const reconnected = () =>
-  new Promise<void>((resolve) => {
-    if (!isConnecting()) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      disconnect();
-      resolve();
-    };
-    const timer = setTimeout(done, RECONNECT_WAIT_MS);
-    const disconnect = connect(agentdeckStore, () => !isConnecting() && done());
-  });
-
 /**
  * `file_read` is ephemeral: it fails at once while the host is unreachable, and fails when the connection drops
  * since its reply is never replayed (e.g. switching apps mid-load). The request waits out reconnection instead,
@@ -47,13 +34,13 @@ const reconnected = () =>
  */
 const readHostFile = async (path: string, range?: [number, number]) => {
   if (isConnecting()) console.info('Preview read waits for reconnection:', path, agentdeckStore.connection);
-  await reconnected();
+  await waitForReconnect(RECONNECT_WAIT_MS);
   try {
     return await agentApi.readRawFile(path, range);
   } catch (error) {
     if (!isConnecting()) throw error;
     console.warn('Preview read interrupted, retrying after reconnection:', path, error);
-    await reconnected();
+    await waitForReconnect(RECONNECT_WAIT_MS);
     return agentApi.readRawFile(path, range);
   }
 };

@@ -1,13 +1,12 @@
 import { createDecoratorTheme } from '@mantou/gem/helper/theme';
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { AXIS_LOCK_SLOP, type EndEventDetail, type TapGestureElement } from '@mantou/tap-ui/elements/gesture';
-import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { ScreenCapture } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { hapticImpact } from 'src/lib/haptics';
 import { openScreen } from 'src/navigation';
-import { agentdeckStore } from 'src/state/store';
+import { agentdeckStore, showErrorToast } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme, pageStyle } from 'src/styles/theme';
 
@@ -462,7 +461,7 @@ export class DeckScreenPageElement extends GemElement {
     try {
       await agentApi.tapScreen(this.target, evt.detail.x, evt.detail.y);
     } catch (error) {
-      Toast.open('error', errorMessage(error));
+      showErrorToast(errorMessage(error));
     }
   };
 

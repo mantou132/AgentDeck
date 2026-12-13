@@ -40,6 +40,7 @@ import {
   sessionsStore,
   sessionTreeIds,
   setMessages,
+  showErrorToast,
   updateRuntime,
   updateSessionOptions,
 } from 'src/state/store';
@@ -276,7 +277,7 @@ export const cancelSubagent = async (sessionId: string, childSessionId: string) 
   try {
     await cancelTurnPrompt(session, childSessionId);
   } catch (error) {
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('error.cancelTaskFailed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('error.cancelTaskFailed'));
   }
 };
 
@@ -585,7 +586,7 @@ export const deleteSession = async (sessionId: string) => {
     removeSessionLocally(sessionId);
   } catch (error) {
     if (isCurrentHost()) {
-      Toast.open('error', error instanceof Error ? error.message : String(error));
+      showErrorToast(error instanceof Error ? error.message : String(error));
       updateRuntime(sessionId, { deleting: false });
     }
   }
@@ -814,7 +815,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
         try {
           loadedOptions = await applyConfigSelection(session, loadedOptions, getConfigValues(defaults));
         } catch (error) {
-          Toast.open('error', error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
+          showErrorToast(error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
         }
         if (!isCurrent()) return;
       } else {
@@ -1050,7 +1051,7 @@ export const forkSession = async (session: DeckSession, messageId: string): Prom
   try {
     forkedResult = await agentApi.forkSession({ ...session, messageId });
   } catch (error) {
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('error.forkSessionFailed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('error.forkSessionFailed'));
     return null;
   }
   const forked: DeckSession = {
@@ -1140,7 +1141,7 @@ export const cancelTurn = (sessionId: string) => {
     return;
   }
   cancelTurnPrompt(session).catch((error) => {
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('error.cancelTaskFailed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('error.cancelTaskFailed'));
     updateRuntime(sessionId, { running: false });
     finishSessionTree(sessionId);
   });

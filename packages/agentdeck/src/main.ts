@@ -1,9 +1,9 @@
 import { initApp } from '@mantou/tap-ui/helper/webapp';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { startPreviewServer } from 'src/agent/preview';
-import { startPushNotifications } from 'src/agent/push';
 import { startApp } from 'src/state/app';
 import { handleLaunchLink, startDeepLinks } from 'src/state/deep-link';
+import { startPreviewServer } from 'src/state/preview';
+import { startPushNotifications } from 'src/state/push';
 import { startSavedApps } from 'src/state/saved-apps';
 import { startShareTarget } from 'src/state/share';
 

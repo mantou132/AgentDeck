@@ -1,11 +1,10 @@
-import { Toast } from '@mantou/tap-ui/elements/toast';
 import type { AvailableCommand } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
 import { type AgentDefaults, CONFIG_DEFAULTS_KEY, readConfigDefaults } from 'src/config';
 import { i18n } from 'src/i18n';
 import { type ConfigSelect, getConfigSelects, withConfigValue, withCurrentMode } from 'src/session/config-options';
 import type { DeckSession, SessionOptions } from 'src/session/types';
-import { agentdeckStore, getRuntime, updateSessionOptions } from 'src/state/store';
+import { agentdeckStore, getRuntime, showErrorToast, updateSessionOptions } from 'src/state/store';
 
 const saveAgentDefaults = (agent: string, patch: AgentDefaults) => {
   const defaults = readConfigDefaults();
@@ -109,7 +108,7 @@ export const changeSessionConfig = async (
     saveConfigDefaults(session.agent, sessionOptions(sessionId));
     return true;
   } catch (error) {
-    Toast.open('error', error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
+    showErrorToast(error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
     const options = sessionOptions(sessionId);
     // Keep the new selection if another value was chosen in the meantime
     if (getConfigSelects(options).find((item) => item.id === configId)?.currentValue === value) {
