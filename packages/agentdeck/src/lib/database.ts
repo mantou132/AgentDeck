@@ -52,13 +52,16 @@ export const createDatabaseStore = <T>({ name, version, storeName, keyPath }: Da
   };
 
   let pending: Promise<unknown> = Promise.resolve();
-  const transaction = <R>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<R>) => {
+  const transaction = <R = undefined>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => IDBRequest<R> | undefined,
+  ) => {
     const result = pending.then(async () => {
       const db = await open();
       return new Promise<R>((resolve, reject) => {
         const tx = db.transaction(storeName, mode);
         const request = operation(tx.objectStore(storeName));
-        tx.oncomplete = () => resolve(request.result);
+        tx.oncomplete = () => resolve(request?.result as R);
         tx.onabort = () => reject(tx.error);
         tx.onerror = () => reject(tx.error);
       });
@@ -77,6 +80,13 @@ export const createDatabaseStore = <T>({ name, version, storeName, keyPath }: Da
     set: (key: IDBValidKey, value: T) =>
       transaction('readwrite', (store) => (keyPath ? store.put(value) : store.put(value, key))),
     delete: (key: IDBValidKey) => transaction('readwrite', (store) => store.delete(key)),
+    deleteMany: (keys: IDBValidKey[]) =>
+      keys.length
+        ? transaction('readwrite', (store) => {
+            for (const key of keys) store.delete(key);
+            return undefined;
+          })
+        : Promise.resolve(undefined),
     clear: () => transaction('readwrite', (store) => store.clear()),
     // The synchronous updater runs inside the read/write transaction, so another
     // writer cannot slip between the read and the write. Undefined leaves it alone.

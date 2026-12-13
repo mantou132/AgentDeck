@@ -47,6 +47,8 @@ export type SessionRuntime = {
   /** Session held locally: pending creation, created or running on the host, so it is known before the remote list has it. */
   session?: DeckSession;
   load: LoadStatus;
+  /** Hydrated from local IndexedDB cache; messages can render while the remote `openSession` syncs. */
+  cached?: boolean;
   loadToken?: number;
   /** Daemon reports a turn is currently running in this session. */
   running?: boolean;

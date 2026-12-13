@@ -155,15 +155,17 @@ export class AgentDeckSessionPageElement extends GemElement {
   // wait for the list to have it.
   @effect((instance) => [instance.sessionId, agentdeckStore.connection, !!getSession(instance.sessionId)])
   #openSession = () => {
+    const { load, cached } = getRuntime(this.sessionId);
     ensureSessionLoaded(this.sessionId);
-    // Remote load may return midway through the enter animation; delay timeline rendering until animation finishes. Existing in-memory sessions render immediately
-    this.#state({ deferTimeline: getRuntime(this.sessionId).load === 'loading' });
+    // Remote load or IndexedDB cache hydration may return midway through the enter animation; delay timeline rendering until animation finishes. Existing in-memory sessions render immediately.
+    this.#state({ deferTimeline: !cached && (load === 'idle' || load === 'loading') });
   };
 
   get #loading() {
     const { deferTimeline, entered } = this.#state;
-    const { load } = getRuntime(this.sessionId);
-    return load === 'loading' || (load === 'idle' && isConnecting()) || (deferTimeline && !entered);
+    const { load, cached } = getRuntime(this.sessionId);
+    const canLoad = agentdeckStore.connection === 'connected' || isConnecting();
+    return (!cached && (load === 'loading' || (load === 'idle' && canLoad))) || (deferTimeline && !entered);
   }
 
   // After history replay finishes, messages render all at once; jump directly to the bottom without smooth catching-up
@@ -434,11 +436,12 @@ export class AgentDeckSessionPageElement extends GemElement {
     const messages = getMessages(session.sessionId);
     const loading = this.#loading;
     const loaded = runtime.load === 'loaded';
+    const hasSnapshot = loaded || Boolean(runtime.cached);
     const pending = isTurnRunning(session.sessionId);
     const error =
       runtime.error ||
       (isConnecting() ? '' : agentdeckStore.connectionError) ||
-      (!loaded && !loading ? i18n.get('session.notLoaded') : '');
+      (!hasSnapshot && !loading ? i18n.get('session.notLoaded') : '');
     const connected = agentdeckStore.connection === 'connected';
     const isPlayground = agentdeckStore.settings.relayId === PLAYGROUND_RELAY_ID;
     const ready =
@@ -590,7 +593,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             .draftKey=${draftKey(session)}
             config-label=${getConfigLabel(getConfigSelects(runtime.options))}
             @config-open=${() => openSessionConfig(session.sessionId)}
-            .placeholder=${loading ? i18n.get('session.placeholderHistory') : !connected ? getConnectionLabel(agentdeckStore.connection) : ready ? i18n.get(questionPending ? 'session.placeholderQuestion' : 'session.placeholderPrompt') : loaded ? i18n.get('session.placeholderHistory') : i18n.get('session.placeholderLoad')}
+            .placeholder=${loading || runtime.load === 'loading' ? i18n.get('session.placeholderHistory') : !connected ? getConnectionLabel(agentdeckStore.connection) : ready ? i18n.get(questionPending ? 'session.placeholderQuestion' : 'session.placeholderPrompt') : loaded ? i18n.get('session.placeholderHistory') : i18n.get('session.placeholderLoad')}
             .suggestion=${ready ? (runtime.suggestion ?? '') : ''}
             .commands=${agentdeckStore.commandsByAgent[session.agent] ?? []}
             .submit=${this.#send}

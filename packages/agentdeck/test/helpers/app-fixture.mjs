@@ -314,6 +314,7 @@ export function documentFixture(previous, options = {}) {
       'state/config-options',
       'session/config-options',
       'state/app',
+      'state/cache',
       'session/events',
       'session/timeline',
       'attachment/message',

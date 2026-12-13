@@ -1,6 +1,84 @@
 import type { TaskListItem, TaskRun } from 'src/agent/api';
-import { LIST_CACHE_KEY } from 'src/config';
-import type { DeckSession } from 'src/session/types';
+import { DATABASES, LIST_CACHE_KEY } from 'src/config';
+import { createDatabaseStore } from 'src/lib/database';
+import type { ChatMessage, DeckSession, SessionOptions, Subagent } from 'src/session/types';
+
+export type CachedSessionSnapshot = {
+  messages: ChatMessage[];
+  subagents?: Record<string, Subagent>;
+  subagentMessages?: Record<string, ChatMessage[]>;
+  options?: SessionOptions;
+  epoch?: string;
+  lastSeq?: number;
+};
+
+type CachedSessionRecord = CachedSessionSnapshot & {
+  key: string;
+  relayId: string;
+  agent: string;
+  sessionId: string;
+  cachedAt: number;
+};
+
+const MAX_CACHED_SESSIONS = 30;
+const sessionCacheStore = createDatabaseStore<CachedSessionRecord>(DATABASES.sessionCache);
+
+const sessionCacheKey = (relayId: string, agent: string, sessionId: string) => `${relayId}\0${agent}\0${sessionId}`;
+
+export const readCachedSession = async (
+  relayId: string,
+  agent: string,
+  sessionId: string,
+): Promise<CachedSessionSnapshot | undefined> => {
+  if (!relayId || !agent || !sessionId) return undefined;
+  const record = await sessionCacheStore.get(sessionCacheKey(relayId, agent, sessionId));
+  if (!record || !Array.isArray(record.messages)) return undefined;
+  return {
+    messages: record.messages,
+    subagents: record.subagents,
+    subagentMessages: record.subagentMessages,
+    options: record.options,
+    epoch: record.epoch,
+    lastSeq: record.lastSeq,
+  };
+};
+
+let lastCachedAt = 0;
+
+export const writeCachedSession = async (
+  relayId: string,
+  agent: string,
+  sessionId: string,
+  snapshot: CachedSessionSnapshot,
+) => {
+  if (!relayId || !agent || !sessionId) return;
+  const key = sessionCacheKey(relayId, agent, sessionId);
+  const cachedAt = Math.max(Date.now(), lastCachedAt + 1);
+  lastCachedAt = cachedAt;
+  await sessionCacheStore.set(key, { ...snapshot, key, relayId, agent, sessionId, cachedAt });
+  const all = await sessionCacheStore.getAll();
+  if (all.length <= MAX_CACHED_SESSIONS) return;
+  const expired = all
+    .sort((a, b) => b.cachedAt - a.cachedAt)
+    .slice(MAX_CACHED_SESSIONS)
+    .map((record) => record.key);
+  await sessionCacheStore.deleteMany(expired);
+};
+
+export const removeCachedSession = async (relayId: string, agent: string, sessionId: string) => {
+  if (!relayId || !agent || !sessionId) return;
+  await sessionCacheStore.delete(sessionCacheKey(relayId, agent, sessionId));
+};
+
+export const removeHostSessionCache = async (relayId: string) => {
+  if (!relayId) return;
+  const all = await sessionCacheStore.getAll();
+  await sessionCacheStore.deleteMany(all.filter((record) => record.relayId === relayId).map((record) => record.key));
+};
+
+export const clearSessionCache = async () => {
+  await sessionCacheStore.clear();
+};
 
 type HostCache = {
   sessions?: Record<string, DeckSession[]>;

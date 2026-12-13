@@ -18,8 +18,14 @@ import { i18n } from 'src/i18n';
 import { getConfigSelects, getConfigValues } from 'src/session/config-options';
 import { completeThought, finishStreaming, reduceSessionEvent } from 'src/session/events';
 import { getSortedSessionGroups } from 'src/session/groups';
-import type { DeckSession, SessionOptions, Subagent, TextMessage } from 'src/session/types';
-import { readCachedSessions, writeCachedSessions } from 'src/state/cache';
+import type { ChatMessage, DeckSession, SessionOptions, Subagent, TextMessage } from 'src/session/types';
+import {
+  readCachedSession,
+  readCachedSessions,
+  removeCachedSession,
+  writeCachedSession,
+  writeCachedSessions,
+} from 'src/state/cache';
 import {
   applyConfigSelection,
   getConfigDefaults,
@@ -113,11 +119,76 @@ const optimisticMessageIds = new Map<string, Set<string>>();
 const creatingTokens = new Map<string, number>();
 /** Refcount of mounted session pages viewing each session id (used for reconnect resync & unsubscribe). */
 const openPages = new Map<string, number>();
+/** In-flight IndexedDB cache reads keyed by session id, shared by concurrent opens. */
+const hydratingSessions = new Map<string, Promise<boolean>>();
 
 const clearSessionTransient = (sessionId: string) => {
   pendingOpenEvents.delete(sessionId);
   optimisticMessageIds.delete(sessionId);
   creatingTokens.delete(sessionId);
+  hydratingSessions.delete(sessionId);
+};
+
+const sanitizeCachedMessages = (messages: ChatMessage[]) =>
+  finishStreaming(messages.filter((message) => !('failed' in message && message.failed)));
+
+const persistSessionSnapshot = (sessionId: string) => {
+  const relayId = agentdeckStore.settings.relayId;
+  const session = getSession(sessionId);
+  const runtime = getRuntime(sessionId);
+  if (!relayId || !session || session.pendingCreation || runtime.load !== 'loaded') return;
+  const subagents = runtime.subagents;
+  const subagentIds = subagents ? Object.keys(subagents) : [];
+  const subagentMessages = subagentIds.length
+    ? Object.fromEntries(subagentIds.map((id) => [id, sanitizeCachedMessages(getMessages(id))]))
+    : undefined;
+  // Only store `(epoch, lastSeq)` while idle so a restart mid-turn forces a clean full replay instead of splitting a streaming message.
+  const idle = !isTurnRunning(sessionId);
+  writeCachedSession(relayId, session.agent, sessionId, {
+    messages: sanitizeCachedMessages(getMessages(sessionId)),
+    subagents,
+    subagentMessages,
+    options: runtime.options,
+    ...(idle ? { epoch: runtime.epoch, lastSeq: runtime.lastSeq } : {}),
+  }).catch(console.error);
+};
+
+const hydrateSessionCache = (sessionId: string, session: DeckSession): Promise<boolean> => {
+  const runtime = getRuntime(sessionId);
+  if (runtime.load !== 'idle' || runtime.cached) return Promise.resolve(Boolean(runtime.cached));
+  const inflight = hydratingSessions.get(sessionId);
+  if (inflight) return inflight;
+  const relayId = agentdeckStore.settings.relayId;
+  const generation = remoteGeneration;
+  const promise = readCachedSession(relayId, session.agent, sessionId)
+    .then((cached) => {
+      if (!cached || generation !== remoteGeneration) return false;
+      const current = getRuntime(sessionId);
+      if (current.load !== 'idle' || current.cached || getMessages(sessionId).length > 0) return false;
+      setMessages(sessionId, cached.messages);
+      if (cached.subagentMessages) {
+        for (const [childId, messages] of Object.entries(cached.subagentMessages)) {
+          setMessages(childId, messages);
+        }
+      }
+      updateRuntime(sessionId, {
+        cached: true,
+        epoch: cached.epoch,
+        lastSeq: cached.lastSeq,
+        options: cached.options,
+        subagents: cached.subagents,
+      });
+      return true;
+    })
+    .catch((error) => {
+      console.error('Failed to read session cache:', error);
+      return false;
+    })
+    .finally(() => {
+      if (hydratingSessions.get(sessionId) === promise) hydratingSessions.delete(sessionId);
+    });
+  hydratingSessions.set(sessionId, promise);
+  return promise;
 };
 
 const finishSessionTree = (sessionId: string) => {
@@ -212,6 +283,7 @@ export const handleSessionEvent = (sessionId: string, epoch: string, event: Sess
         : {}),
       ...(completed ? { unread: true } : {}),
     });
+    persistSessionSnapshot(sessionId);
     return;
   }
   applyReducedEvent(sessionId, event, Boolean(runtime.running));
@@ -324,6 +396,7 @@ export const resetRemoteState = () => {
   optimisticMessageIds.clear();
   creatingTokens.clear();
   openPages.clear();
+  hydratingSessions.clear();
   sessionsStore({
     ...cachedSessionList(),
     sessionsLoading: false,
@@ -526,7 +599,12 @@ const removeSessionLocally = (sessionId: string) => {
   const session = getSession(sessionId);
   clearSessionTransient(sessionId);
   openPages.delete(sessionId);
-  if (session) removeDraft(draftKey(session)).catch(console.error);
+  if (session) {
+    removeDraft(draftKey(session)).catch(console.error);
+    if (!session.pendingCreation) {
+      removeCachedSession(agentdeckStore.settings.relayId, session.agent, sessionId).catch(console.error);
+    }
+  }
   removeRuntime(sessionId);
   const sessions = sessionsStore.sessions.filter((item) => item.sessionId !== sessionId);
   sessionsStore({
@@ -606,6 +684,7 @@ export const closeSession = async (sessionId: string) => {
   finishSessionTree(sessionId);
   updateRuntime(sessionId, {
     load: 'idle',
+    cached: false,
     loadToken: undefined,
     running: false,
     subscribed: false,
@@ -615,6 +694,9 @@ export const closeSession = async (sessionId: string) => {
     unread: false,
     error: '',
   });
+  if (session) {
+    removeCachedSession(agentdeckStore.settings.relayId, session.agent, sessionId).catch(console.error);
+  }
 
   if (session && agentdeckStore.connection === 'connected') {
     try {
@@ -629,6 +711,7 @@ export const closeSession = async (sessionId: string) => {
 export const unsubscribeSession = (sessionId: string) => {
   const runtime = getRuntime(sessionId);
   if (!runtime.subscribed) return;
+  persistSessionSnapshot(sessionId);
   updateRuntime(sessionId, { subscribed: false });
   const session = getSession(sessionId);
   if (session && !session.pendingCreation && agentdeckStore.connection === 'connected') {
@@ -692,30 +775,48 @@ export const discardPendingSession = (sessionId: string) => {
  */
 export const ensureSessionLoaded = async (sessionId: string, options?: { force?: boolean }) => {
   const force = Boolean(options?.force);
-  const runtime = getRuntime(sessionId);
-  if (!force && runtime.load === 'loaded' && runtime.subscribed) return;
-  if (!force && (runtime.load === 'loading' || runtime.load === 'failed')) return;
+  const initialRuntime = getRuntime(sessionId);
+  if (!force && initialRuntime.load === 'loaded' && initialRuntime.subscribed) return;
+  if (!force && (initialRuntime.load === 'loading' || initialRuntime.load === 'failed')) return;
   if (pendingOpenEvents.has(sessionId) && !force) return;
 
   const session = getSession(sessionId);
   if (!session || session.pendingCreation) return;
-  if (agentdeckStore.connection !== 'connected') return;
+  if (agentdeckStore.connection !== 'connected') {
+    if (initialRuntime.load === 'idle') await hydrateSessionCache(sessionId, session);
+    return;
+  }
 
   const token = ++loadRequest;
   const isCurrent = () => getRuntime(sessionId).loadToken === token;
   const tracked = openPages.has(sessionId);
-  const hadLoaded = runtime.load === 'loaded';
-  const sinceEpoch = hadLoaded ? runtime.epoch : undefined;
-  const sinceSeq = hadLoaded && sinceEpoch ? (runtime.lastSeq ?? 0) : undefined;
-  const wasRunning = Boolean(runtime.running);
 
   pendingOpenEvents.set(sessionId, []);
+  updateRuntime(sessionId, { loadToken: token, error: '' });
 
-  if (!hadLoaded) {
+  if (initialRuntime.load === 'idle' && !initialRuntime.cached) {
+    await hydrateSessionCache(sessionId, session);
+    if (!isCurrent()) return;
+    if (agentdeckStore.connection !== 'connected') {
+      pendingOpenEvents.delete(sessionId);
+      return;
+    }
+  }
+
+  const runtime = getRuntime(sessionId);
+  const hadLoaded = runtime.load === 'loaded';
+  const hasSnapshot = hadLoaded || Boolean(runtime.cached);
+  const sinceEpoch = hasSnapshot ? runtime.epoch : undefined;
+  const sinceSeq = hasSnapshot && sinceEpoch ? (runtime.lastSeq ?? 0) : undefined;
+  const wasRunning = Boolean(runtime.running);
+
+  if (!hasSnapshot) {
     const ids = sessionTreeIds(sessionId);
     optimisticMessageIds.delete(sessionId);
     updateRuntime(sessionId, { load: 'loading', loadToken: token, error: '', subagents: undefined });
     for (const id of ids) setMessages(id, []);
+  } else if (!hadLoaded) {
+    updateRuntime(sessionId, { load: 'loading', loadToken: token, error: '' });
   } else {
     updateRuntime(sessionId, { loadToken: token, error: '' });
   }
@@ -825,8 +926,10 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     }
     updateRuntime(sessionId, {
       load: 'loaded',
+      cached: false,
       options: { ...getRuntime(sessionId).options, ...loadedOptions },
     });
+    persistSessionSnapshot(sessionId);
   } catch (error) {
     if (!isCurrent()) return;
     pendingOpenEvents.delete(sessionId);
@@ -1154,6 +1257,7 @@ export const endSession = (sessionId: string) => {
   finishSessionTree(sessionId);
   updateRuntime(sessionId, {
     load: 'idle',
+    cached: false,
     running: false,
     subscribed: false,
     needsReload: false,
