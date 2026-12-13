@@ -10,17 +10,17 @@
 - `src/config.rs`：Pairing ID、Relay 默认值与 `daemon.json` 持久化。普通启动合并已有配置；`reset` 重建配置但保留 `features` 与 `agents`。
 - `src/custom_agents.rs`：`custom_agents.json` 读写与 `agentdeckd agent list/add/remove`（拒绝内置 id `free`，启动 Agent 与 attach 时重读）。
 - `src/daemon.rs`（`daemon/`）：生命周期、单例锁 `daemon.lock`、`reset` 编排与平台自启（LaunchAgent / systemd --user / Windows 计划任务）。**macOS plist 内容未变且已加载时 `start` 不重写、`restart` 用 `launchctl kickstart -k`**（重写会反复弹系统“后台项目已添加”通知）；`stop` 删除 plist。
-- `src/doctor.rs`：`agentdeckd doctor [--json]` 只读脱敏诊断，外部命令与网络探测均带超时且单项隔离。
+- `src/doctor.rs`（`doctor/{service,logs,redact}.rs`）：`agentdeckd doctor [--json]` 只读脱敏诊断，外部命令与网络探测均带超时且单项隔离。
 - `src/awake.rs`：防自动睡眠（默认与 reset 后为 `never`；`active` 按最后一次 RPC 收发计时 1 小时释放）。
 - `src/browser.rs`：`agentdeckd browser`，复用已有 `browser4agent` 或从 GitHub Releases 下载，执行 setup 并打开 `browser4agent.xianqiao.wang` 引导安装扩展；`browser -- <参数>` 跳过 setup/扩展检查，把参数原样传给 browser4agent 执行一次并透传退出码（优先 PATH，其次托管副本）。
 - `src/extension.rs`：`agentdeckd extension`，在 `127.0.0.1` 随机端口提供内置配对 HTML 与一次性 token 接口；只打开本地配对页（`?agentdeck_pair=1&token=…`），页面回报是否已安装扩展（`/ready?installed=`），未安装时由命令行自动打开官网 `/extension`（按 UA 跳转商店）；扩展在本地同源读取 Pairing ID 与自定义 Relay（默认 Relay 不下发）并写入扩展存储，配对成功后退出。
 - `src/startup_hints.rs`：启动提示（开放 `desktop` 时检查 `browser4agent`）。
 - `src/remote_auth.rs`（`remote_auth/{browser,handoff}.rs`）：通用远端授权原语（Unix `BROWSER`/`open`/`xdg-open` shim、Windows 复用 `agentdeckd.exe` 自拦截，以及 localhost 回调 / 外链 / Device Code 路由）。
 - `src/acp_agent/`：
-  - `acp_agent.rs` / `runtime.rs`：ACP 客户端入口与共享子进程生命周期（`AcpRuntime`）。
+  - `acp_agent.rs`（`types.rs`）/ `runtime.rs`：ACP 客户端入口、对外协议类型与共享子进程生命周期（`AcpRuntime`）。
   - `login.rs`（`login/{command,remote}.rs`）：CLI `login`/`logout`/`open` 与远端登录 `RemoteLoginManager`（复用 `remote_auth`，成功后重启 `AcpRuntime`）。
-  - `session.rs` / `meta.rs`：会话 actor（`(epoch, seq)` 有界事件日志、流式 chunk 合并、多端订阅、后台回合与未作答请求）与主机级元数据 `session_meta.json`（reset 保留）。
-  - `catalog.rs` / `provision.rs` / `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。托管二进制发现新版时先启动已装版本、后台下载，下次 runtime 启动切新版并清理旧版本；清理跳过仍被 runtime 使用、manifest 指向和正在后台下载的目录（`free` 与 `opencode` 共用安装目录）。npx 型 agent 用 `npx-manifest.json` 记录上次缓存的精确 package 列表并以 `--prefer-offline` 启动，registry 升级时后台预热新版到独立的 npx 缓存目录，完成后更新 manifest 供下次切换（仅长驻 runtime 触发后台更新）；自定义 agent 的 `command` 不受影响。
+  - `session.rs`（`session/event_log.rs`）/ `meta.rs`：会话 actor（`(epoch, seq)` 有界事件日志、流式 chunk 合并、多端订阅、后台回合与未作答请求）与主机级元数据 `session_meta.json`（reset 保留）。
+  - `catalog.rs` / `provision.rs`（`provision/{binary,npx}.rs`）/ `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。托管二进制发现新版时先启动已装版本、后台下载，下次 runtime 启动切新版并清理旧版本；清理跳过仍被 runtime 使用、manifest 指向和正在后台下载的目录（`free` 与 `opencode` 共用安装目录）。npx 型 agent 用 `npx-manifest.json` 记录上次缓存的精确 package 列表并以 `--prefer-offline` 启动，registry 升级时后台预热新版到独立的 npx 缓存目录，完成后更新 manifest 供下次切换（仅长驻 runtime 触发后台更新）；自定义 agent 的 `command` 不受影响。
 - `src/agent_rpc.rs`（`agent_rpc/{files,git,prompt}.rs`）：远端 RPC 入口、`peer_attach`（版本与 `--features` / `--agents` 过滤、返回 `customAgents`、`allowedAgents` 与 `restrictedFeatures`）、文件/Git 接口与 prompt 组装。
 - `src/relay.rs`（`relay/{codec,encryption}.rs`）与 `src/peer.rs`：单 Relay 连接多设备复用（`remote_peers_v1.json`）、ephemeral 请求追踪、二进制帧编解码与 XChaCha20-Poly1305 + HKDF-SHA256 端到端加密。`handle_with_bytes` 将原始字节放传输层二进制帧（`result.data`，不做 base64）；ACP `AuthRequired` 统一附 `code: "auth_required"` 与 `authMethods`（含建会话与后台回合），供 App 弹出登录引导。
 - `src/push.rs`：FCM 推送（`response_complete` 与 `input_request`；正文由 App 原生本地化，新增类型需同步原生文案；`data.host` 用 Pairing ID 的 SHA-256 前 8 字节，不泄露密钥）。

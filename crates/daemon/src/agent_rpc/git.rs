@@ -369,12 +369,12 @@ pub(super) fn git_status(cwd: Option<&Path>) -> Result<Value, String> {
         });
     }
 
-    Ok(to_value(&GitStatusResult {
+    to_value(&GitStatusResult {
         repo: repo_path(&repo),
         branch: repo_branch(&repo),
         files,
         stats: diff.as_ref().and_then(diff_stats),
-    })?)
+    })
 }
 
 fn unpushed_commits(repo: &git2::Repository) -> std::collections::HashSet<git2::Oid> {
@@ -424,11 +424,11 @@ pub(super) fn git_log(cwd: Option<&Path>, limit: usize) -> Result<Value, String>
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    Ok(to_value(&GitLogResult {
+    to_value(&GitLogResult {
         repo: repo_path(&repo),
         branch: repo_branch(&repo),
         commits,
-    })?)
+    })
 }
 
 pub(super) fn git_show(cwd: Option<&Path>, rev: &str) -> Result<Value, String> {
@@ -454,12 +454,12 @@ pub(super) fn git_show(cwd: Option<&Path>, rev: &str) -> Result<Value, String> {
         })
         .collect();
 
-    Ok(to_value(&GitShowResult {
+    to_value(&GitShowResult {
         repo: repo_path(&repo),
         commit: commit_json(&commit, false),
         files,
         stats: diff_stats(&diff),
-    })?)
+    })
 }
 
 pub(super) fn git_diff(
@@ -520,7 +520,7 @@ pub(super) fn git_diff(
             .map_err(|err| format!("Failed to format git diff: {err}"))?;
     }
 
-    Ok(to_value(&GitDiffResult {
+    to_value(&GitDiffResult {
         diff: patch_text,
         path: normalized_path,
         stats: Some(GitDiffStats {
@@ -528,7 +528,7 @@ pub(super) fn git_diff(
             deletions,
             files_changed,
         }),
-    })?)
+    })
 }
 
 #[cfg(test)]

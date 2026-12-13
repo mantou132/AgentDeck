@@ -463,7 +463,7 @@ async fn auth_required_keeps_its_code_for_the_app() {
     let request = mock.next("session/new").await;
     mock.respond_error(&request, auth_required());
     assert!(is_auth_required(
-        create.await.unwrap().err().expect("expected error")
+        create.await.unwrap().expect_err("expected error")
     ));
 
     // session/load
@@ -484,7 +484,7 @@ async fn auth_required_keeps_its_code_for_the_app() {
     let request = mock.next("session/load").await;
     mock.respond_error(&request, auth_required());
     assert!(is_auth_required(
-        open.await.unwrap().err().expect("expected error")
+        open.await.unwrap().expect_err("expected error")
     ));
 
     // session/prompt
@@ -531,7 +531,7 @@ async fn a_missing_agent_session_keeps_its_code_for_the_app() {
     let request = mock.next("session/load").await;
     mock.respond_error(&request, not_found());
     assert!(is_session_not_found(
-        open.await.unwrap().err().expect("expected error")
+        open.await.unwrap().expect_err("expected error")
     ));
 
     // session/prompt

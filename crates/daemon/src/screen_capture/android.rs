@@ -410,7 +410,7 @@ mod tests {
         v12.extend_from_slice(&4u32.to_le_bytes());
         v12.extend_from_slice(&2u32.to_le_bytes());
         v12.extend_from_slice(&1u32.to_le_bytes());
-        v12.extend_from_slice(&vec![0u8; 4 * 2 * 4]);
+        v12.extend_from_slice(&[0u8; 4 * 2 * 4]);
         assert_eq!(
             parse_raw_screencap(&v12),
             Some(RawScreencapHeader {
@@ -426,7 +426,7 @@ mod tests {
         v16.extend_from_slice(&5u32.to_le_bytes());
         v16.extend_from_slice(&5u32.to_le_bytes());
         v16.extend_from_slice(&0u32.to_le_bytes());
-        v16.extend_from_slice(&vec![0u8; 3 * 5 * 4]);
+        v16.extend_from_slice(&[0u8; 3 * 5 * 4]);
         assert_eq!(
             parse_raw_screencap(&v16),
             Some(RawScreencapHeader {
@@ -443,7 +443,7 @@ mod tests {
         unsupported.extend_from_slice(&2u32.to_le_bytes());
         unsupported.extend_from_slice(&2u32.to_le_bytes());
         unsupported.extend_from_slice(&4u32.to_le_bytes()); // RGB_565
-        unsupported.extend_from_slice(&vec![0u8; 2 * 2 * 2]);
+        unsupported.extend_from_slice(&[0u8; 2 * 2 * 2]);
         assert_eq!(parse_raw_screencap(&unsupported), None);
     }
 

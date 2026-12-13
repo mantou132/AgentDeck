@@ -147,11 +147,11 @@ pub(super) fn browse_files(
     });
     entries.truncate(limit);
 
-    Ok(to_value(&FileBrowseResult {
+    to_value(&FileBrowseResult {
         path: target.to_string_lossy().into_owned(),
         home: dirs::home_dir().map(|h| h.to_string_lossy().into_owned()),
         entries,
-    })?)
+    })
 }
 
 const FILE_READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
