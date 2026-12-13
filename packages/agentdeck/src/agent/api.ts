@@ -9,6 +9,7 @@ import { RpcPeer } from 'src/agent/rpc';
 import type { ActiveSessionInfo } from 'src/bindings/ActiveSessionInfo';
 import type { AgentStatus } from 'src/bindings/AgentStatus';
 import type { AuthMethodInfo } from 'src/bindings/AuthMethodInfo';
+import type { AuthStateUpdate } from 'src/bindings/AuthStateUpdate';
 import type { BrowseEntry } from 'src/bindings/BrowseEntry';
 import type { CreatedSession as CreatedSessionWire } from 'src/bindings/CreatedSession';
 import type { FileBrowseResult } from 'src/bindings/FileBrowseResult';
@@ -19,7 +20,6 @@ import type { GitFileStatus } from 'src/bindings/GitFileStatus';
 import type { GitLogResult } from 'src/bindings/GitLogResult';
 import type { GitShowResult } from 'src/bindings/GitShowResult';
 import type { GitStatusResult } from 'src/bindings/GitStatusResult';
-import type { LoginStateUpdate } from 'src/bindings/LoginStateUpdate';
 import type { OpenedSession as OpenedSessionWire } from 'src/bindings/OpenedSession';
 import type { PromptSuggestion } from 'src/bindings/PromptSuggestion';
 import type { SequencedEvent } from 'src/bindings/SequencedEvent';
@@ -113,6 +113,7 @@ export type {
   ActiveSessionInfo,
   AgentStatus,
   AuthMethodInfo,
+  AuthStateUpdate,
   BrowseEntry,
   FileBrowseResult,
   GitCommit,
@@ -122,7 +123,6 @@ export type {
   GitLogResult,
   GitShowResult,
   GitStatusResult,
-  LoginStateUpdate,
   PromptSuggestion,
   SessionEventNotification,
   SessionStateUpdate,
@@ -131,6 +131,16 @@ export type {
   TaskRun,
   TaskSchedule,
   UserInputResolvedNotification,
+};
+
+export type AuthTarget =
+  | { type: 'agent'; agent: string; methodId?: string; apiKey?: string }
+  | { type: 'command'; command: string[]; cwd?: string };
+
+export type AuthResume = {
+  agent: string;
+  sessionId: string;
+  prompt: string;
 };
 
 /** `childSessionId` marks an update of a subagent session (ACP Subagent Sessions RFD) of the session. */
@@ -306,9 +316,9 @@ export class AgentApi {
   setSessionStateHandler = (handler?: ((params: SessionStateUpdate) => void) | null) =>
     this.#peer.onNotify('agent_session_state', (params) => handler?.(params as SessionStateUpdate));
 
-  /** Broadcast remote login progress updates (`browser`, `device_code`, `cli`, `succeeded`, `failed`). */
-  setLoginStateHandler = (handler?: ((params: LoginStateUpdate) => void) | null) =>
-    this.#peer.onNotify('agent_login_state', (params) => handler?.(params as LoginStateUpdate));
+  /** Broadcast remote authorization progress updates (`browser`, `device_code`, `cli`, `succeeded`, `failed`). */
+  setAuthStateHandler = (handler?: ((params: AuthStateUpdate) => void) | null) =>
+    this.#peer.onNotify('auth_state', (params) => handler?.(params as AuthStateUpdate));
 
   /** The host reports `status` while starting `agent` for a session call; `undefined` once that call settles. */
   setAgentStatusHandler = (handler?: ((agent: string, status?: AgentStatus) => void) | null) => {
@@ -624,19 +634,14 @@ export class AgentApi {
       { timeoutMs: 10_000, timeoutMessage: 'List active sessions timeout' },
     );
 
-  startLogin = (agent: string, methodId?: string, apiKey?: string) =>
-    this.#peer.call<LoginStateUpdate>(
-      'agent_login_start',
-      { agent, ...(methodId ? { methodId } : {}), ...(apiKey ? { apiKey } : {}) },
-      undefined,
-      {
-        timeoutMs: sessionTimeoutSeconds * 1000,
-        timeoutMessage: i18n.get('error.loginTimeout'),
-      },
-    );
+  startAuth = (id: string, target: AuthTarget, resume?: AuthResume) =>
+    this.#peer.call<AuthStateUpdate>('auth_start', { id, target, ...(resume ? { resume } : {}) }, undefined, {
+      timeoutMs: sessionTimeoutSeconds * 1000,
+      timeoutMessage: i18n.get('error.loginTimeout'),
+    });
 
-  cancelLogin = (agent: string) =>
-    this.#peer.call<{ agent: string; cancelled: boolean }>('agent_login_cancel', { agent }, undefined, {
+  cancelAuth = (id: string) =>
+    this.#peer.call<{ id: string; cancelled: boolean }>('auth_cancel', { id }, undefined, {
       timeoutMs: 15_000,
       timeoutMessage: i18n.get('error.loginTimeout'),
     });

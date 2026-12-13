@@ -22,8 +22,8 @@ import { getConfigLabel, getConfigSelects } from 'src/session/config-options';
 import { hasPendingElicitation } from 'src/session/elicitation';
 import type { DeckSession } from 'src/session/types';
 import { setSkillEnabled } from 'src/state/app';
+import { startAgentLogin } from 'src/state/auth';
 import { layoutStore } from 'src/state/layout';
-import { startAgentLogin } from 'src/state/login';
 import {
   cancelTurn,
   closeSession,

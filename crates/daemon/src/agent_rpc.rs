@@ -21,9 +21,8 @@ use self::{
 };
 use crate::{
     acp_agent::{
-        self, AgentSessionManager, PromptOptions, RemoteLoginManager, SessionContext,
-        SessionMetaStore, SessionObserver, SessionStateUpdate, SessionSubscriber, TaskInputPush,
-        UserInput,
+        self, AgentSessionManager, PromptOptions, SessionContext, SessionMetaStore,
+        SessionObserver, SessionStateUpdate, SessionSubscriber, TaskInputPush, UserInput,
     },
     app_data::AppPaths,
     peer::{CallCtx, Peer, RpcError, RpcErrorCode},
@@ -183,7 +182,7 @@ pub struct AgentService {
     /// Scheduled tasks, set once by `init_tasks` when the daemon runs.
     tasks: Arc<OnceLock<Arc<Tasks>>>,
     screen_streams: screen_capture::ScreenStreamManager,
-    logins: RemoteLoginManager,
+    auths: crate::remote_auth::RemoteAuthManager,
 }
 
 impl Default for AgentService {
@@ -211,7 +210,7 @@ impl AgentService {
             peers,
             tasks: Arc::default(),
             screen_streams: screen_capture::ScreenStreamManager::default(),
-            logins: RemoteLoginManager::default(),
+            auths: crate::remote_auth::RemoteAuthManager::default(),
         }
     }
 
@@ -255,7 +254,7 @@ impl AgentService {
     /// Gracefully close active ACP sessions and terminate managed ACP agent
     /// runtimes.
     pub async fn shutdown(&self) {
-        self.logins.cancel_all();
+        self.auths.cancel_all();
         self.screen_streams.stop_all();
         if let Some(tasks) = self.tasks.get() {
             tasks.shutdown();
@@ -786,8 +785,9 @@ impl AgentService {
 
         let prompt_sessions = sessions.clone();
         let prompt_subscriber = subscriber;
+        let prompt_push = push.clone();
         peer.handle_rpc("agent_prompt", move |params, _ctx| {
-            let push = push.clone();
+            let push = prompt_push.clone();
             let sessions = prompt_sessions.clone();
             let subscriber = prompt_subscriber.clone();
             async move {
@@ -848,23 +848,79 @@ impl AgentService {
             }
         });
 
-        let login_sessions = sessions.clone();
-        let login_mgr = self.logins.clone();
-        let login_peers = self.peers.clone();
-        peer.handle("agent_login_start", move |params, _ctx| {
-            let sessions = login_sessions.clone();
-            let logins = login_mgr.clone();
-            let peers = login_peers.clone();
+        let auth_sessions = sessions.clone();
+        let auth_mgr = self.auths.clone();
+        let auth_peers = self.peers.clone();
+        let auth_push = push.clone();
+        peer.handle("auth_start", move |params, _ctx| {
+            let sessions = auth_sessions.clone();
+            let auths = auth_mgr.clone();
+            let peers = auth_peers.clone();
+            let push = auth_push.clone();
             async move {
-                let agent = required_agent(&params, "agent_login_start")?;
-                let method_id = non_empty_str(&params, "methodId").map(str::to_string);
-                let api_key = non_empty_str(&params, "apiKey").map(str::to_string);
+                let id = required_str(&params, "id", "auth_start")?.to_string();
+                let target_obj = params
+                    .get("target")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| "auth_start: missing target object".to_string())?;
+                let target_val = Value::Object(target_obj.clone());
+                let target = match required_str(&target_val, "type", "auth_start")? {
+                    "agent" => {
+                        let agent = required_agent(&target_val, "auth_start")?.to_string();
+                        let method_id = non_empty_str(&target_val, "methodId").map(str::to_string);
+                        let api_key = non_empty_str(&target_val, "apiKey").map(str::to_string);
+                        crate::remote_auth::AuthTarget::Agent {
+                            agent,
+                            method_id,
+                            api_key,
+                        }
+                    }
+                    "command" => {
+                        let command: Vec<String> = target_val
+                            .get("command")
+                            .and_then(Value::as_array)
+                            .ok_or_else(|| "auth_start: missing command array".to_string())?
+                            .iter()
+                            .map(|v| {
+                                v.as_str().map(str::to_string).ok_or_else(|| {
+                                    "auth_start: command elements must be strings".to_string()
+                                })
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let cwd = non_empty_str(&target_val, "cwd").map(str::to_string);
+                        crate::remote_auth::AuthTarget::Command { command, cwd }
+                    }
+                    other => {
+                        return Err(format!("auth_start: unknown target type '{other}'").into());
+                    }
+                };
+                let resume = match params.get("resume").and_then(Value::as_object) {
+                    Some(obj) => {
+                        let resume_val = Value::Object(obj.clone());
+                        let agent = required_agent(&resume_val, "auth_start")?.to_string();
+                        let session_id =
+                            required_session_id(&resume_val, "auth_start")?.to_string();
+                        let prompt = required_str(&resume_val, "prompt", "auth_start")?.to_string();
+                        let on_complete = push.map(|push| {
+                            Arc::new(move |agent: &str, session_id: &str| {
+                                push(PushKind::ResponseComplete, agent, session_id);
+                            }) as Arc<dyn Fn(&str, &str) + Send + Sync>
+                        });
+                        Some(crate::remote_auth::AuthResume {
+                            agent,
+                            session_id,
+                            prompt,
+                            on_complete,
+                        })
+                    }
+                    None => None,
+                };
                 let allow_browser = render_skills::restricted_features(&HashMap::from([(
                     "live-screen".to_string(),
                     "desktop".to_string(),
                 )]))
                 .is_empty();
-                let notify: acp_agent::LoginNotifier = Arc::new(move |update| {
+                let notify: crate::remote_auth::AuthNotifier = Arc::new(move |update| {
                     let payload = serde_json::to_value(update).unwrap_or(Value::Null);
                     let list: Vec<Peer> = peers
                         .lock()
@@ -873,31 +929,24 @@ impl AgentService {
                         .map(|entry| entry.peer.clone())
                         .collect();
                     for peer in list {
-                        peer.notify("agent_login_state", payload.clone());
+                        peer.notify("auth_state", payload.clone());
                     }
                 });
-                let state = logins
-                    .start(
-                        sessions,
-                        agent,
-                        method_id.as_deref(),
-                        api_key.as_deref(),
-                        allow_browser,
-                        notify,
-                    )
+                let state = auths
+                    .start(sessions, id, target, resume, allow_browser, notify)
                     .await
                     .map_err(|err| err.to_string())?;
                 serde_json::to_value(state).map_err(|err| err.to_string())
             }
         });
 
-        let cancel_login_mgr = self.logins.clone();
-        peer.handle("agent_login_cancel", move |params, _ctx| {
-            let logins = cancel_login_mgr.clone();
+        let cancel_auth_mgr = self.auths.clone();
+        peer.handle("auth_cancel", move |params, _ctx| {
+            let auths = cancel_auth_mgr.clone();
             async move {
-                let agent = required_agent(&params, "agent_login_cancel")?;
-                let cancelled = logins.cancel(agent);
-                Ok(json!({ "agent": agent, "cancelled": cancelled }))
+                let id = required_str(&params, "id", "auth_cancel")?;
+                let cancelled = auths.cancel(id);
+                Ok(json!({ "id": id, "cancelled": cancelled }))
             }
         });
 

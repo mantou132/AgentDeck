@@ -72,7 +72,7 @@ async fn connect_with_windows_job(
 
 /// Configures a `tokio::process::Command` before spawning so its descendants
 /// can be terminated as a single process tree.
-pub(super) fn prepare_process_group(command: &mut tokio::process::Command) {
+pub(crate) fn prepare_process_group(command: &mut tokio::process::Command) {
     #[cfg(unix)]
     {
         command.process_group(0);
@@ -86,7 +86,7 @@ pub(super) fn prepare_process_group(command: &mut tokio::process::Command) {
 
 /// Terminates the spawned process and all of its descendants when dropped (or
 /// when [`ProcessTreeGuard::terminate`] is called explicitly).
-pub(super) struct ProcessTreeGuard {
+pub(crate) struct ProcessTreeGuard {
     #[cfg(unix)]
     pgid: Option<libc::pid_t>,
     #[cfg(windows)]
@@ -94,7 +94,7 @@ pub(super) struct ProcessTreeGuard {
 }
 
 impl ProcessTreeGuard {
-    pub(super) fn for_child(child: &tokio::process::Child) -> Self {
+    pub(crate) fn for_child(child: &tokio::process::Child) -> Self {
         Self::for_pid(child.id())
     }
 
@@ -113,7 +113,7 @@ impl ProcessTreeGuard {
         }
     }
 
-    pub(super) fn terminate(&mut self) {
+    pub(crate) fn terminate(&mut self) {
         #[cfg(unix)]
         if let Some(pgid) = self.pgid.take() {
             // SAFETY: `pgid > 0` is the process-group leader created via

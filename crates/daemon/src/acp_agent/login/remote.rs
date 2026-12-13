@@ -1,14 +1,7 @@
-//! Remote login orchestration (`RemoteLoginManager`): intercepts login URLs
-//! from CLI output and browser-opener shims, routes host-localhost OAuth flows
-//! through `browser4agent` live-screen (closing the tab on exit) and non-local
-//! flows directly to the mobile app, and restarts the agent runtime on success.
+//! ACP-specific remote login planning and execution, plugged into the unified
+//! `crate::remote_auth::RemoteAuthManager`.
 
-use std::{
-    collections::{HashMap, HashSet},
-    process::Stdio,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use agent_client_protocol::{
     Agent, Client, ConnectionTo,
@@ -21,10 +14,7 @@ use agent_client_protocol::{
     },
 };
 use anyhow::{Context, Result};
-use serde::Serialize;
-use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
-use ts_rs::TS;
 
 use super::command::{
     LoginCommand, api_key_auth_meta, fallback_cli_login, find_auth_method, needs_api_key,
@@ -32,609 +22,166 @@ use super::command::{
 };
 use crate::{
     acp_agent::{
-        AgentSessionManager, catalog, prepare_agent_command,
-        process::{ManagedAcpAgent, ProcessTreeGuard, prepare_process_group},
-        provision,
+        AgentSessionManager, catalog, prepare_agent_command, process::ManagedAcpAgent,
+        provision::binary::ManagedBinaryUse,
     },
     remote_auth::{
-        AuthHandoff, BrowserInterceptor, extract_auth_url, extract_device_code,
-        is_localhost_url_host, route_auth_url, url_needs_host_localhost,
+        AuthProgressNotifier, AuthWatchers, BrowserInterceptor, CommandRunOutcome,
+        REMOTE_AUTH_TIMEOUT, run_auth_process,
     },
-    screen_capture::{close_browser_tab, list_browser_tabs},
 };
 
-const REMOTE_LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const TAB_POLL_INTERVAL: Duration = Duration::from_millis(500);
-const TAB_POLL_TIMEOUT: Duration = Duration::from_secs(20);
-const URL_FILE_POLL_INTERVAL: Duration = Duration::from_millis(150);
-const NO_BROWSER_DEVICE_CODE_WAIT: Duration = Duration::from_secs(5);
-const DEVICE_CODE_GRACE: Duration = Duration::from_millis(300);
-
-/// Progress update for a remote login initiated from the App, returned by
-/// `agent_login_start` and broadcast via `agent_login_state`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
-#[serde(tag = "status", rename_all = "snake_case")]
-#[ts(export, export_to = "packages/agentdeck/src/bindings/")]
-pub enum LoginStateUpdate {
-    Pending {
-        agent: String,
+enum PendingAgentLoginKind {
+    Authenticate {
+        command: Vec<String>,
+        managed: Option<ManagedBinaryUse>,
+        method_id: String,
     },
-    Browser {
-        agent: String,
-        target: String,
-        url: String,
-    },
-    Url {
-        agent: String,
-        url: String,
-    },
-    DeviceCode {
-        agent: String,
-        url: String,
-        code: String,
-    },
-    Cli {
-        agent: String,
-        command: String,
-    },
-    Succeeded {
-        agent: String,
-    },
-    Failed {
-        agent: String,
-        error: String,
-    },
-    Cancelled {
-        agent: String,
+    Terminal {
+        cmd: LoginCommand,
+        managed: Option<ManagedBinaryUse>,
     },
 }
 
-impl LoginStateUpdate {
-    fn cli(agent: &str) -> Self {
-        Self::Cli {
-            agent: agent.to_string(),
-            command: format!("agentdeckd agent login {agent}"),
-        }
-    }
-}
+pub(crate) struct PendingAgentLogin(PendingAgentLoginKind);
 
-pub type LoginNotifier = Arc<dyn Fn(LoginStateUpdate) + Send + Sync>;
-
-enum RemotePlan {
-    Authenticate(String),
-    ApiKey { method_id: String, meta: Meta },
-    Terminal(LoginCommand),
+pub(crate) enum AgentLoginPlan {
+    ImmediateSuccess,
     CliOnly,
+    Pending(PendingAgentLogin),
 }
 
-/// Manages at most one in-flight remote login per agent so devices can sign in
-/// via Device Code / direct URL (phone browser), `browser4agent` live-screen,
-/// or fall back to `agentdeckd agent login <agent>`.
-#[derive(Clone, Default)]
-pub struct RemoteLoginManager {
-    active: Arc<Mutex<HashMap<String, (u64, CancellationToken)>>>,
-    next_id: Arc<std::sync::atomic::AtomicU64>,
-}
-
-impl RemoteLoginManager {
-    pub fn cancel(&self, agent: &str) -> bool {
-        let Some((_, token)) = self.active.lock().expect("lock poisoned").remove(agent) else {
-            return false;
-        };
-        token.cancel();
-        true
-    }
-
-    pub fn cancel_all(&self) {
-        let tokens: Vec<CancellationToken> = self
-            .active
-            .lock()
-            .expect("lock poisoned")
-            .drain()
-            .map(|(_, (_, token))| token)
-            .collect();
-        tokens.iter().for_each(CancellationToken::cancel);
-    }
-
-    fn register(&self, agent: &str) -> (u64, CancellationToken) {
-        let id = self
-            .next_id
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            + 1;
-        let token = CancellationToken::new();
-        if let Some((_, prev)) = self
-            .active
-            .lock()
-            .expect("lock poisoned")
-            .insert(agent.to_string(), (id, token.clone()))
-        {
-            prev.cancel();
-        }
-        (id, token)
-    }
-
-    fn finish(&self, agent: &str, id: u64) {
-        let mut active = self.active.lock().expect("lock poisoned");
-        if active.get(agent).is_some_and(|(cur_id, _)| *cur_id == id) {
-            active.remove(agent);
-        }
-    }
-
-    pub async fn start(
-        &self,
-        sessions: Arc<AgentSessionManager>,
-        agent: &str,
-        method_id: Option<&str>,
-        api_key: Option<&str>,
-        allow_browser: bool,
-        notify: LoginNotifier,
-    ) -> Result<LoginStateUpdate> {
-        if agent == "free" {
-            return Ok(LoginStateUpdate::Succeeded {
-                agent: agent.to_string(),
-            });
-        }
-        sessions.prepare(agent).await?;
-        let methods = sessions.raw_auth_methods(agent).await;
-
-        let agent_id = agent.to_string();
-        let launch = tokio::task::spawn_blocking(move || {
-            prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {})
-        })
-        .await
-        .context("agent preparation task failed")??;
-        let command = launch.command;
-        let managed = launch.managed;
-        let prepared = split_prepared_command(&command)?;
-
-        let plan = if agent == "opencode" {
-            let mut args = prepared.prefix_args.clone();
-            args.extend(["auth", "login", "opencode", "--method", "device"].map(str::to_string));
-            RemotePlan::Terminal(LoginCommand {
-                env: prepared.env.clone(),
-                program: prepared.program.clone(),
-                args,
-            })
-        } else if agent == "pi-acp" {
-            RemotePlan::CliOnly
-        } else if methods.is_empty() {
-            (agent == "cursor")
-                .then(|| fallback_cli_login(agent, &prepared))
-                .flatten()
-                .map_or(RemotePlan::CliOnly, RemotePlan::Terminal)
-        } else {
-            let selected = find_auth_method(&methods, method_id)?;
-            if let Some(cmd) = resolve_terminal_login(&prepared, selected) {
-                RemotePlan::Terminal(cmd)
-            } else if needs_api_key(selected) {
-                let key = api_key
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .context("This auth method requires an API key")?;
-                let meta = api_key_auth_meta(selected, key)
-                    .context("failed to build api-key auth metadata")?;
-                RemotePlan::ApiKey {
-                    method_id: selected.id().0.to_string(),
-                    meta,
-                }
-            } else if let AuthMethod::Agent(a) = selected {
-                RemotePlan::Authenticate(a.id.0.to_string())
-            } else {
-                RemotePlan::CliOnly
-            }
-        };
-
-        if let RemotePlan::ApiKey { method_id, meta } = plan {
-            sessions.authenticate(agent, &method_id, Some(meta)).await?;
-            return Ok(LoginStateUpdate::Succeeded {
-                agent: agent.to_string(),
-            });
-        }
-
-        let before_tabs = if allow_browser {
-            list_browser_tabs()
-                .await
-                .map(|tabs| tabs.into_iter().map(|tab| tab.id).collect::<HashSet<i64>>())
-        } else {
-            None
-        };
-
-        match plan {
-            RemotePlan::CliOnly => Ok(LoginStateUpdate::cli(agent)),
-            RemotePlan::ApiKey { .. } => unreachable!("handled above"),
-            RemotePlan::Authenticate(method) => {
-                self.spawn(agent, move |agent, token| async move {
-                    let _managed = managed;
-                    run_remote_authenticate(
-                        sessions,
-                        &agent,
-                        command,
-                        &method,
-                        before_tabs,
-                        token,
-                        notify,
-                    )
-                    .await;
-                });
-                Ok(LoginStateUpdate::Pending {
-                    agent: agent.to_string(),
-                })
-            }
-            RemotePlan::Terminal(cmd) => {
-                self.spawn(agent, move |agent, token| async move {
-                    let _managed = managed;
-                    run_remote_terminal(sessions, &agent, cmd, before_tabs, token, notify).await;
-                });
-                Ok(LoginStateUpdate::Pending {
-                    agent: agent.to_string(),
-                })
-            }
-        }
-    }
-
-    fn spawn<F, Fut>(&self, agent: &str, work: F)
-    where
-        F: FnOnce(String, CancellationToken) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = ()> + Send + 'static,
-    {
-        let (id, token) = self.register(agent);
-        let mgr = self.clone();
-        let agent = agent.to_string();
-        tokio::spawn(async move {
-            work(agent.clone(), token).await;
-            mgr.finish(&agent, id);
-        });
-    }
-}
-
-fn spawn_tab_watcher(
+/// Resolves the remote login plan for an ACP agent (handling `free`, API key
+/// authentication, ACP `Authenticate`, terminal login commands, and CLI-only
+/// fallbacks).
+pub(crate) async fn prepare_agent_login(
+    sessions: &AgentSessionManager,
     agent: &str,
-    before_tabs: HashSet<i64>,
+    method_id: Option<&str>,
+    api_key: Option<&str>,
+) -> Result<AgentLoginPlan> {
+    if agent == "free" {
+        return Ok(AgentLoginPlan::ImmediateSuccess);
+    }
+    sessions.prepare(agent).await?;
+    let methods = sessions.raw_auth_methods(agent).await;
+
+    let agent_id = agent.to_string();
+    let launch = tokio::task::spawn_blocking(move || {
+        prepare_agent_command(catalog::agent_candidate(&agent_id)?, None, &|| {})
+    })
+    .await
+    .context("agent preparation task failed")??;
+    let command = launch.command;
+    let managed = launch.managed;
+    let prepared = split_prepared_command(&command)?;
+
+    if agent == "opencode" {
+        let mut args = prepared.prefix_args.clone();
+        args.extend(["auth", "login", "opencode", "--method", "device"].map(str::to_string));
+        return Ok(AgentLoginPlan::Pending(PendingAgentLogin(
+            PendingAgentLoginKind::Terminal {
+                cmd: LoginCommand {
+                    env: prepared.env.clone(),
+                    program: prepared.program.clone(),
+                    args,
+                },
+                managed,
+            },
+        )));
+    }
+    if agent == "pi-acp" {
+        return Ok(AgentLoginPlan::CliOnly);
+    }
+    if methods.is_empty() {
+        return Ok((agent == "cursor")
+            .then(|| fallback_cli_login(agent, &prepared))
+            .flatten()
+            .map_or(AgentLoginPlan::CliOnly, |cmd| {
+                AgentLoginPlan::Pending(PendingAgentLogin(PendingAgentLoginKind::Terminal {
+                    cmd,
+                    managed,
+                }))
+            }));
+    }
+
+    let selected = find_auth_method(&methods, method_id)?;
+    if let Some(cmd) = resolve_terminal_login(&prepared, selected) {
+        return Ok(AgentLoginPlan::Pending(PendingAgentLogin(
+            PendingAgentLoginKind::Terminal { cmd, managed },
+        )));
+    }
+    if needs_api_key(selected) {
+        let key = api_key
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .context("This auth method requires an API key")?;
+        let meta =
+            api_key_auth_meta(selected, key).context("failed to build api-key auth metadata")?;
+        sessions
+            .authenticate(agent, &selected.id().0, Some(meta))
+            .await?;
+        return Ok(AgentLoginPlan::ImmediateSuccess);
+    }
+    if let AuthMethod::Agent(a) = selected {
+        return Ok(AgentLoginPlan::Pending(PendingAgentLogin(
+            PendingAgentLoginKind::Authenticate {
+                command,
+                managed,
+                method_id: a.id.0.to_string(),
+            },
+        )));
+    }
+    Ok(AgentLoginPlan::CliOnly)
+}
+
+/// Runs a planned ACP `Authenticate` or `Terminal` login flow, restarting the
+/// agent runtime on success.
+pub(crate) async fn run_agent_login(
+    sessions: Arc<AgentSessionManager>,
+    agent: &str,
+    pending: PendingAgentLogin,
+    before_tabs: Option<HashSet<i64>>,
     cancel: CancellationToken,
-    guided: Arc<std::sync::atomic::AtomicBool>,
-    url_handled: Arc<std::sync::atomic::AtomicBool>,
-    opened_tab_id: Arc<Mutex<Option<i64>>>,
-    notify: LoginNotifier,
-) -> tokio::task::JoinHandle<()> {
-    let agent = agent.to_string();
-    tokio::spawn(async move {
-        let deadline = tokio::time::Instant::now() + TAB_POLL_TIMEOUT;
-        while tokio::time::Instant::now() < deadline {
-            tokio::select! {
-                _ = cancel.cancelled() => return,
-                _ = tokio::time::sleep(TAB_POLL_INTERVAL) => {}
-            }
-            if guided.load(std::sync::atomic::Ordering::Acquire)
-                || url_handled.load(std::sync::atomic::Ordering::Acquire)
-            {
-                return;
-            }
-            if let Some(tabs) = list_browser_tabs().await
-                && !url_handled.load(std::sync::atomic::Ordering::Acquire)
-                && let Some(tab) = tabs.into_iter().find(|tab| {
-                    !before_tabs.contains(&tab.id)
-                        && (tab.url.starts_with("http://") || tab.url.starts_with("https://"))
-                })
-            {
-                if !guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                    *opened_tab_id.lock().expect("lock poisoned") = Some(tab.id);
-                    notify(LoginStateUpdate::Browser {
-                        agent,
-                        target: format!("browser:{}", tab.id),
-                        url: tab.url,
-                    });
-                }
-                return;
-            }
+    notify: AuthProgressNotifier,
+) -> CommandRunOutcome {
+    let outcome = match pending.0 {
+        PendingAgentLoginKind::Authenticate {
+            command,
+            managed,
+            method_id,
+        } => {
+            let _managed = managed;
+            run_remote_authenticate(command, &method_id, before_tabs, cancel, notify).await
         }
-    })
-}
-
-#[derive(Clone)]
-struct UrlDispatchCtx {
-    agent: String,
-    allow_browser: bool,
-    cancel: CancellationToken,
-    cli_fallback: CancellationToken,
-    guided: Arc<std::sync::atomic::AtomicBool>,
-    url_handled: Arc<std::sync::atomic::AtomicBool>,
-    opened_tab_id: Arc<Mutex<Option<i64>>>,
-    output_buf: Option<Arc<Mutex<String>>>,
-    notify: LoginNotifier,
-}
-
-fn dispatch_captured_url(url: String, ctx: &UrlDispatchCtx) {
-    if ctx.guided.load(std::sync::atomic::Ordering::Acquire) {
-        return;
-    }
-    if ctx
-        .url_handled
-        .swap(true, std::sync::atomic::Ordering::AcqRel)
-    {
-        return;
-    }
-    let needs_localhost = url_needs_host_localhost(&url);
-    tracing::debug!(
-        "Captured login URL for {} (localhost_callback={}, allow_browser={}): {}",
-        ctx.agent,
-        needs_localhost,
-        ctx.allow_browser,
-        url.split(['?', '#']).next().unwrap_or(&url)
-    );
-    if needs_localhost {
-        if !ctx.allow_browser {
-            ctx.cli_fallback.cancel();
-            return;
-        }
-        let ctx = ctx.clone();
-        tokio::spawn(async move {
-            match route_auth_url(url, ctx.allow_browser, &ctx.cancel).await {
-                Some(AuthHandoff::Browser {
-                    tab_id,
-                    target,
-                    url,
-                }) => {
-                    if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                        *ctx.opened_tab_id.lock().expect("lock poisoned") = Some(tab_id);
-                        (ctx.notify)(LoginStateUpdate::Browser {
-                            agent: ctx.agent,
-                            target,
-                            url,
-                        });
-                    } else {
-                        let already_tracked =
-                            *ctx.opened_tab_id.lock().expect("lock poisoned") == Some(tab_id);
-                        if !already_tracked {
-                            close_browser_tab(tab_id).await;
-                        }
-                    }
-                }
-                Some(AuthHandoff::Unavailable { .. }) => {
-                    if !ctx.guided.load(std::sync::atomic::Ordering::Acquire) {
-                        ctx.cli_fallback.cancel();
-                    }
-                }
-                Some(AuthHandoff::Url { url }) => {
-                    if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                        (ctx.notify)(LoginStateUpdate::Url {
-                            agent: ctx.agent,
-                            url,
-                        });
-                    }
-                }
-                None => {}
-            }
-        });
-    } else if let Some(output_buf) = ctx.output_buf.clone() {
-        // Wait briefly in case a Device Code arrives on the next line/chunk.
-        let ctx = ctx.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = ctx.cancel.cancelled() => return,
-                _ = tokio::time::sleep(DEVICE_CODE_GRACE) => {}
-            }
-            if ctx.guided.load(std::sync::atomic::Ordering::Acquire) {
-                return;
-            }
-            let latest = output_buf.lock().expect("lock poisoned").clone();
-            if let Some((dc_url, code)) = extract_device_code(&latest) {
-                if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                    (ctx.notify)(LoginStateUpdate::DeviceCode {
-                        agent: ctx.agent,
-                        url: dc_url,
-                        code,
-                    });
-                }
-            } else if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                (ctx.notify)(LoginStateUpdate::Url {
-                    agent: ctx.agent,
-                    url,
-                });
-            }
-        });
-    } else if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        (ctx.notify)(LoginStateUpdate::Url {
-            agent: ctx.agent.clone(),
-            url,
-        });
-    }
-}
-
-fn inspect_pipe_output(text: &str, ctx: &UrlDispatchCtx) {
-    if ctx.guided.load(std::sync::atomic::Ordering::Acquire) {
-        return;
-    }
-    if let Some((url, code)) = extract_device_code(text) {
-        if !ctx.guided.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            (ctx.notify)(LoginStateUpdate::DeviceCode {
-                agent: ctx.agent.clone(),
-                url,
-                code,
-            });
-        }
-        return;
-    }
-    if let Some(url) = extract_auth_url(text) {
-        dispatch_captured_url(url, ctx);
-    }
-}
-
-fn spawn_pipe_watcher<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
-    mut reader: R,
-    output_buf: Arc<Mutex<String>>,
-    ctx: UrlDispatchCtx,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut chunk = [0u8; 2048];
-        while let Ok(n) = reader.read(&mut chunk).await {
-            if n == 0 {
-                let final_buf = output_buf.lock().expect("lock poisoned").clone();
-                inspect_pipe_output(&final_buf, &ctx);
-                break;
-            }
-            let snapshot = {
-                let mut buf = output_buf.lock().expect("lock poisoned");
-                if buf.len() < 16 * 1024 {
-                    buf.push_str(&String::from_utf8_lossy(&chunk[..n]));
-                }
-                buf.clone()
-            };
-            // Only parse complete newline-terminated lines while streaming so
-            // long URLs split across chunks are not truncated.
-            if let Some(end) = snapshot.rfind('\n') {
-                inspect_pipe_output(&snapshot[..end], &ctx);
-            }
-        }
-    })
-}
-
-fn spawn_url_file_watcher(
-    url_file: std::path::PathBuf,
-    ctx: UrlDispatchCtx,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _ = ctx.cancel.cancelled() => return,
-                _ = tokio::time::sleep(URL_FILE_POLL_INTERVAL) => {}
-            }
-            if ctx.guided.load(std::sync::atomic::Ordering::Acquire)
-                || ctx.url_handled.load(std::sync::atomic::Ordering::Acquire)
-            {
-                return;
-            }
-            if let Ok(content) = std::fs::read_to_string(&url_file)
-                && let Some(end) = content.rfind('\n')
-                && let Some(line) = content[..end].lines().map(str::trim).find(|line| {
-                    (line.starts_with("https://") || line.starts_with("http://"))
-                        && !is_localhost_url_host(line)
-                })
-            {
-                dispatch_captured_url(line.to_string(), &ctx);
-                return;
-            }
-        }
-    })
-}
-
-/// Shared watcher lifecycle for remote login runs (`Authenticate` and
-/// `Terminal`).
-struct LoginWatchers {
-    allow_browser: bool,
-    guided: Arc<std::sync::atomic::AtomicBool>,
-    opened_tab_id: Arc<Mutex<Option<i64>>>,
-    cli_fallback: CancellationToken,
-    watcher_cancel: CancellationToken,
-    dispatch_ctx: UrlDispatchCtx,
-    tasks: Vec<tokio::task::JoinHandle<()>>,
-}
-
-impl LoginWatchers {
-    fn new(
-        agent: &str,
-        before_tabs: Option<HashSet<i64>>,
-        interceptor: Option<&BrowserInterceptor>,
-        output_buf: Option<Arc<Mutex<String>>>,
-        cancel: &CancellationToken,
-        notify: LoginNotifier,
-    ) -> Self {
-        let allow_browser = before_tabs.is_some();
-        let guided = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let url_handled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let opened_tab_id = Arc::new(Mutex::new(None));
-        let cli_fallback = CancellationToken::new();
-        let watcher_cancel = cancel.child_token();
-        let dispatch_ctx = UrlDispatchCtx {
-            agent: agent.to_string(),
-            allow_browser,
-            cancel: watcher_cancel.clone(),
-            cli_fallback: cli_fallback.clone(),
-            guided: guided.clone(),
-            url_handled: url_handled.clone(),
-            opened_tab_id: opened_tab_id.clone(),
-            output_buf,
-            notify: notify.clone(),
-        };
-
-        let mut tasks = Vec::new();
-        if let Some(interceptor) = interceptor {
-            tasks.push(spawn_url_file_watcher(
-                interceptor.url_file().to_path_buf(),
-                dispatch_ctx.clone(),
-            ));
-        }
-        if let Some(before_tabs) = before_tabs {
-            tasks.push(spawn_tab_watcher(
-                agent,
+        PendingAgentLoginKind::Terminal { cmd, managed } => {
+            let _managed = managed;
+            run_auth_process(
+                &cmd.program,
+                &cmd.args,
+                &cmd.env,
+                None,
                 before_tabs,
-                watcher_cancel.clone(),
-                guided.clone(),
-                url_handled,
-                opened_tab_id.clone(),
+                cancel,
                 notify,
-            ));
+            )
+            .await
         }
+    };
 
-        Self {
-            allow_browser,
-            guided,
-            opened_tab_id,
-            cli_fallback,
-            watcher_cancel,
-            dispatch_ctx,
-            tasks,
-        }
+    if matches!(outcome, CommandRunOutcome::Succeeded) {
+        sessions.restart_runtime(agent).await;
     }
-
-    fn watch_pipe<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
-        &mut self,
-        reader: R,
-        output_buf: Arc<Mutex<String>>,
-    ) {
-        self.tasks.push(spawn_pipe_watcher(
-            reader,
-            output_buf,
-            self.dispatch_ctx.clone(),
-        ));
-    }
-
-    async fn wait_cli_fallback(&self) {
-        let no_browser_timer = async {
-            if self.allow_browser {
-                std::future::pending::<()>().await;
-            }
-            tokio::time::sleep(NO_BROWSER_DEVICE_CODE_WAIT).await;
-            if self.guided.load(std::sync::atomic::Ordering::Acquire) {
-                std::future::pending::<()>().await;
-            }
-        };
-        tokio::select! {
-            _ = self.cli_fallback.cancelled() => {}
-            _ = no_browser_timer => {}
-        }
-    }
-
-    async fn cleanup(self) {
-        self.watcher_cancel.cancel();
-        for task in self.tasks {
-            task.abort();
-        }
-        let tab_id = self.opened_tab_id.lock().expect("lock poisoned").take();
-        if let Some(tab_id) = tab_id {
-            close_browser_tab(tab_id).await;
-        }
-    }
+    outcome
 }
 
 async fn run_remote_authenticate(
-    sessions: Arc<AgentSessionManager>,
-    agent: &str,
     command: Vec<String>,
     method_id: &str,
     before_tabs: Option<HashSet<i64>>,
     cancel: CancellationToken,
-    notify: LoginNotifier,
-) {
+    notify: AuthProgressNotifier,
+) -> CommandRunOutcome {
     let interceptor = BrowserInterceptor::create();
     let launch_args = interceptor
         .as_ref()
@@ -643,22 +190,13 @@ async fn run_remote_authenticate(
     let acp_agent = match ManagedAcpAgent::from_args(launch_args) {
         Ok(acp_agent) => acp_agent,
         Err(err) => {
-            notify(LoginStateUpdate::Failed {
-                agent: agent.to_string(),
-                error: format!("Failed to configure ACP agent for login: {err}"),
-            });
-            return;
+            return CommandRunOutcome::Failed(format!(
+                "Failed to configure ACP agent for login: {err}"
+            ));
         }
     };
 
-    let watchers = LoginWatchers::new(
-        agent,
-        before_tabs,
-        interceptor.as_ref(),
-        None,
-        &cancel,
-        notify.clone(),
-    );
+    let watchers = AuthWatchers::new(before_tabs, interceptor.as_ref(), None, &cancel, notify);
 
     let method = method_id.to_string();
     let authenticate_fut = Client.builder().name("agentdeck-login").connect_with(
@@ -684,114 +222,16 @@ async fn run_remote_authenticate(
     );
 
     let outcome = tokio::select! {
-        _ = cancel.cancelled() => LoginStateUpdate::Cancelled { agent: agent.to_string() },
-        _ = watchers.wait_cli_fallback() => LoginStateUpdate::cli(agent),
-        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, authenticate_fut) => match result {
-            Ok(Ok(())) => {
-                sessions.restart_runtime(agent).await;
-                LoginStateUpdate::Succeeded { agent: agent.to_string() }
-            }
-            Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
-            Err(_) => LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() },
+        _ = cancel.cancelled() => CommandRunOutcome::Cancelled,
+        _ = watchers.wait_cli_fallback() => CommandRunOutcome::CliFallback,
+        result = tokio::time::timeout(REMOTE_AUTH_TIMEOUT, authenticate_fut) => match result {
+            Ok(Ok(())) => CommandRunOutcome::Succeeded,
+            Ok(Err(err)) => CommandRunOutcome::Failed(err.to_string()),
+            Err(_) => CommandRunOutcome::Failed("Login timed out".to_string()),
         }
     };
 
     watchers.cleanup().await;
     drop(interceptor);
-    notify(outcome);
-}
-
-async fn run_remote_terminal(
-    sessions: Arc<AgentSessionManager>,
-    agent: &str,
-    cmd: LoginCommand,
-    before_tabs: Option<HashSet<i64>>,
-    cancel: CancellationToken,
-    notify: LoginNotifier,
-) {
-    let interceptor = BrowserInterceptor::create();
-    let (program, spawn_args) = provision::resolve_program_for_spawn(&cmd.program, &cmd.args);
-    let mut command = tokio::process::Command::new(&program);
-    command
-        .args(&spawn_args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    prepare_process_group(&mut command);
-    for (key, value) in &cmd.env {
-        command.env(key, value);
-    }
-    if let Some(ref interceptor) = interceptor {
-        interceptor.apply(&mut command, &cmd.env);
-    }
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(err) => {
-            notify(LoginStateUpdate::Failed {
-                agent: agent.to_string(),
-                error: format!("Failed to start login command: {err}"),
-            });
-            return;
-        }
-    };
-    let mut tree_guard = ProcessTreeGuard::for_child(&child);
-
-    let output_buf = Arc::new(Mutex::new(String::new()));
-    let mut watchers = LoginWatchers::new(
-        agent,
-        before_tabs,
-        interceptor.as_ref(),
-        Some(output_buf.clone()),
-        &cancel,
-        notify.clone(),
-    );
-    if let Some(stdout) = child.stdout.take() {
-        watchers.watch_pipe(stdout, output_buf.clone());
-    }
-    if let Some(stderr) = child.stderr.take() {
-        watchers.watch_pipe(stderr, output_buf.clone());
-    }
-
-    let outcome = tokio::select! {
-        _ = cancel.cancelled() => {
-            tree_guard.terminate();
-            let _ = child.kill().await;
-            LoginStateUpdate::Cancelled { agent: agent.to_string() }
-        }
-        _ = watchers.wait_cli_fallback() => {
-            tree_guard.terminate();
-            let _ = child.kill().await;
-            LoginStateUpdate::cli(agent)
-        }
-        result = tokio::time::timeout(REMOTE_LOGIN_TIMEOUT, child.wait()) => match result {
-            Ok(Ok(status)) if status.success() => {
-                sessions.restart_runtime(agent).await;
-                LoginStateUpdate::Succeeded { agent: agent.to_string() }
-            }
-            Ok(Ok(status)) => {
-                let error = output_buf
-                    .lock()
-                    .expect("lock poisoned")
-                    .lines()
-                    .rev()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| format!("Login exited with status {status}"));
-                LoginStateUpdate::Failed { agent: agent.to_string(), error }
-            }
-            Ok(Err(err)) => LoginStateUpdate::Failed { agent: agent.to_string(), error: err.to_string() },
-            Err(_) => {
-                tree_guard.terminate();
-                let _ = child.kill().await;
-                LoginStateUpdate::Failed { agent: agent.to_string(), error: "Login timed out".to_string() }
-            }
-        }
-    };
-
-    tree_guard.terminate();
-    watchers.cleanup().await;
-    drop(interceptor);
-    notify(outcome);
+    outcome
 }

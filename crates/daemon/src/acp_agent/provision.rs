@@ -1,4 +1,4 @@
-mod binary;
+pub(in crate::acp_agent) mod binary;
 mod npx;
 
 use std::{
@@ -132,7 +132,7 @@ fn append_program(command: &mut Vec<String>, executable: &Path, args: &[String])
 
 /// On Windows, resolves a bare command name via `PATHEXT` and wraps `.cmd` /
 /// `.bat` targets in `cmd /D /C` so `Command::new` can spawn them directly.
-pub(super) fn resolve_program_for_spawn(program: &str, args: &[String]) -> (String, Vec<String>) {
+pub(crate) fn resolve_program_for_spawn(program: &str, args: &[String]) -> (String, Vec<String>) {
     #[cfg(windows)]
     {
         if program.eq_ignore_ascii_case("cmd") || program.eq_ignore_ascii_case("cmd.exe") {
@@ -160,7 +160,16 @@ pub(super) fn resolve_program_for_spawn(program: &str, args: &[String]) -> (Stri
     }
     #[cfg(not(windows))]
     {
-        (program.to_string(), args.to_vec())
+        let resolved = if !program.contains('/') {
+            executable_candidates(program)
+                .into_iter()
+                .find(|candidate| candidate.is_file())
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| program.to_string())
+        } else {
+            program.to_string()
+        };
+        (resolved, args.to_vec())
     }
 }
 

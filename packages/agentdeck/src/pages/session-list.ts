@@ -7,7 +7,7 @@ import { getConnectionLabel, i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
 import { openSettings, selectSession } from 'src/navigation';
 import { hasPendingElicitation } from 'src/session/elicitation';
-import { startAgentLogin } from 'src/state/login';
+import { startAgentLogin } from 'src/state/auth';
 import {
   createPendingSession,
   deleteSession,

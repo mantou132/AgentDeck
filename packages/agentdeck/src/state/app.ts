@@ -26,8 +26,8 @@ import {
 } from 'src/config';
 import { i18n } from 'src/i18n';
 import { loadSkills, skillGroups, skillsHash } from 'src/skills';
+import { handleAuthState } from 'src/state/auth';
 import { clearListCache, removeHostListCache } from 'src/state/cache';
-import { handleLoginState } from 'src/state/login';
 import {
   endSession,
   handleSessionDeleted,
@@ -180,8 +180,8 @@ const handleTransportMessage = (message: TransportMessage) => {
       if (!isTurnRunning(message.sessionId)) updateRuntime(message.sessionId, { suggestion: message.suggestion });
       break;
     }
-    case 'login_state': {
-      handleLoginState(message.state).catch(console.error);
+    case 'auth_state': {
+      handleAuthState(message.state).catch(console.error);
       break;
     }
   }

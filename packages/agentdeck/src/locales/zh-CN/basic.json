@@ -203,6 +203,8 @@
   "skill.session-suggestionsDesc": "提议另开会话处理后续任务",
   "skill.calendar-event": "日历事件",
   "skill.calendar-eventDesc": "把日程添加到手机日历",
+  "skill.tool-auth": "工具授权",
+  "skill.tool-authDesc": "远端完成 CLI 登录与权限升级",
   "skill.scheduled-task": "定时任务",
   "skill.scheduled-taskDesc": "让 Agent 设置按时运行的任务",
   "skill.scheduled-taskPrompt": "帮我创建一个定时任务：",

@@ -6,6 +6,7 @@ import { isAbsoluteHostPath, previewSupported, toPreviewUrl } from 'src/lib/prev
 import { agentDeckTheme } from 'src/styles/theme';
 
 import 'src/elements/app';
+import 'src/elements/auth';
 import 'src/elements/event';
 import 'src/elements/new-session';
 import 'src/elements/task';
@@ -126,6 +127,7 @@ const createMarkdownExtensions = (options: MarkdownOptions = {}): MarkedExtensio
           return `<deck-new-session source="${source}"></deck-new-session>`;
         if (closed && language === 'agentdeck-event') return `<deck-event source="${source}"></deck-event>`;
         if (closed && language === 'agentdeck-task') return `<deck-task source="${source}"></deck-task>`;
+        if (closed && language === 'agentdeck-auth') return `<deck-auth source="${source}"></deck-auth>`;
         if (closed && diffLanguages.includes(language)) {
           return `<gem-bind-diff2html color-scheme="${diffColorScheme}" compact-line-numbers tabindex="0">${source}</gem-bind-diff2html>`;
         }
@@ -221,7 +223,8 @@ const baseMarkdownStyle = `
   deck-screen,
   deck-new-session,
   deck-event,
-  deck-task {
+  deck-task,
+  deck-auth {
     border: ${agentDeckTheme.borderWidth} solid ${agentDeckTheme.borderColor};
     border-radius: ${agentDeckTheme.normalRound};
     background: ${agentDeckTheme.lightBackgroundColor};
@@ -294,7 +297,8 @@ userMarkdownStyle.replaceSync(`
   deck-screen,
   deck-new-session,
   deck-event,
-  deck-task {
+  deck-task,
+  deck-auth {
     max-width: 100%;
     margin: .6rem 0;
     border: ${agentDeckTheme.borderWidth} solid ${agentDeckTheme.borderColor};

@@ -1,5 +1,6 @@
 //! `agentdeckd agent login <agent>` / `logout <agent>` / `open <agent>` and
-//! remote login (`RemoteLoginManager`) entry point.
+//! ACP remote login helpers (driven by
+//! `crate::remote_auth::RemoteAuthManager`).
 
 mod command;
 mod remote;
@@ -20,7 +21,7 @@ use agent_client_protocol::{
     },
 };
 use anyhow::{Context, Result};
-pub use remote::{LoginNotifier, RemoteLoginManager};
+pub(crate) use remote::{AgentLoginPlan, prepare_agent_login, run_agent_login};
 
 use self::command::{
     LoginCommand, api_key_auth_meta, auth_method_id, auth_method_ids, auth_method_label,

@@ -203,6 +203,8 @@
   "skill.session-suggestionsDesc": "Suggest follow-up tasks in new sessions",
   "skill.calendar-event": "Calendar Events",
   "skill.calendar-eventDesc": "Add events to the phone calendar",
+  "skill.tool-auth": "Tool Authorization",
+  "skill.tool-authDesc": "Authorize CLIs and upgrade scopes remotely",
   "skill.scheduled-task": "Scheduled Tasks",
   "skill.scheduled-taskDesc": "Let the agent set up tasks that run on a schedule",
   "skill.scheduled-taskPrompt": "Set up a scheduled task: ",

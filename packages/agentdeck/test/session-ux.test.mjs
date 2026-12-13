@@ -279,7 +279,7 @@ test('auth_required on list and create shows the sign-in hint', async () => {
   );
 
   // Remote login succeeding clears auth errors and refreshes the active agent's list.
-  f.deliver({ method: 'agent_login_state', params: { agent: 'cursor', status: 'succeeded' } });
+  f.deliver({ method: 'auth_state', params: { id: 'cursor', agent: 'cursor', status: 'succeeded' } });
   await tick();
   assert.equal(f.app.getRuntime(pending.sessionId).error, '');
   assert.equal(f.app.getRuntime(pending.sessionId).authMethods, undefined);

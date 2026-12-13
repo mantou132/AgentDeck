@@ -1,5 +1,5 @@
 //! Command & ACP `AuthMethod` resolution shared by local CLI (`login_agent`,
-//! `logout_agent`, `open_agent`) and remote login (`RemoteLoginManager`).
+//! `logout_agent`, `open_agent`) and remote login (`RemoteAuthManager`).
 
 use std::collections::HashMap;
 
