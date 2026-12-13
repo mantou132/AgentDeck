@@ -5,6 +5,7 @@ import type { GenActionDetail } from '@mantou/gem-genui';
 import type { CalloutItem } from '@mantou/tap-ui/elements/callout';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
+import { activeEffect } from '@mantou/tap-ui/lib/decorators';
 import { closestElement } from '@mantou/tap-ui/lib/element';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
 import type { ElicitationResponse } from 'src/agent/api';
@@ -13,7 +14,7 @@ import type { Attachment } from 'src/attachment/types';
 import { DeckStreamMarkdownElement } from 'src/elements/stream-markdown';
 import { i18n } from 'src/i18n';
 import { hapticImpact } from 'src/lib/haptics';
-import { setSelectionMenuItems } from 'src/lib/selection-menu';
+import { clearSelectionMenuItems, setSelectionMenuItems } from 'src/lib/selection-menu';
 import { openMessageLink } from 'src/navigation';
 import type { Elicitation } from 'src/session/elicitation';
 import { getProcessSummary, getToolStatus, groupTimelineMessages, type ProcessGroup } from 'src/session/timeline';
@@ -40,6 +41,8 @@ export class DeckSessionTimelineElement extends GemElement {
   @attribute status: string;
   /** The agent can fork at a given message. */
   @boolattribute forkable: boolean;
+  /** Enables the native text-selection "Send to" menu for reply text. */
+  @boolattribute sendable: boolean;
   @emitter preview: Emitter<Attachment>;
   /** Selected reply text to send to a session the user picks. */
   @emitter sendTo: Emitter<string>;
@@ -203,7 +206,7 @@ export class DeckSessionTimelineElement extends GemElement {
 
     return html`
       <article
-        @pointerdown=${this.#setSelectionMenu}
+        @pointerdown=${this.#syncSelectionMenu}
         @gen-action=${(event: CustomEvent<GenActionDetail>) => this.#onGenAction(event, message.id)}
         class="mb-4 min-w-0 text-base leading-[1.68] text-text">
         <div v-if=${attachments.length} class="mb-2 flex flex-wrap gap-2">
@@ -226,23 +229,31 @@ export class DeckSessionTimelineElement extends GemElement {
     ></deck-elicitation>
   `;
 
-  #setSelectionMenu = () => {
+  #syncSelectionMenu = () => {
+    if (!this.sendable) return;
     const selection = window.getSelection();
     const anchor = selection?.anchorNode;
     // Android WebView retargets the anchor out of the markdown shadow root to `deck-stream-markdown` itself.
     const ele = anchor instanceof Element ? anchor : anchor?.parentElement;
-    if (!ele || !selection?.toString().trim()) return;
     // Only replies: user messages render with `user`, process details live in sheets outside the timeline.
-    const markdown = closestElement(ele, DeckStreamMarkdownElement);
-    if (!markdown || markdown.user || !this.contains(markdown)) return;
-    setSelectionMenuItems({
-      items: [{ label: i18n.get('timeline.sendTo'), onClick: ({ text }) => this.sendTo(text) }],
-    });
+    const markdown = ele && selection?.toString().trim() ? closestElement(ele, DeckStreamMarkdownElement) : undefined;
+    if (markdown && !markdown.user && this.contains(markdown)) {
+      setSelectionMenuItems({
+        items: [{ label: i18n.get('timeline.sendTo'), onClick: ({ text }) => this.sendTo(text) }],
+      });
+    } else {
+      clearSelectionMenuItems();
+    }
   };
 
-  @mounted()
-  #initSelectionChange = () => {
-    return addListener(document, 'selectionchange', this.#setSelectionMenu);
+  @activeEffect((i) => [i.sendable])
+  #watchSelection = () => {
+    if (!this.sendable) return;
+    const offSelection = addListener(document, 'selectionchange', this.#syncSelectionMenu);
+    return () => {
+      offSelection();
+      clearSelectionMenuItems();
+    };
   };
 
   @template()
