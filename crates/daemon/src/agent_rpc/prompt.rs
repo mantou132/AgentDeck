@@ -10,75 +10,83 @@ use super::non_empty_str;
 use crate::{acp_agent, screen_capture};
 
 const REMOTE_APP_SYSTEM_PROMPT: &str =
-    "You are running inside AgentDeck's mobile app. The user is interacting remotely from a \
-     mobile device; the host environment is running on their remote machine. Reference files on \
-     this machine with Markdown, not HTML: the client reads them directly. A link like \
-     `[app.ts](src/app.ts:42)` opens the file (at a line via `:42` or `#L42`) or directory; an \
-     image like `![Screenshot](/abs/path/shot.png)` shows it inline, so never inline images as \
-     base64. Paths are absolute or relative to the session's working directory.\n\nWhen a user \
-     message ends with `<agentdeck-voice-chat/>`, the user is talking by voice through earphones \
-     and cannot look at the screen. Do the task as usual, then end your final reply with an HTML \
-     comment holding a short spoken summary in the user's language: `<!-- agentdeck-speech` on \
-     its own line, one to three plain sentences on what you did, the result and anything the user \
-     must decide, then `-->`. It is read aloud and hidden from the transcript, so write it for \
-     listening: no Markdown, code, paths, URLs or lists, and never `-->` inside it.";
+    "You are running inside AgentDeck's mobile app on a remote host. Reference host files with \
+     Markdown (not HTML): `[app.ts](src/app.ts:42)` opens files/dirs (`:42` or `#L42`), and \
+     `![Shot](/abs/path/shot.png)` renders images inline (never base64). Paths are absolute or \
+     relative to cwd.";
+
+const WINDOWS_HOST_SYSTEM_PROMPT: &str =
+    "Unattended Windows host without an interactive desktop: UAC prompts cannot be clicked and \
+     will hang. Never run machine-wide/MSI installers that trigger UAC. Install CLIs via `scoop \
+     install`, `winget install --scope user --silent --disable-interactivity`, user-level package \
+     managers (`uv`, `npm -g`, `cargo`, `go`), or a portable zip on user `PATH`.";
+
+fn append_host_prompt(prompt: Option<String>, is_windows: bool) -> Option<String> {
+    if !is_windows {
+        return prompt;
+    }
+    Some(match prompt {
+        Some(existing) => format!("{existing}\n\n{WINDOWS_HOST_SYSTEM_PROMPT}"),
+        None => WINDOWS_HOST_SYSTEM_PROMPT.to_string(),
+    })
+}
 
 /// The system prompt of sessions shown in the mobile app.
-pub(crate) fn remote_app_system_prompt() -> &'static str {
-    REMOTE_APP_SYSTEM_PROMPT
+pub(crate) fn remote_app_system_prompt() -> String {
+    append_host_prompt(Some(REMOTE_APP_SYSTEM_PROMPT.to_string()), cfg!(windows))
+        .expect("remote app prompt is non-empty")
 }
 
 pub(super) async fn message_panel_system_prompt(params: &Value) -> Result<Option<String>, String> {
-    let Some(context) = params.get("panelContext") else {
-        return Ok(None);
-    };
-    let surface = context
-        .get("surface")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "panelContext.surface must be a string".to_string())?;
-    match surface {
-        "remote_app" => return Ok(Some(REMOTE_APP_SYSTEM_PROMPT.to_string())),
-        "devtools" | "side_panel" => {}
-        _ => return Err(format!("unknown panelContext.surface: {surface}")),
-    }
-    // Browser panels may run on another machine; their tab instructions only
-    // hold when this machine's browser4agent drives the panel's browser.
-    let tab_id = context.get("tabId").and_then(Value::as_i64);
-    let url = context.get("url").and_then(Value::as_str);
-    let prompt = match (tab_id, url) {
-        (Some(tab_id), Some(url)) if screen_capture::browser_has_tab(tab_id, url).await => {
-            let browser = browser_panel_system_prompt(surface, tab_id);
-            format!("{browser}\n\n{EXTENSION_SYSTEM_PROMPT}")
+    let panel = match params.get("panelContext") {
+        None => None,
+        Some(context) => {
+            let surface = context
+                .get("surface")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "panelContext.surface must be a string".to_string())?;
+            match surface {
+                "remote_app" => Some(REMOTE_APP_SYSTEM_PROMPT.to_string()),
+                "devtools" | "side_panel" => {
+                    // Browser panels may run on another machine; their tab
+                    // instructions only hold when this machine's browser4agent
+                    // drives the panel's browser.
+                    let tab_id = context.get("tabId").and_then(Value::as_i64);
+                    let url = context.get("url").and_then(Value::as_str);
+                    match (tab_id, url) {
+                        (Some(tab_id), Some(url))
+                            if screen_capture::browser_has_tab(tab_id, url).await =>
+                        {
+                            let browser = browser_panel_system_prompt(surface, tab_id);
+                            Some(format!("{browser}\n\n{EXTENSION_SYSTEM_PROMPT}"))
+                        }
+                        _ => Some(EXTENSION_SYSTEM_PROMPT.to_string()),
+                    }
+                }
+                _ => return Err(format!("unknown panelContext.surface: {surface}")),
+            }
         }
-        _ => EXTENSION_SYSTEM_PROMPT.to_string(),
     };
-    Ok(Some(prompt))
+    Ok(append_host_prompt(panel, cfg!(windows)))
 }
 
-const EXTENSION_SYSTEM_PROMPT: &str =
-    "You are running inside AgentDeck's browser extension panel. The user may be on a different \
-     computer from this machine, so they cannot open files, local paths or `localhost` URLs from \
-     your reply; links open as web pages in their browser, and local images are not shown. When \
-     the user needs to see code, output or file contents, quote the relevant part in the reply \
-     instead of only pointing to a path. Replies render as Markdown, including code blocks, \
-     tables, Mermaid diagrams and LaTeX math.";
+const EXTENSION_SYSTEM_PROMPT: &str = "You are running in AgentDeck's browser extension panel \
+                                       (possibly on another computer). The user cannot open local \
+                                       paths or `localhost` URLs, and local images won't load — \
+                                       quote relevant code or output inline instead of only \
+                                       linking a path. Markdown, Mermaid, and LaTeX are supported.";
 
 fn browser_panel_system_prompt(surface: &str, tab_id: i64) -> String {
     if surface == "devtools" {
         return format!(
-            "You are running inside AgentDeck's Agent panel in browser DevTools. This DevTools \
-             instance is attached to browser tab ID {tab_id}. Treat that inspected tab as the \
-             primary target for browser-related requests. For browser tools that accept a tabId, \
-             use {tab_id}; do not substitute the globally active tab unless the user explicitly \
-             asks you to. Read the inspected tab before acting when page context is needed, and \
-             prefer a suitable page-provided tool returned by read_tab."
+            "AgentDeck DevTools panel attached to tab ID {tab_id}. Treat tab {tab_id} as the \
+             primary browser target (pass tabId {tab_id} unless asked otherwise). Read it before \
+             acting and prefer page-provided tools from read_tab."
         );
     }
-    "You are running inside AgentDeck's browser sidebar Agent panel. Treat the currently active \
-     browser tab as the primary target for browser-related requests. The active tab may change \
-     during this session, so resolve it with read_active_tab at the start of each browser task and \
-     use the returned tabId for related actions. Prefer a suitable page-provided tool returned by \
-     read_active_tab."
+    "AgentDeck browser sidebar panel. Treat the active tab as the primary browser target; resolve \
+     it with read_active_tab at the start of each browser task, pass its tabId, and prefer \
+     page-provided tools from read_active_tab."
         .to_string()
 }
 
@@ -90,10 +98,15 @@ pub(super) fn message_timeout_secs(params: &Value) -> u64 {
         .clamp(1, 3600)
 }
 
-/// Marks prompts sent from the client's voice chat; the `remote_app` system
-/// prompt asks for a spoken summary after it. Only appended to the ACP request,
-/// never recorded in the daemon's event buffer.
-pub(crate) const VOICE_CHAT_MARKER: &str = "<agentdeck-voice-chat/>";
+/// Appended only to ACP prompts sent from the client's voice chat, never
+/// recorded in the daemon's event buffer. Self-contained so non-voice turns pay
+/// zero prompt tokens and agents that ignore `_meta.systemPrompt` still follow
+/// it.
+pub(crate) const VOICE_CHAT_PROMPT: &str =
+    "<agentdeck-voice-chat>Voice chat via earphones. Reply normally, then end with an HTML \
+     comment (`<!-- agentdeck-speech` on its own line, 1-3 plain spoken sentences in the user's \
+     language summarizing what you did, the result, and any decision needed — no Markdown, code, \
+     paths, URLs, lists, or `-->`, then `-->`).</agentdeck-voice-chat>";
 
 pub(super) fn message_voice_chat(params: &Value) -> bool {
     params
@@ -224,7 +237,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn voice_chat_prompts_carry_the_marker_the_app_system_prompt_explains() {
+    async fn voice_chat_prompt_is_self_contained_and_omitted_from_app_system_prompt() {
         assert!(message_voice_chat(
             &serde_json::json!({ "voiceChat": true })
         ));
@@ -236,8 +249,8 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(prompt.contains("mobile app"));
-        assert!(prompt.contains(VOICE_CHAT_MARKER));
-        assert!(prompt.contains("<!-- agentdeck-speech"));
+        assert!(!prompt.contains("agentdeck-speech"));
+        assert!(VOICE_CHAT_PROMPT.contains("<!-- agentdeck-speech"));
     }
 
     #[test]
@@ -254,5 +267,22 @@ mod tests {
             assert!(prompt.contains("browser extension panel"));
             assert!(!prompt.contains("browser4agent") && !prompt.contains("tabId"));
         }
+    }
+
+    #[test]
+    fn windows_host_prompt_is_appended_only_on_windows() {
+        assert_eq!(append_host_prompt(None, false), None);
+        assert_eq!(
+            append_host_prompt(Some("panel".to_string()), false).as_deref(),
+            Some("panel")
+        );
+        let standalone = append_host_prompt(None, true).unwrap();
+        assert!(standalone.contains("UAC"));
+        assert!(standalone.contains("scoop install"));
+        assert!(standalone.contains("winget install --scope user"));
+
+        let combined = append_host_prompt(Some("panel".to_string()), true).unwrap();
+        assert!(combined.starts_with("panel\n\n"));
+        assert!(combined.contains("UAC"));
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: presentation
-description: Write a talk for the user from the AgentDeck client — the speech script (演讲稿 / 发言稿) timed to their slot and the slides to present it, as one HTML file that runs offline in any browser, with optional audience interaction on phones (scan a QR code to vote, send words to a word cloud, rate the talk, ask and upvote questions, send emoji reactions, draw a lucky winner). Use whenever the user wants to prepare a speech, talk, keynote, sharing session (分享会), pitch (路演), defence (答辩), training, annual-meeting speech (年会致辞), a presentation or slides (PPT) for one, or wants their audience to interact live. Not for math lessons (use courseware).
+description: Prepare a timed speech script and offline HTML slide deck with optional live phone audience interaction (演讲稿 / 分享会 / 路演 / 答辩 / PPT). Not for math lessons (use courseware).
 ---
 
 # Talks with an interactive deck

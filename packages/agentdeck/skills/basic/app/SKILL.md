@@ -1,6 +1,6 @@
 ---
 name: app
-description: Build a small mobile web app the user can open and use in the AgentDeck client. Use when the user asks to make an app, tool, tracker, mini game or other interactive screen for their phone, beyond what a one-off widget can hold; copy the bundled Gem + Tap UI template next to this file, build it to static files and answer with an `agentdeck-app` block holding the absolute path of `dist/index.html`.
+description: Build a standalone mobile web app, tracker, tool, or mini game when a one-off inline widget isn't enough.
 ---
 
 # AgentDeck apps

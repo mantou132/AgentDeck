@@ -10,7 +10,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::Attachment;
-use crate::{agent_rpc::VOICE_CHAT_MARKER, app_data};
+use crate::{agent_rpc::VOICE_CHAT_PROMPT, app_data};
 
 const MAX_DERIVED_TITLE_CHARS: usize = 30;
 
@@ -413,8 +413,22 @@ pub(crate) fn clean_title(title: Option<&str>) -> Option<String> {
     }
 }
 
+fn strip_voice_chat_markers(text: &str) -> String {
+    let mut cleaned = text
+        .replace(VOICE_CHAT_PROMPT, "")
+        .replace("<agentdeck-voice-chat/>", "");
+    while let Some(start) = cleaned.find("<agentdeck-voice-chat>") {
+        let end = cleaned[start..]
+            .find("</agentdeck-voice-chat>")
+            .map(|offset| start + offset + "</agentdeck-voice-chat>".len())
+            .unwrap_or(cleaned.len());
+        cleaned.replace_range(start..end, "");
+    }
+    cleaned
+}
+
 fn truncate_title(text: &str) -> Option<String> {
-    let cleaned = text.replace(VOICE_CHAT_MARKER, "");
+    let cleaned = strip_voice_chat_markers(text);
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
         return None;

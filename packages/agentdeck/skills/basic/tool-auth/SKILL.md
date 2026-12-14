@@ -1,6 +1,6 @@
 ---
 name: tool-auth
-description: Let the user sign in or upgrade scopes for a CLI tool, plugin, or MCP server from their phone in the AgentDeck client. Use when a tool command fails due to missing login, expired credentials, or insufficient OAuth scopes (e.g., `gh auth login`, `gh auth refresh -s workflow`, `gcloud auth login`, `az login --use-device-code`, `aws sso login`, `npm login`); answer with an `agentdeck-auth` fenced block holding the non-interactive auth command so the user can tap to authorize remotely.
+description: Let the user remotely sign in or grant OAuth scopes from their phone when a CLI, plugin, or MCP server fails due to missing/expired auth or insufficient scopes (e.g. gh, gcloud, az, aws, npm).
 ---
 
 # AgentDeck remote tool authorization

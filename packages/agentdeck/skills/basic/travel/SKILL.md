@@ -1,6 +1,6 @@
 ---
 name: travel
-description: Plan a trip for the user from the AgentDeck client — from their dates, budget and the places or region they most want to see, work out the route, sights, lodging, meals, fuel or charging stops for road trips, what to pack, and the costs, and keep the plan up to date as the trip changes. Use whenever the user wants to plan, change or check a trip, holiday, road trip or day out (旅游 / 行程 / 出行 / 攻略 / 自驾 / 路书 / 景点 / 游玩).
+description: Plan or update a trip, holiday, road trip, or day out (旅游 / 行程 / 自驾 / 攻略) — route, sights, lodging, meals, charging/fuel stops, packing, and budget.
 ---
 
 # Trip planning

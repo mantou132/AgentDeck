@@ -1,6 +1,6 @@
 ---
 name: courseware
-description: Build interactive math courseware for a primary or junior high school (小学 / 初中, grades 1–9 / K-9) teacher from the AgentDeck client — single-file interactive links (交互式链接) that let students explore one idea on the classroom whiteboard (e.g. unfolding a cuboid in 3D, dragging a number line, changing slope and intercept of a linear function), and full lesson decks from the bundled template with hands-on manipulatives (number line, fractions, clock, geoboard, counter, column arithmetic, charts, spinner, function graphs, dynamic geometry, algebra tiles), formulas, exercises, scan-to-answer, classroom tools and a lesson plan. Use whenever the user wants an interactive link, a math lesson, an open class (公开课 / 赛课), courseware (课件), a lesson plan (教案) or a classroom interactive.
+description: Build interactive K-9 (小学/初中) math courseware — single-file interactive links (交互式链接), full lesson decks with manipulatives, exercises, and lesson plans (课件 / 教案 / 公开课).
 ---
 
 # Interactive math courseware

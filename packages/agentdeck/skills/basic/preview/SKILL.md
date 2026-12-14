@@ -1,6 +1,6 @@
 ---
 name: preview
-description: Let the user open web pages you built in the AgentDeck client. Use after creating or changing a static HTML page, UI prototype, component demo, HTML report or slides, or a front-end build output (e.g. `dist/index.html`) the user should look at; answer with an `agentdeck-preview` fenced block holding the absolute path of the entry HTML file.
+description: Open a static HTML page, prototype, report, slides, or front-end build output (e.g. dist/index.html) you created or updated for the user to inspect.
 ---
 
 # AgentDeck previews

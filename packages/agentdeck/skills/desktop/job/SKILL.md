@@ -1,6 +1,6 @@
 ---
 name: job
-description: Help the user find a job from the AgentDeck client — collect their background, build a resume, check which job sites and mailboxes are reachable on this machine, search and apply in batches, and track every application. Use whenever the user wants to look for a job, change jobs (找工作 / 跳槽 / 求职), write or polish a resume or cover letter (写简历 / 改简历), apply to positions (投递), or check how their applications are going.
+description: Help with job searching (找工作 / 简历 / 投递) — collect background, write or polish resumes/cover letters, search and batch-apply via reachable sites/mailboxes, and track applications.
 ---
 
 # Job search

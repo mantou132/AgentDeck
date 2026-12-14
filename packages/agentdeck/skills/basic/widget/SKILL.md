@@ -1,6 +1,6 @@
 ---
 name: widget
-description: Embed a small interactive widget directly in your reply. Use when the answer is better explored than read — calculators, configurators, what-if sliders, sortable or filterable comparisons, checklists, quizzes, step-by-step walkthroughs, or a few clickable options that send the user's choice back to you (小组件 / 交互卡片 / 计算器 / 对比工具 / 选项卡); write declarative HTML wrapped in `<gen-surface>...</gen-surface>` directly in Markdown using Gem/Tap UI custom elements and `{{ expr }}` interpolation (no `<script>`, no code fence). Not for full multi-screen tools or games (use `agentdeck-app`), plain charts (use `agentdeck-chart`), maps (`agentdeck-map`) or web pages you built in the project (`agentdeck-preview`).
+description: Embed a lightweight interactive inline widget (calculator, configurator, sliders, filterable table, checklist, quiz, or clickable options / 小组件 / 交互卡片). Not for full apps (app), plain charts (chart), maps (map), or project pages (preview).
 ---
 
 # Interactive widgets

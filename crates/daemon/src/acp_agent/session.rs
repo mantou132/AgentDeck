@@ -60,7 +60,7 @@ fn build_prompt_content(
     content.extend(attachments.into_iter().map(Attachment::into_content_block));
     if voice_chat {
         content.push(ContentBlock::Text(TextContent::new(
-            crate::agent_rpc::VOICE_CHAT_MARKER,
+            crate::agent_rpc::VOICE_CHAT_PROMPT,
         )));
     }
     content
@@ -699,7 +699,7 @@ impl SessionActor {
         self.touch_turn_metadata(Some(false));
 
         // Record the turn start and clean user message blocks into the event
-        // log (without `VOICE_CHAT_MARKER`) so other subscribers and
+        // log (without `VOICE_CHAT_PROMPT`) so other subscribers and
         // reconnecting clients see the exact prompt.
         let cmid = turn.client_message_id.clone();
         self.push_event(AgentEvent::TurnStarted);

@@ -1,6 +1,6 @@
 ---
 name: live-screen
-description: Let the user watch an app you launched on this machine in the AgentDeck client. Use after starting or changing an app running in the iOS Simulator, an Android emulator or device, or a browser tab the user should look at; answer with an `agentdeck-screen` fenced block holding the screen target.
+description: Stream a live screen from an iOS Simulator, Android emulator/device, or browser tab after starting or updating an app on this machine.
 ---
 
 # AgentDeck live screens

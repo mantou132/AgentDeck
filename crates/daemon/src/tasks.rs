@@ -50,12 +50,10 @@ mod schedule;
 pub use schedule::TaskSchedule;
 
 const UNATTENDED_SYSTEM_PROMPT: &str =
-    "This turn is a scheduled task running unattended: nobody is watching the session. Don't ask \
-     the user questions, and don't wait for confirmation. Permission requests are sent to the \
-     user's phone and rejected if not answered in time; if an action is rejected, carry on with \
-     the rest. If you can't finish, say why. End your final reply with an `agentdeck-speech` \
-     comment as described above, holding one plain sentence that states the result: it becomes \
-     the run's summary.";
+    "Unattended scheduled task: do not ask questions or wait for confirmation. Permission \
+     requests go to the user's phone and time out as rejected; if rejected, continue with the \
+     rest and explain anything unfinished. End with `<!-- agentdeck-speech\\n<one plain sentence \
+     result>\\n-->` (no Markdown/code) as the run summary.";
 
 /// A task as stored in `tasks.json` and sent to clients.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]

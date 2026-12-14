@@ -1,6 +1,6 @@
 ---
 name: scheduled-task
-description: Set up a scheduled task that AgentDeck runs on this computer at set times, in a new session of the same agent, directory and settings as this one. Use when the user wants something done regularly or later without them (every morning, on weekdays, every few hours — e.g. sort new mail, refresh a report, check for replies), or wants to change this session's scheduled task; answer with an `agentdeck-task` fenced block, instead of cron, launchd, systemd timers, Task Scheduler or your own scheduling tools.
+description: Create or update a recurring or delayed scheduled task on this machine (every morning, weekdays, every few hours) instead of cron, launchd, systemd timers, Task Scheduler, or built-in schedulers.
 ---
 
 # AgentDeck scheduled tasks

@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) use prompt::{VOICE_CHAT_MARKER, remote_app_system_prompt};
+pub(crate) use prompt::{VOICE_CHAT_PROMPT, remote_app_system_prompt};
 use serde_json::{Value, json};
 
 use self::{
