@@ -181,7 +181,7 @@ export class KitQrScannerGhostElement extends KitQrScannerElement {
       const { content } = await scan({ formats: [Format.QRCode], cameraDirection: 'back', windowed: true });
       this.result(content);
     } catch (err) {
-      if (err?.message !== 'cancelled') this.error('scan-failed');
+      if ((err as { message?: string })?.message !== 'cancelled') this.error('scan-failed');
     }
   };
 

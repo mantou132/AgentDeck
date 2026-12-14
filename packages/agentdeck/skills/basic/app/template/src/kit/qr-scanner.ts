@@ -1,0 +1,1 @@
+../../../../../../src/kit/qr-scanner.ts

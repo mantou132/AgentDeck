@@ -25,6 +25,9 @@ export default defineConfig(({ command }) => ({
               'src/elements': {
                 'game-*': '/*',
               },
+              'src/kit': {
+                'kit-*': '/*',
+              },
             },
           },
           autoImportDts: true,

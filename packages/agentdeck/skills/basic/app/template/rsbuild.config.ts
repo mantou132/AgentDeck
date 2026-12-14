@@ -25,6 +25,9 @@ export default defineConfig(({ command }) => ({
               'src/elements': {
                 'app-*': '/*',
               },
+              'src/kit': {
+                'kit-*': '/*',
+              },
             },
           },
           autoImportDts: true,
