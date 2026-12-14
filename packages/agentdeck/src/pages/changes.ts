@@ -140,12 +140,12 @@ export class DeckChangesPageElement extends GemElement {
           ></deck-error>
 
           <!-- Clean state (no changes) -->
-          <div v-else-if=${files.length === 0} class="px-5 py-16 text-center text-sm text-describe">
-            <div class="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-positive/10 text-positive">
-              <tap-use class="size-6" .element=${icons.check}></tap-use>
-            </div>
-            <p class="m-0 font-medium text-highlight">${i18n.get('changes.noChanges')}</p>
-          </div>
+          <deck-empty
+            v-else-if=${files.length === 0}
+            tone="positive"
+            .icon=${icons.check}
+            heading=${i18n.get('changes.noChanges')}
+          ></deck-empty>
 
           <!-- Changes list -->
           <div v-else class="p-2 space-y-1">

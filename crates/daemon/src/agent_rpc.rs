@@ -907,7 +907,7 @@ impl AgentService {
                         crate::remote_auth::AuthTarget::Command { command, cwd }
                     }
                     other => {
-                        return Err(format!("auth_start: unknown target type '{other}'").into());
+                        return Err(format!("auth_start: unknown target type '{other}'"));
                     }
                 };
                 let resume = match params.get("resume").and_then(Value::as_object) {

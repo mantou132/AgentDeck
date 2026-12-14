@@ -1329,8 +1329,8 @@ impl SessionActor {
         }
         let status_changed = {
             let current = self.status.borrow();
-            current.has_control_tasks != !self.control_tasks.is_empty()
-                || current.has_subscribers != !self.subscribers.is_empty()
+            current.has_control_tasks == self.control_tasks.is_empty()
+                || current.has_subscribers == self.subscribers.is_empty()
         };
         if changed || status_changed {
             self.publish();
@@ -1428,7 +1428,7 @@ impl SessionActor {
         let now_idle_work = !next.is_active_work();
         let subscribers_dropped = had_subscribers && !next.has_subscribers;
         self.status.send_replace(next);
-        if (was_active_work && now_idle_work) || (now_idle_work && subscribers_dropped) {
+        if now_idle_work && (was_active_work || subscribers_dropped) {
             (self.on_idle_check)();
         }
     }

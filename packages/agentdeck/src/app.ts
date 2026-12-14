@@ -19,12 +19,11 @@ export class AgentDeckHomeElement extends GemElement {
       return html`<deck-session-list-page class="block h-full"></deck-session-list-page>`;
     }
     return html`
-      <section class="grid h-full place-items-center content-center bg-bg px-8 text-center">
-        <div class="grid size-14 place-items-center rounded-[18px] border border-border bg-bg-light shadow-card">
-          <tap-use class="size-6 text-describe" .element=${icons.messageSquare}></tap-use>
-        </div>
-        <p class="mt-4 mb-0 text-sm text-describe">${i18n.get('sessionList.selectSession')}</p>
-      </section>
+      <deck-empty
+        class="h-full bg-bg"
+        .icon=${icons.messageSquare}
+        description=${i18n.get('sessionList.selectSession')}
+      ></deck-empty>
     `;
   };
 }

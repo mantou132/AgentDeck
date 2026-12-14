@@ -257,22 +257,14 @@ export class AgentDeckSessionListPageElement extends GemElement {
             )}
           </div>
 
-          <section
+          <deck-empty
             v-if=${showErrorState}
-            class="grid h-full min-h-[60vh] place-items-center content-center px-6 py-8 text-center"
-          >
-            <div
-              class="grid size-16 place-items-center rounded-2xl border border-negative/20 bg-negative/[0.08] text-negative shadow-card"
-            >
-              <tap-use class="size-7" .element=${icons.error}></tap-use>
-            </div>
-            <h2 class="mt-5 mb-2 font-display text-lg font-bold tracking-tight text-highlight">
-              ${i18n.get('sessionList.errorTitle')}
-            </h2>
-            <p class="select-text m-0 max-w-[340px] text-xs leading-relaxed text-describe">
-              ${errorMessage}
-            </p>
-            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+            class="h-full min-h-[60vh]"
+            tone="negative"
+            .icon=${icons.error}
+            heading=${i18n.get('sessionList.errorTitle')}
+            description=${errorMessage}
+            .actions=${html`
               <button
                 v-if=${authMethods !== undefined}
                 class="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-semibold text-white shadow-primary transition-transform active:scale-95"
@@ -294,23 +286,16 @@ export class AgentDeckSessionListPageElement extends GemElement {
                 <tap-use class="size-3.5 text-describe" .element=${icons.settings}></tap-use>
                 ${i18n.get('global.openSettings')}
               </button>
-            </div>
-          </section>
+            `}
+          ></deck-empty>
 
-          <section
+          <deck-empty
             v-if=${!showSkeleton && !hasGroups && !hasError}
-            class="mt-16 grid place-items-center px-8 py-10 text-center"
-          >
-            <div class="grid size-14 place-items-center rounded-[18px] border border-border bg-bg-light shadow-card">
-              <tap-use class="size-6 text-describe" .element=${icons.messageSquare}></tap-use>
-            </div>
-            <h2 class="mt-4 mb-1.5 font-display text-lg font-semibold text-highlight">
-              ${i18n.get('sessionList.emptyTitle')}
-            </h2>
-            <p class="m-0 max-w-[320px] text-sm leading-relaxed text-describe">
-              ${i18n.get('sessionList.emptyDesc')}
-            </p>
-          </section>
+            class="mt-16"
+            .icon=${icons.messageSquare}
+            heading=${i18n.get('sessionList.emptyTitle')}
+            description=${i18n.get('sessionList.emptyDesc')}
+          ></deck-empty>
         </main>
 
         <footer

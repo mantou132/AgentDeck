@@ -388,13 +388,13 @@ export class AgentDeckSessionPageElement extends GemElement {
   };
 
   #renderLoading = (agent: string) => html`
-    <section class="grid flex-1 place-items-center content-center px-6 py-12 text-center">
-      <div class="grid size-14 place-items-center rounded-[18px] border border-border bg-bg-light shadow-card">
-        <tap-use class="size-6 text-primary" .element=${icons.loading}></tap-use>
-      </div>
-      <h2 class="mt-4 mb-1.5 font-display text-lg font-semibold text-highlight">${i18n.get('session.loadingTitle')}</h2>
-      <p class="m-0 text-sm text-describe">${getAgentStatusText(agent) || i18n.get('session.loadingDesc')}</p>
-    </section>
+    <deck-empty
+      class="flex-1"
+      tone="primary"
+      .icon=${icons.loading}
+      heading=${i18n.get('session.loadingTitle')}
+      description=${getAgentStatusText(agent) || i18n.get('session.loadingDesc')}
+    ></deck-empty>
   `;
 
   @template()
@@ -417,18 +417,19 @@ export class AgentDeckSessionPageElement extends GemElement {
       return html`
         <tap-page class="bg-bg text-text">
           ${this.#renderHeader(i18n.get('session.unavailableTitle'))}
-          <main class="grid h-full place-items-center content-center px-6 text-center">
-            <h2 class="m-0 font-display text-lg font-semibold text-highlight">${i18n.get('session.notFound')}</h2>
-            <p class="mt-2 mb-4 max-w-[320px] text-sm leading-relaxed text-describe">
-              ${i18n.get('session.notFoundDesc')}
-            </p>
-            <button
-              class="cursor-pointer rounded-xl border border-primary/20 bg-primary-soft px-4 py-2.5 text-sm font-semibold text-primary-strong active:scale-[0.98]"
-              @click=${openSettings}
-            >
-              ${i18n.get('global.openSettings')}
-            </button>
-          </main>
+          <deck-empty
+            class="h-full"
+            heading=${i18n.get('session.notFound')}
+            description=${i18n.get('session.notFoundDesc')}
+            .actions=${html`
+              <button
+                class="cursor-pointer rounded-xl border border-primary/20 bg-primary-soft px-4 py-2.5 text-sm font-semibold text-primary-strong active:scale-[0.98]"
+                @click=${openSettings}
+              >
+                ${i18n.get('global.openSettings')}
+              </button>
+            `}
+          ></deck-empty>
         </tap-page>
       `;
     }
@@ -486,21 +487,13 @@ export class AgentDeckSessionPageElement extends GemElement {
             @new-session=${this.#startNewSession}
             @save-task=${this.#saveTask}
           ></deck-session-timeline>
-          <section
+          <deck-empty
             v-if=${!loading && loaded && !messages.length}
-            class="grid flex-1 place-items-center content-center px-5 pb-12 text-center transition-opacity duration-150"
-            style=${styleMap({ opacity: layoutStore.keyboardOpen ? 0 : 1 })}
-          >
-            <div class="grid size-[54px] place-items-center rounded-[18px] border border-border bg-bg-light shadow-float">
-              <deck-icon></deck-icon>
-            </div>
-            <h2 class="mt-[18px] mb-2 font-display text-lg font-semibold tracking-[-0.02em] text-highlight">
-              ${session.pendingCreation ? i18n.get('session.newSession') : i18n.get('session.ready')}
-            </h2>
-            <p class="m-0 max-w-[280px] text-sm leading-relaxed text-describe">
-              ${session.pendingCreation ? i18n.get('session.newSessionHint') : i18n.get('session.emptyHistoryHint')}
-            </p>
-          </section>
+            class="flex-1 transition-opacity duration-150 ${layoutStore.keyboardOpen ? 'opacity-0' : 'opacity-100'}"
+            .icon=${html`<deck-icon></deck-icon>`}
+            heading=${session.pendingCreation ? i18n.get('session.newSession') : i18n.get('session.ready')}
+            description=${session.pendingCreation ? i18n.get('session.newSessionHint') : i18n.get('session.emptyHistoryHint')}
+          ></deck-empty>
         </main>
 
         <footer slot="footer" class="relative bg-bg/75 backdrop-blur-lg">

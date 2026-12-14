@@ -17,7 +17,7 @@ export class DeckErrorElement extends GemElement {
   @template()
   #render = () => html`
     <div class="mx-auto max-w-lg px-5 py-16 text-center">
-      <tap-use class="mb-3 size-8 text-negative" .element=${icons.error}></tap-use>
+      <tap-use class="mb-3 size-6 text-negative" .element=${icons.error}></tap-use>
       <p class="m-0 font-semibold text-highlight">${this.heading}</p>
       <p class="select-text mt-2 text-sm break-words text-negative">${this.error}</p>
       <div class="mt-4 flex justify-center gap-3">
