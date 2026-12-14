@@ -1,9 +1,9 @@
-import { history } from '@mantou/gem/lib/history';
 import { addListener } from '@mantou/gem/lib/utils';
 import type { EndEventDetail } from '@mantou/tap-ui/elements/gesture';
 import type { TapPageElement } from '@mantou/tap-ui/elements/page';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import { Toast } from '@mantou/tap-ui/elements/toast';
+import { activityStore } from '@mantou/tap-ui/lib/decorators';
 import type { Attachment } from 'src/attachment/types';
 import { draftKey, removeDraft, restoreDraft, saveDraft, setDraftQuote } from 'src/composer/drafts';
 import { HOME_SHORTCUT_SKILLS, PLAYGROUND_RELAY_ID, SUPPORTED_SKILLS } from 'src/config';
@@ -71,7 +71,7 @@ export const style = css`
 @connectStore(layoutStore)
 @connectStore(sessionsStore)
 @connectStore(messagesStore)
-@connectStore(history.store)
+@connectStore(activityStore)
 export class AgentDeckSessionPageElement extends GemElement {
   @property sessionId = '';
   /** Sent as soon as the page opens. */
@@ -107,7 +107,7 @@ export class AgentDeckSessionPageElement extends GemElement {
     }
   };
 
-  @effect((instance) => [instance.sessionId, getRuntime(instance.sessionId).unread, history.store])
+  @effect((instance) => [instance.sessionId, getRuntime(instance.sessionId).unread, Stack.inCurrentStack(instance)])
   #readCompletedResponse = () => queueMicrotask(this.#markRead);
 
   @effect(() => [])
@@ -145,7 +145,7 @@ export class AgentDeckSessionPageElement extends GemElement {
   @effect((instance) => [instance.sessionId])
   #trackPage = () => trackSessionPage(this.sessionId);
 
-  @effect((instance) => [instance.sessionId, agentdeckStore.settings.relayId, history.store])
+  @effect((instance) => [instance.sessionId, agentdeckStore.settings.relayId, Stack.inCurrentStack(instance)])
   #syncPushFilter = () => {
     if (!this.isConnected || !Stack.inCurrentStack(this)) return;
     return suppressSessionPush(agentdeckStore.settings.relayId, this.sessionId);

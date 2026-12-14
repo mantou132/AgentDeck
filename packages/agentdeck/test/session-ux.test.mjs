@@ -142,6 +142,76 @@ test('unread state persists via daemon across cold restarts and syncs across dev
   assert.equal(Boolean(afterRead.app.getRuntime('s1').unread), true);
 });
 
+test('marking a session read while disconnected flushes on reconnect without being clobbered by refresh', async () => {
+  const f = await running();
+  f.emitTurnAnswer('s1', 'Done');
+  await tick();
+  assert.equal(Boolean(f.app.getRuntime('s1').unread), true);
+
+  // Drop the connection, mark read locally while offline, then reconnect.
+  f.sockets.at(-1).close();
+  await tick();
+  assert.notEqual(f.app.agentdeckStore.connection, 'connected');
+  f.app.setSessionUnread('s1', false);
+  assert.equal(Boolean(f.app.getRuntime('s1').unread), false);
+
+  f.transport.reconnectTransport(true);
+  await tick();
+  f.sockets.at(-1).open();
+  await f.settleHost();
+
+  const req = f.requests.findLast((r) => r.payload.method === 'agent_session_set_unread');
+  assert.deepEqual(req?.payload.params, { agent: 'codex', sessionId: 's1', unread: false });
+  assert.equal(Boolean(f.app.getRuntime('s1').unread), false);
+  assert.equal(f.host.unreadSessions.has('s1'), false);
+});
+
+test('replaying a turn that finished while disconnected marks unread so the page can clear daemon state', async () => {
+  const f = await running();
+  f.sockets.at(-1).close();
+  await tick();
+
+  // While disconnected, the turn completes on the daemon; hold agent_session_open and reply with replayed turn_ended.
+  f.heldMethods.add('agent_session_open');
+  f.heldMethods.add('agent_active_sessions');
+  f.transport.reconnectTransport(true);
+  await tick();
+  f.sockets.at(-1).open();
+  await f.settleHost();
+
+  const opening = f.app.ensureSessionLoaded('s1', { force: true });
+  await tick();
+  const openReq = f.requests.findLast((r) => r.payload.method === 'agent_session_open');
+  f.deliver({
+    id: openReq.payload.id,
+    peerId: 1,
+    event: {
+      events: [
+        {
+          seq: 2,
+          event: 'session_update',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Offline answer' } },
+        },
+        { seq: 3, event: 'turn_ended', stopReason: 'end_turn' },
+      ],
+    },
+  });
+  f.reply(openReq, {
+    agent: 'codex',
+    sessionId: 's1',
+    epoch: 'ep-1',
+    seq: 3,
+    running: false,
+    userInputs: [],
+    fullReplay: false,
+    freshLoad: false,
+  });
+  await opening;
+
+  assert.equal(f.app.isTurnRunning('s1'), false);
+  assert.equal(Boolean(f.app.getRuntime('s1').unread), true);
+});
+
 test('pending permission requests expose active permission status for session list items', async () => {
   const f = await running();
   assert.equal(Object.keys(f.app.sessionsStore.runtimes).filter((id) => f.app.getRuntime(id).permission).length, 0);

@@ -30,6 +30,7 @@ import { handleAuthState } from 'src/state/auth';
 import { clearListCache, clearSessionCache, removeHostListCache, removeHostSessionCache } from 'src/state/cache';
 import {
   endSession,
+  flushPendingUnreads,
   handleSessionDeleted,
   handleSessionEvent,
   handleSessionState,
@@ -131,6 +132,7 @@ const handleTransportMessage = (message: TransportMessage) => {
       if (connection === 'connected') {
         agentdeckStore({ hostVersion: hostVersion || '' });
         recordPairing({ hostname, home, customAgents, allowedAgents, restrictedFeatures });
+        flushPendingUnreads();
         if (allowedAgents?.length && !allowedAgents.includes(agentdeckStore.settings.agent)) {
           saveSettings({ ...agentdeckStore.settings, agent: allowedAgents[0] });
         } else {

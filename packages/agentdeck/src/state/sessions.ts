@@ -121,12 +121,16 @@ const creatingTokens = new Map<string, number>();
 const openPages = new Map<string, number>();
 /** In-flight IndexedDB cache reads keyed by session id, shared by concurrent opens. */
 const hydratingSessions = new Map<string, Promise<boolean>>();
+/** Desired `unread` values awaiting daemon acknowledgement (offline changes or in-flight RPCs). */
+const pendingUnread = new Map<string, { agent: string; unread: boolean; token: number }>();
+let unreadRequest = 0;
 
 const clearSessionTransient = (sessionId: string) => {
   pendingOpenEvents.delete(sessionId);
   optimisticMessageIds.delete(sessionId);
   creatingTokens.delete(sessionId);
   hydratingSessions.delete(sessionId);
+  pendingUnread.delete(sessionId);
 };
 
 const sanitizeCachedMessages = (messages: ChatMessage[]) =>
@@ -397,6 +401,7 @@ export const resetRemoteState = () => {
   creatingTokens.clear();
   openPages.clear();
   hydratingSessions.clear();
+  pendingUnread.clear();
   sessionsStore({
     ...cachedSessionList(),
     sessionsLoading: false,
@@ -499,7 +504,7 @@ export const refreshSessions = async () => {
     const runtimes = { ...sessionsStore.runtimes };
     let runtimesChanged = false;
     for (const session of valid) {
-      if (isTurnRunning(session.sessionId)) continue;
+      if (isTurnRunning(session.sessionId) || pendingUnread.has(session.sessionId)) continue;
       const nextUnread = Boolean(session.unread);
       const current = runtimes[session.sessionId];
       if (Boolean(current?.unread) !== nextUnread) {
@@ -630,13 +635,33 @@ export const handleSessionUnread = (agent: string, sessionId: string, unread: bo
   updateRuntime(sessionId, { unread });
 };
 
+const flushPendingUnread = (sessionId: string) => {
+  const entry = pendingUnread.get(sessionId);
+  if (!entry || agentdeckStore.connection !== 'connected') return;
+  const { agent, unread, token } = entry;
+  agentApi
+    .setSessionUnread(agent, sessionId, unread)
+    .then(() => {
+      if (pendingUnread.get(sessionId)?.token === token) pendingUnread.delete(sessionId);
+    })
+    .catch(() => {});
+};
+
+/** Flushes unread changes made while disconnected or whose previous RPC failed before reconnect. */
+export const flushPendingUnreads = () => {
+  for (const sessionId of pendingUnread.keys()) {
+    flushPendingUnread(sessionId);
+  }
+};
+
 /** Marks a session read or unread locally and persists the change on the daemon. */
 export const setSessionUnread = (sessionId: string, unread: boolean) => {
   if (unread && isTurnRunning(sessionId)) return;
   updateRuntime(sessionId, { unread });
   const session = getSession(sessionId);
-  if (session && !session.pendingCreation && agentdeckStore.connection === 'connected') {
-    agentApi.setSessionUnread(session.agent, sessionId, unread).catch(() => {});
+  if (session && !session.pendingCreation) {
+    pendingUnread.set(sessionId, { agent: session.agent, unread, token: ++unreadRequest });
+    flushPendingUnread(sessionId);
   }
 };
 
@@ -846,16 +871,19 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     let inTurn = opened.fullReplay ? false : wasRunning;
     let lastSeq = opened.fullReplay ? 0 : (sinceSeq ?? 0);
     let lastTurnError = '';
+    let completedTurn = false;
 
     for (const event of replayEvents) {
       if (event.seq <= lastSeq) continue;
       if (event.event === 'turn_started') {
         inTurn = true;
         lastTurnError = '';
+        completedTurn = false;
       }
       applyReducedEvent(sessionId, event, inTurn);
       if (event.event === 'turn_ended') {
         inTurn = false;
+        completedTurn = !event.error && event.stopReason !== 'cancelled';
         if (event.error) lastTurnError = formatAgentError(event.error, event.code);
       }
       lastSeq = event.seq;
@@ -874,10 +902,12 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       if (event.event === 'turn_started') {
         running = true;
         lastTurnError = '';
+        completedTurn = false;
       }
       applyReducedEvent(sessionId, event, running);
       if (event.event === 'turn_ended') {
         running = false;
+        completedTurn = !event.error && event.stopReason !== 'cancelled';
         if (event.error) lastTurnError = formatAgentError(event.error, event.code);
       }
       lastSeq = event.seq;
@@ -887,6 +917,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       finishSessionTree(sessionId);
     }
 
+    const shouldMarkUnread = wasRunning && !running && completedTurn && !pendingUnread.has(sessionId);
     let loadedOptions: SessionOptions = { modes: opened.modes, configOptions: opened.configOptions ?? [] };
     updateRuntime(sessionId, {
       subscribed: true,
@@ -894,6 +925,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       epoch: opened.epoch,
       lastSeq,
       running,
+      ...(shouldMarkUnread ? { unread: true } : {}),
       steeringSupported: Boolean(opened.steeringSupported),
       suggestion: opened.suggestion ?? '',
       error: lastTurnError,
