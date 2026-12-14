@@ -6,7 +6,7 @@
 
 - `src/pages/index.ts`：落地页，含导航、各区块与页脚；`title` / `meta` 按语言输出。
 - `src/pages/_error.ts`：共用的错误页，未知路由返回品牌化 404。
-- `src/app.server.ts`：全局 `handle`，把 `*.md` 路径 301 到去掉扩展名的地址（自动保留语言前缀），让 `docs/` 中给 GitHub 用的相对链接在官网可用。
+- `src/app.server.ts`：全局 `handle`，把 `*.md` 路径 301 到去掉扩展名的地址（自动保留语言前缀），让 `docs/` 中给 GitHub 用的相对链接在官网可用；同时把带语言前缀的 `/zh/app` 301 到 `/app`。
 - `src/pages/extension.ts`（`extension.server.ts`）：`/extension` 按 UA 302 到 Chrome / Edge / Firefox 扩展商店（移动端与未知 UA 显示手动链接），供 `agentdeckd extension` 的安装按钮使用；商店地址在 `src/lib/extension-store.ts`。
 - `src/pages/(docs)/`：路由分组（不改变 URL）承载文档页（`privacy`、`cloud-setup`、`agent-login`、`skills`、`comparison`），由 `_layout.ts` 复用导航、页脚和 `.prose` 样式，`_doc.ts` 复用正文渲染；同名的 `*.server.ts` 在 `load` 中用 `marked` 渲染根目录 `PRIVACY_POLICY.md` 与 `docs/` 对应 Markdown（`src/lib/markdown.server.ts`）。文档只有英文，其他语言由 `https://translate.709922234.workers.dev` 机器翻译并显示提示；页面通过 `src/lib/html.ts` 的 `htmlTemplate` 把 HTML 作为静态模版渲染。修改 Markdown 后刷新页面即可，不是模块。
 - `src/pages/live/`：扫码互动的观众页 `/live`（不进导航、noindex）。只负责按链接 `#<room>.<key>` 加入房间，显示主讲人发来的 HTML（`_frame.ts`：sandbox iframe + `live` 桥），显示编号与弹出提示；内容、二维码与编号分配都在主讲人端，即课件与演讲 skill 模板共用的 `packages/agentdeck/skills/_shared/deck/live.js`（协议与原理见同目录 `README.md`）。`_protocol.ts` 的消息类型要与它同步，Relay 指向 `wss://api.xianqiao.wang/agentdeck/ws`。Gemkit 跳过 `_` 开头的文件和目录，页面专用模块以 `_` 开头放在页面目录里。
@@ -15,6 +15,7 @@
 - `src/elements/`：`app-*` 元素自动导入；`stores`（商店徽章）、`cmd`（可复制的命令）、`video`（点击后才加载 YouTube 播放器）。
 - `src/locales/`：`en.json` 为默认语言（`/`），`zh.json` 为 `/zh/`；导航中的语言链接用 `localizePath` 切换。富文本用 Gem i18n 的 `$1<文字>` 占位，在模板中传入渲染函数。
 - `src/index.html`：HTML 模板与全站 `<meta>`；`src/global.css`：CSS 变量与 body 样式；`public/`：原样拷贝的静态资源。
+- `rsbuild.config.ts`：构建时通过 `agentDeckAppPlugin`（位于 `pluginGemkit` 之前）以 `ASSET_PREFIX=/app/` 把 `packages/agentdeck` 静态构建到 `dist/web/app`，由 Gemkit / Vercel 直接静态托管 `/app`。
 - `.gemkit/` 由 `rsbuild dev` / `rsbuild build` 生成（已被 Git 忽略），`tsconfig.json` 继承它；根目录 `prepare` 在 `pnpm install` 后构建官网，所以安装后即可运行 tsc。
 
 ## 部署

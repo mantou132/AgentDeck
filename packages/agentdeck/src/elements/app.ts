@@ -1,6 +1,7 @@
 import type { CarouselItem } from '@mantou/tap-ui/elements/carousel';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
+import { assetUrl } from 'src/config';
 import { i18n } from 'src/i18n';
 import { displayPath, getDirName } from 'src/lib/path';
 import { isAndroidApp, isMobileApp } from 'src/lib/platform';
@@ -140,7 +141,7 @@ export class DeckAppElement extends GemElement {
         <div class="text-center bg-bg">
           <img
             class="mx-auto block h-[clamp(128px,24dvh,220px)] w-auto max-w-full rounded-xl object-contain mix-blend-multiply dark:mix-blend-normal"
-            src=${`/ios-add-widget-guide/${image}`}
+            src=${assetUrl(`/ios-add-widget-guide/${image}`)}
             alt=""
             width="1170"
             height="877"

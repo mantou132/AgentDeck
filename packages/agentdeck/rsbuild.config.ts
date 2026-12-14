@@ -101,8 +101,10 @@ export default defineConfig(({ command }) => ({
     },
   },
   output: {
+    assetPrefix: process.env.ASSET_PREFIX || '/',
+    cleanDistPath: !process.env.DIST_DIR,
     distPath: {
-      root: 'dist',
+      root: process.env.DIST_DIR || 'dist',
     },
     // Loaded at runtime by `elements/map.ts`, so the main thread and the worker share these modules.
     copy: ['maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css'].map((file) => ({

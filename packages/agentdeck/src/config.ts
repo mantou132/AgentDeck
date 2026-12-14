@@ -4,6 +4,9 @@ import { isMobileApp } from 'src/lib/platform';
 import { previewSupported } from 'src/lib/preview';
 import type { SessionOptions } from 'src/session/types';
 
+/** Prefixes a root-relative asset path with Rsbuild's `output.assetPrefix` (empty at `/`, `/app` on the website). */
+export const assetUrl = (path: string) => `${process.env.ASSET_PREFIX || ''}${path}`;
+
 export type AppSettings = {
   relayId: string;
   agent: string;

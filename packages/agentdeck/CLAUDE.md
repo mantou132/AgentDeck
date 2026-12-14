@@ -30,7 +30,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 
 ## 常用命令
 
-- `pnpm run dev` / `pnpm run build` / `pnpm run test`
+- `pnpm run dev` / `pnpm run build` / `pnpm run test`（构建支持 `ASSET_PREFIX` 与 `DIST_DIR` 环境变量，供官网 `/app` 静态挂载；默认输出 `/` 与 `dist/` 给 Tauri）
 - `pnpm run test:e2e`：Playwright e2e（本地手动跑，需 `E2E_PAIRING_ID`）。
 - `pnpm skill-eval [skill …] [--all]`：本地手动跑 skill 评测（不进 CI；默认跑最近 tag 以来改过的 skill，报告在 `~/SkillEval/`）。
 - `pnpm run tauri android dev`：Android 联调。

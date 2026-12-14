@@ -2,7 +2,7 @@ import { repeat } from '@mantou/gem/lib/element';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { sleep } from '@mantou/tap-ui/lib/timer';
 import { appendDraftAttachments, draftKey, setDraftQuote } from 'src/composer/drafts';
-import { PLAYGROUND_RELAY_ID } from 'src/config';
+import { assetUrl, PLAYGROUND_RELAY_ID } from 'src/config';
 import { openConnectionPicker } from 'src/elements/connection-picker';
 import { getConnectionLabel, i18n } from 'src/i18n';
 import { hapticWarning } from 'src/lib/haptics';
@@ -161,7 +161,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
           class="menu-header flex items-center gap-4 bg-bg/75 px-5 backdrop-blur-lg pb-2.5 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]"
         >
           <div class="flex min-w-0 flex-1 items-center gap-3">
-            <img class="size-11 shrink-0 rounded-[13px] shadow-card" src="/agentdeck-icon.png" alt="" draggable="false"/>
+            <img class="size-11 shrink-0 rounded-[13px] shadow-card" src=${assetUrl('/agentdeck-icon.png')} alt="" draggable="false"/>
             <div class="min-w-0 flex-1">
               <h1 class="m-0 font-display text-xl font-bold leading-none tracking-[-0.025em] text-highlight">
                 AgentDeck

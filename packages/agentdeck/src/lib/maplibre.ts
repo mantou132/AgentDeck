@@ -1,11 +1,12 @@
 import type { Map as MapLibreMap, MapOptions, StyleSpecification } from 'maplibre-gl';
+import { assetUrl } from 'src/config';
 import { boundsOf, isDarkTheme, isPosition, isZhLocale, type MapData, type MapMarker, type Position } from './map';
 
 /**
- * MapLibre ships as `/maplibre/` static files (see `rsbuild.config.ts`) and loads from there, so its worker shares the same
- * modules; the worker URL is set explicitly because MapLibre only derives it from `http(s)` module URLs, not `tauri://`.
+ * MapLibre ships as static files under `maplibre/` (see `rsbuild.config.ts`) and loads from there, so its worker shares the
+ * same modules; the worker URL is set explicitly because MapLibre only derives it from `http(s)` module URLs, not `tauri://`.
  */
-export const MAPLIBRE_BASE = new URL('/maplibre/', location.href).href;
+export const MAPLIBRE_BASE = new URL(assetUrl('/maplibre/'), location.href).href;
 
 let maplibre: Promise<typeof import('maplibre-gl')> | undefined;
 export const loadMapLibre = () => {
