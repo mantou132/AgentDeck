@@ -49,3 +49,59 @@ diff --git a/elements/carousel.js b/elements/carousel.js
      @supports selector(::scroll-marker) {
        scrollbar-width: none;
      }
+diff --git a/elements/date-picker.js b/elements/date-picker.js
+--- a/elements/date-picker.js
++++ b/elements/date-picker.js
+@@ -64,7 +64,7 @@
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     block-size: 2.5rem;
+     position: relative;
+     display: inline-flex;
+diff --git a/elements/input.js b/elements/input.js
+--- a/elements/input.js
++++ b/elements/input.js
+@@ -74,7 +74,7 @@
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     position: relative;
+     display: inline-flex;
+     align-items: stretch;
+diff --git a/elements/select.js b/elements/select.js
+--- a/elements/select.js
++++ b/elements/select.js
+@@ -42,7 +42,7 @@
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     block-size: 2.5rem;
+     position: relative;
+     display: inline-flex;
+diff --git a/elements/slider.js b/elements/slider.js
+--- a/elements/slider.js
++++ b/elements/slider.js
+@@ -47,7 +47,7 @@
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     --size: 1em;
+     --c: calc(var(--size) / 2 + 6px);
+     display: inline-flex;
+@@ -64,6 +64,7 @@
+     padding-block-start: 1em;
+   }
+   :host([orientation='vertical']) {
++    inline-size: 15em;
+     writing-mode: vertical-lr;
+     transform: rotate(180deg);
+   }
