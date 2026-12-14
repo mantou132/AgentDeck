@@ -42,7 +42,7 @@ const style = css`
   }
 `;
 
-@customElement('agentdeck-session-list-page')
+@customElement('deck-session-list-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(sessionsStore)

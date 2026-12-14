@@ -65,7 +65,7 @@ export const style = css`
   }
 `;
 
-@customElement('agentdeck-session-page')
+@customElement('deck-session-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(layoutStore)

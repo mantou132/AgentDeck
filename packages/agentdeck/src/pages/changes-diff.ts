@@ -1,9 +1,9 @@
 import type { GitDiffResult } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
-import { diffCounts } from 'src/elements/changes';
 import { i18n } from 'src/i18n';
 import { diffColorScheme } from 'src/lib/diff';
 import { getBaseName } from 'src/lib/path';
+import { diffCounts } from 'src/pages/changes';
 import { agentdeckStore } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 import { pageStyle } from 'src/styles/theme';

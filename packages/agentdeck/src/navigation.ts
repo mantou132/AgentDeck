@@ -8,13 +8,13 @@ import { isTauri } from '@tauri-apps/api/core';
 import { share } from '@vnidrop/tauri-plugin-share';
 import { agentApi } from 'src/agent/transport';
 import type { Attachment } from 'src/attachment/types';
-import type { DeckTaskPageElement } from 'src/elements/task-page';
 import { i18n } from 'src/i18n';
 import { getMimeType } from 'src/lib/file-preview';
 import { parseMessageLink } from 'src/lib/links';
 import { getBaseName } from 'src/lib/path';
 import { PREVIEW_READY_MESSAGE, toPreviewUrl } from 'src/lib/preview';
 import type { AgentDeckSessionPageElement } from 'src/pages/session';
+import type { DeckTaskPageElement } from 'src/pages/task';
 import { isSplitView } from 'src/state/layout';
 import { icons } from 'src/styles/icons';
 import { onWebProxyState, toWebproxyUrl } from 'tauri-plugin-webproxy-api';
@@ -165,7 +165,7 @@ export const openFileBrowser = (
 
 export const openFileViewer = (path: string, cwd: string, line?: number, stack?: TapStackElement) => {
   (stack || Stack).push({
-    content: html`<deck-file-viewer .path=${path} .cwd=${cwd} .line=${line}></deck-file-viewer>`,
+    content: html`<deck-file-viewer-page .path=${path} .cwd=${cwd} .line=${line}></deck-file-viewer-page>`,
     gesture: true,
   });
 };
@@ -262,13 +262,13 @@ export const openMessageLink = (event: MouseEvent, cwd: string) => {
 
 export const openSettings = () => {
   Stack.push({
-    content: html`<agentdeck-settings-page class="block h-full" .canGoBack=${true}></agentdeck-settings-page>`,
+    content: html`<deck-settings-page class="block h-full" .canGoBack=${true}></deck-settings-page>`,
     gesture: true,
   });
 };
 
 const sessionPage = (sessionId: string, prompt?: string) => html`
-  <agentdeck-session-page class="block h-full" .sessionId=${sessionId} .initialPrompt=${prompt}></agentdeck-session-page>
+  <deck-session-page class="block h-full" .sessionId=${sessionId} .initialPrompt=${prompt}></deck-session-page>
 `;
 
 /** `prompt` is sent once the page opens, e.g. a new session started from an `agentdeck-session` card. */
@@ -292,14 +292,14 @@ export const replaceSession = (sessionId: string) => {
 const getOpenPrimaryPage = () =>
   [
     ...(Stack.instance?.querySelectorAll<AgentDeckSessionPageElement | DeckTaskPageElement>(
-      'agentdeck-session-page, deck-task-page',
+      'deck-session-page, deck-task-page',
     ) ?? []),
   ].at(-1);
 
 /** The topmost session page on the global Stack (unless covered by a task page), which may be covered by sub-pages opened from it. */
 export const getOpenSessionId = () => {
   const page = getOpenPrimaryPage();
-  return page?.localName === 'agentdeck-session-page' ? (page as AgentDeckSessionPageElement).sessionId : undefined;
+  return page?.localName === 'deck-session-page' ? (page as AgentDeckSessionPageElement).sessionId : undefined;
 };
 
 /** Opens a session picked from the list; in the split view it takes over the content side instead of stacking. */
@@ -346,11 +346,11 @@ export const selectTask = (taskId: string) => {
 export const openSubagent = (sessionId: string, subagentId: string) => {
   Stack.push({
     animated: true,
-    content: html`<agentdeck-subagent-page
+    content: html`<deck-subagent-page
       class="block h-full"
       .sessionId=${sessionId}
       .subagentId=${subagentId}
-    ></agentdeck-subagent-page>`,
+    ></deck-subagent-page>`,
     gesture: true,
   });
 };

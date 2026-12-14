@@ -132,9 +132,12 @@ export default defineConfig(({ command }) => ({
                 'tap-(cell|input|checkbox|radio|list|collapse)-*': '/elements/$1',
                 'tap-*': '/elements/*',
               },
-              'src/elements': {
-                'deck-(sheet|file-browser|changes-diff|changes|git-log|screen|map)-*': '/$1',
-                'deck-*': '/*',
+              'src/kit': {
+                'kit-*': '/*',
+              },
+              src: {
+                'deck-(.+)-page': '/pages/$1',
+                'deck-*': '/elements/*',
               },
             },
           },

@@ -1,4 +1,5 @@
 import type { Emitter } from '@mantou/gem';
+import { locale } from '@mantou/tap-ui/lib/locale';
 import {
   cancel as cancelScan,
   checkPermissions,
@@ -6,19 +7,18 @@ import {
   requestPermissions,
   scan,
 } from '@tauri-apps/plugin-barcode-scanner';
-import { agentDeckTheme } from 'src/styles/theme';
 
-export type DeckQrScannerError = 'permission-denied' | 'scan-failed';
+export type KitQrScannerError = 'permission-denied' | 'scan-failed';
 
-@customElement('deck-qr-scanner')
-export class DeckQrScannerElement extends GemElement {
+@customElement('kit-qr-scanner')
+export class KitQrScannerElement extends GemElement {
   @attribute title: string;
   @attribute hint: string;
   @attribute cancelText: string;
 
   @emitter result: Emitter<string>;
   @emitter cancel: Emitter<null>;
-  @emitter error: Emitter<DeckQrScannerError>;
+  @emitter error: Emitter<KitQrScannerError>;
 
   @template()
   #render = () => html`
@@ -27,18 +27,18 @@ export class DeckQrScannerElement extends GemElement {
         html, body {
           background: transparent !important;
         }
-        body *:not(deck-qr-scanner-ghost) {
+        body *:not(kit-qr-scanner-ghost) {
           opacity: 0 !important;
         }
       </style>
-      <deck-qr-scanner-ghost
+      <kit-qr-scanner-ghost
         .title=${this.title}
         .hint=${this.hint}
         .cancelText=${this.cancelText}
         @result=${(e: CustomEvent) => this.result(e.detail)}
         @cancel=${(e: CustomEvent) => this.cancel(e.detail)}
         @error=${(e: CustomEvent) => this.error(e.detail)}
-      ></deck-qr-scanner-ghost>
+      ></kit-qr-scanner-ghost>
     </tap-reflect>
   `;
 }
@@ -61,7 +61,7 @@ const style = css`
     z-index: 1;
     margin: 0;
     text-align: center;
-    font-size: ${agentDeckTheme.fontSizeBase};
+    font-size: 1.05rem;
     font-weight: 600;
   }
 
@@ -135,7 +135,7 @@ const style = css`
     z-index: 1;
     margin: 0;
     text-align: center;
-    font-size: ${agentDeckTheme.fontSizeSm};
+    font-size: 0.9rem;
     color: rgb(255 255 255 / 0.8);
   }
 
@@ -150,7 +150,8 @@ const style = css`
     border-radius: 16px;
     background: rgb(255 255 255 / 0.18);
     color: white;
-    font-size: ${agentDeckTheme.fontSizeBase};
+    font: inherit;
+    font-size: 1.05rem;
     font-weight: 600;
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -163,10 +164,11 @@ const style = css`
   }
 `;
 
-@customElement('deck-qr-scanner-ghost')
+@customElement('kit-qr-scanner-ghost')
 @shadow()
 @adoptedStyle(style)
-export class DeckQrScannerGhostElement extends DeckQrScannerElement {
+@connectStore(locale)
+export class KitQrScannerGhostElement extends KitQrScannerElement {
   @mounted()
   #start = async () => {
     try {
@@ -184,7 +186,7 @@ export class DeckQrScannerGhostElement extends DeckQrScannerElement {
   };
 
   @unmounted()
-  #mounted = () => {
+  #cleanup = () => {
     cancelScan().catch(() => {});
   };
 
@@ -203,8 +205,8 @@ export class DeckQrScannerGhostElement extends DeckQrScannerElement {
       <span class="corner corner-br"></span>
     </div>
     <p v-if=${this.hint} class="hint">${this.hint}</p>
-    <button v-if=${this.cancelText} class="cancel" type="button" @click=${this.#close}>
-      ${this.cancelText}
+    <button class="cancel" type="button" @click=${this.#close}>
+      ${this.cancelText || locale.cancel}
     </button>
   `;
 }

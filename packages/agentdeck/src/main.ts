@@ -9,10 +9,6 @@ import { startShareTarget } from 'src/state/share';
 
 import 'src/styles/theme';
 import 'src/app';
-import 'src/pages/session-list';
-import 'src/pages/session';
-import 'src/pages/subagent';
-import 'src/pages/settings';
 
 const start = async () => {
   // Confirms a hot-updated frontend booted, see `crates/agentdeck/src/frontend_update.rs`; before opening a saved app,

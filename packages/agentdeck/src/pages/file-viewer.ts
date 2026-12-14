@@ -38,10 +38,10 @@ const style = css`
   }
 `;
 
-@customElement('deck-file-viewer')
+@customElement('deck-file-viewer-page')
 @adoptedStyle(pageStyle)
 @adoptedStyle(style)
-export class DeckFileViewerElement extends GemElement {
+export class DeckFileViewerPageElement extends GemElement {
   @property path = '';
   @property cwd = '';
   @property line?: number;

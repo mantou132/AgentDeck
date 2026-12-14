@@ -7,12 +7,12 @@ const cwd = (process.env.E2E_CWD || 'workspace/trip-planner').split('/');
 test.skip(!pairingId, 'Set E2E_PAIRING_ID to run against a live host');
 
 const sessionIdOf = (page: Page) =>
-  page.locator('agentdeck-session-page').evaluate((element) => (element as unknown as { sessionId: string }).sessionId);
+  page.locator('deck-session-page').evaluate((element) => (element as unknown as { sessionId: string }).sessionId);
 
 // Wait for the pop animation to finish; taps during it are lost.
 const backToList = async (page: Page) => {
   await page.getByRole('button', { name: 'Back to session list' }).click();
-  await expect(page.locator('agentdeck-session-page')).toHaveCount(0);
+  await expect(page.locator('deck-session-page')).toHaveCount(0);
 };
 
 const expectConnected = (page: Page) => expect(page.getByText('Remote connected')).toBeVisible({ timeout: 60_000 });

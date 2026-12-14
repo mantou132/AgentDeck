@@ -12,8 +12,8 @@ import {
   parseConnectLink,
   RELAY_GUIDE_SEEN_KEY,
 } from 'src/config';
-import type { DeckQrScannerError } from 'src/elements/qr-scanner';
 import { i18n } from 'src/i18n';
+import type { KitQrScannerError } from 'src/kit/qr-scanner';
 import { hardResetApp, removePairing, saveSettings } from 'src/state/app';
 import { agentdeckStore, hostAgents } from 'src/state/store';
 import { icons } from 'src/styles/icons';
@@ -33,7 +33,7 @@ const style = css`
   }
 `;
 
-@customElement('agentdeck-settings-page')
+@customElement('deck-settings-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 export class AgentDeckSettingsPageElement extends GemElement {
@@ -77,14 +77,13 @@ export class AgentDeckSettingsPageElement extends GemElement {
   #openScanner = () => {
     Stack.push({
       content: html`
-        <deck-qr-scanner
+        <kit-qr-scanner
           .title=${i18n.get('settings.scanRelayId')}
           .hint=${i18n.get('settings.scanHint')}
-          .cancelText=${i18n.get('global.cancel')}
           @result=${this.#handleScanResult}
           @cancel=${() => Stack.pop()}
           @error=${this.#handleScanError}
-        ></deck-qr-scanner>
+        ></kit-qr-scanner>
       `,
     });
   };
@@ -100,7 +99,7 @@ export class AgentDeckSettingsPageElement extends GemElement {
     }
   };
 
-  #handleScanError = (event: CustomEvent<DeckQrScannerError>) => {
+  #handleScanError = (event: CustomEvent<KitQrScannerError>) => {
     Stack.pop();
     Toast.open(
       'error',

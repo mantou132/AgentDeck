@@ -13,10 +13,10 @@ export class AgentDeckHomeElement extends GemElement {
   @template()
   #render = () => {
     if (!agentdeckStore.settings.relayId) {
-      return html`<agentdeck-settings-page class="block h-full"></agentdeck-settings-page>`;
+      return html`<deck-settings-page class="block h-full"></deck-settings-page>`;
     }
     if (!isSplitView()) {
-      return html`<agentdeck-session-list-page class="block h-full"></agentdeck-session-list-page>`;
+      return html`<deck-session-list-page class="block h-full"></deck-session-list-page>`;
     }
     return html`
       <section class="grid h-full place-items-center content-center bg-bg px-8 text-center">
@@ -69,12 +69,12 @@ export class AgentDeckAppElement extends GemElement {
   #render = () => {
     const split = isSplitView();
     return html`
-      <agentdeck-session-list-page
+      <deck-session-list-page
         v-if=${split}
         class="sidebar"
         .activeSessionId=${getOpenSessionId()}
         .activeTaskId=${getOpenTaskId()}
-      ></agentdeck-session-list-page>
+      ></deck-session-list-page>
       <div class=${classMap({ 'content border-border-strong': true, 'split border-l': split })}>
         <tap-stack><agentdeck-home class="block h-full"></agentdeck-home></tap-stack>
       </div>

@@ -5,11 +5,12 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 ## 代码导航
 
 - **启动与路由**：`main.ts` → `app.ts`；页面在 `pages/`，Stack 入口在 `navigation.ts`；深链 `state/deep-link.ts`（`agentdeck://app/<id>`、`agentdeck://a/<id>`、`https://agentdeck.xianqiao.wang/a/<id>`、`agentdeck://connect?...`）。
+- **组件分层**：业务无关组件放 `kit/`（`kit-*` 前缀，仅依赖 `@mantou/tap-ui` 的 `theme` / `icons` / `locale` 与属性传参，不依赖 App 主题、Tailwind、i18n 或状态，便于跨项目复用）；业务元素扁平放 `elements/`（`deck-*` 前缀）；路由栈页面统一放 `pages/`。
 - **状态**（`state/store.ts` 按变化频率拆成三个 store）：`agentdeckStore`（设置、连接）、`sessionsStore`（会话列表与 `runtimes`）、`messagesStore`（消息流，仅显示消息的元素连接，列表页不连）。会话生命周期在 `state/sessions.ts`，启动/重置在 `state/app.ts`，等待输入在 `state/user-input.ts`，远端授权在 `state/auth.ts` / `state/remote-auth.ts`，定时任务在 `state/tasks.ts`，保存的应用在 `state/saved-apps.ts`。
 - **通信与加密**：`agent/transport.ts`、`agent/api.ts`、`agent/relay-codec.ts`、`agent/encryption.ts`、`agent/relay-store.ts`（IndexedDB，与扩展共用）。常量、存储键、`DATABASES`、`SUPPORTED_SKILLS` 统一在 `src/config.ts`。
 - **ACP 与附件**：`session/events.ts`（reducer）、`session/elicitation.ts`、`attachment/`（与扩展共用，不依赖 App i18n/状态）、`composer/`（草稿与粘贴引用）。
 - **持久化**：`lib/database.ts`（IndexedDB Store API，**`DATABASES` 中已有库名/store 名不得改动**）；`state/cache.ts` 缓存列表（`localStorage`）与最近会话快照（IndexedDB，LRU 30 条，用于冷启动秒开与增量追赶）。
-- **原生插件**：FCM 推送 `state/push.ts`；语音识别/朗读 `lib/speech-recognition.ts` / `lib/speech-synthesis.ts`（仅移动端）；日历 `elements/event.ts`；分享接收 `state/share.ts` / `crates/agentdeck/src/share.rs`。
+- **原生插件**：FCM 推送 `state/push.ts`；语音识别/朗读 `lib/speech-recognition.ts` / `lib/speech-synthesis.ts`（仅移动端）；扫码 `kit/qr-scanner.ts`；日历 `elements/event.ts`；分享接收 `state/share.ts` / `crates/agentdeck/src/share.rs`。
 
 ## 关键约束与“为什么”
 
@@ -20,7 +21,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
   - 生成式 UI（`<gen-surface>`）：Agent 直接在 Markdown 回复中输出 `<gen-surface>...</gen-surface>`（由 `@mantou/gem-genui` 提供，无需代码块围栏、无 `<script>`、无沙箱），边输出边原生流式渲染；`session-timeline.ts` 监听 `gen-action` 转发 `send`，需用户激活且仅对最新回复生效。
   - 预览协议（`lib/js-protocol.ts`、`state/preview.ts`）：通过 `file_read` raw 提供主机文件（媒体 Range 走 `lib/range-cache.ts` 分块缓存；Android IPC 前转 base64 以免字节被序列化成数字数组）；失败必须返回带正文的 404 HTML（WebKit 对空 404 不触发 iframe `load`）。`edge-to-edge` / `headerless` 预览在 doctype 后内联安全区脚本（`lib/safe-area.ts`）。
   - 保存的小应用（`agentdeck-app` 协议，`state/saved-apps.ts`）：打开时主窗口导航过去（iOS 重启会清空跨域 iframe 存储），请求 `/__agentdeck/exit` 返回；支持经官网 `/api/share` 预签名 S3 分享与导入。
-- **地图**（`elements/map.ts`、`lib/map.ts`）：国内走高德（官网 `/api/amap/*`，全链路 GCJ-02），海外走 Apple Maps（官网 `/map` 与 `/api/map-snapshot`），不可用时降级 MapLibre + OSM（`tauri://` 下需显式设 worker 地址）。
+- **地图**（`elements/map.ts`、`pages/map.ts`、`lib/map.ts`）：国内走高德（官网 `/api/amap/*`，全链路 GCJ-02），海外走 Apple Maps（官网 `/map` 与 `/api/map-snapshot`），不可用时降级 MapLibre + OSM（`tauri://` 下需显式设 worker 地址）。
 - **页面进场、布局与手势**：Stack 动画由 JS 逐帧驱动，请求返回后渲染的重页面需等 `tap-page` 首次 `full-show` 后再渲染（并关 `trackVisibility`）。滚动交给 `tap-page` 自身，不另包滚动容器。宽 ≥ 800 且高 ≥ 500 时双栏。语音对话（`elements/voice-chat.ts`）按住录音期间在 window 捕获阶段拦截 pointer move，防 Sheet 拖拽抢占。
 - **Sheet 投影与 WebKit 坑**：`Sheet.open` 的 body 经 patch 渲染到 light DOM 再 slot 投影，以绕开 WebKit 27 `@scope` 失效 bug（[Bug 327165](https://bugs.webkit.org/show_bug.cgi?id=327165)）。相关临时补丁在 `patches/@mantou__tap-ui@*.patch`，上游发版后删除。
 - **Android / iOS 原生约束**：

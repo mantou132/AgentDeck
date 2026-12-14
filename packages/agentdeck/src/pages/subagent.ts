@@ -17,7 +17,7 @@ import { icons } from 'src/styles/icons';
  * resumed: its updates arrive with its root session's. Its permission requests and questions are kept on the root
  * session and can be answered here too; it can be stopped when its agent allows it.
  */
-@customElement('agentdeck-subagent-page')
+@customElement('deck-subagent-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(sessionsStore)
