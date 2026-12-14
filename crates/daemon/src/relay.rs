@@ -13,6 +13,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use anyhow::Result;
@@ -628,7 +629,8 @@ pub fn start(
             codec: codec.clone(),
         }),
     )
-    .with_presence();
+    .with_presence()
+    .with_idle_timeout(Duration::from_secs(45));
 
     let send_client = client.clone();
     tokio::spawn(async move {
