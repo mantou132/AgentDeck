@@ -20,6 +20,10 @@ import { icons } from 'src/styles/icons';
 import { onWebProxyState, toWebproxyUrl } from 'tauri-plugin-webproxy-api';
 
 export const openWebBrowser = async (url: string, title = '', stack?: TapStackElement) => {
+  if (!isTauri()) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
   let currentUrl = url;
   const result = Browser.open({
     src: toWebproxyUrl(url),

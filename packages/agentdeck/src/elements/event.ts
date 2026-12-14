@@ -1,6 +1,7 @@
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { EVENTS_ADDED_KEY } from 'src/config';
 import { i18n, type LocaleKey } from 'src/i18n';
+import { isMobileApp } from 'src/lib/platform';
 import { icons } from 'src/styles/icons';
 import { agentDeckTheme } from 'src/styles/theme';
 import { addEvent, type CalendarEvent, type Recurrence } from 'tauri-plugin-add-to-calendar-api';
@@ -105,7 +106,10 @@ const style = css`
     text-align: start;
     cursor: pointer;
   }
-  .card:active {
+  .card:disabled {
+    cursor: default;
+  }
+  .card:not(:disabled):active {
     background: color-mix(in srgb, currentColor 5%, transparent);
   }
   tap-use {
@@ -177,7 +181,7 @@ export class DeckEventElement extends GemElement {
     const added = addedStore.sources.has(this.source);
     // Adding again stays possible: the user may have deleted it or want another copy.
     return html`
-      <button class="card" type="button" @click=${() => this.#add(event)}>
+      <button class="card" type="button" ?disabled=${!isMobileApp} @click=${() => this.#add(event)}>
         <tap-use .element=${icons.date}></tap-use>
         <div class="text">
           <div class="title">${event.title}</div>
@@ -185,7 +189,7 @@ export class DeckEventElement extends GemElement {
           <div class="detail" v-if=${!!event.recurrence}>${event.recurrence && formatRecurrence(event.recurrence)}</div>
           <div class="detail" v-if=${!!event.location}>${event.location}</div>
         </div>
-        <span class=${classMap({ action: true, added })}>${i18n.get(added ? 'event.added' : 'event.add')}</span>
+        <span v-if=${isMobileApp} class=${classMap({ action: true, added })}>${i18n.get(added ? 'event.added' : 'event.add')}</span>
       </button>
     `;
   };

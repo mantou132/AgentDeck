@@ -7,15 +7,15 @@ import {
 export const setSelectionMenuItems = async (options: SetMenuItemsOptions) => {
   try {
     await tauriSetMenuItems(options);
-  } catch (err) {
-    console.error(err);
+  } catch {
+    // Ignore unsupported environments (e.g. desktop/browser)
   }
 };
 
 export const clearSelectionMenuItems = async () => {
   try {
     await tauriClearMenuItems();
-  } catch (err) {
-    console.error(err);
+  } catch {
+    // Ignore unsupported environments (e.g. desktop/browser)
   }
 };

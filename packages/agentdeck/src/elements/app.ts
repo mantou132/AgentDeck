@@ -223,7 +223,7 @@ export class DeckAppElement extends GemElement {
           <div class="name">${manifest?.name || (dirName === 'dist' ? parent : dirName)}</div>
           <div class="dir">${displayPath(this.#entry, hostHome())}</div>
         </div>
-        <span v-if=${!isMobileApp} class="action">${i18n.get('app.preview')}</span>
+        <span v-if=${!isMobileApp && this.#usable} class="action">${i18n.get('app.preview')}</span>
       </button>
       <button v-if=${isMobileApp} class="action" type="button" ?disabled=${!this.#usable || saving} @click=${this.#save}>
         ${i18n.get(this.#saved ? 'app.update' : 'app.save')}

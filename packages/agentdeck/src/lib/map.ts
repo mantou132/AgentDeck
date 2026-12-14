@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { LngLatBoundsLike } from 'maplibre-gl';
 import { WEBSITE_URL } from 'src/config';
@@ -287,6 +288,10 @@ export const openExternalMap = async (data?: MapData, resolved?: ResolvedPlace[]
   if (!data) return;
   const urls = buildExternalMapUrls(data, resolved);
   if (!urls) return;
+  if (!isTauri()) {
+    window.open(urls.webUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
   if (urls.appUrl) {
     try {
       await openUrl(urls.appUrl);

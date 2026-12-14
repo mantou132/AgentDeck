@@ -14,6 +14,7 @@ import {
 } from 'src/config';
 import { i18n } from 'src/i18n';
 import type { KitQrScannerError } from 'src/kit/qr-scanner';
+import { isMobileApp } from 'src/lib/platform';
 import { hardResetApp, removePairing, saveSettings } from 'src/state/app';
 import { agentdeckStore, hostAgents } from 'src/state/store';
 import { icons } from 'src/styles/icons';
@@ -163,7 +164,7 @@ export class AgentDeckSettingsPageElement extends GemElement {
     if (isTauri()) {
       await openUrl(url);
     } else {
-      window.open(url, '_blank');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -204,7 +205,7 @@ export class AgentDeckSettingsPageElement extends GemElement {
           </div>
           <button
             type="button"
-            v-if=${isTauri()}
+            v-if=${isMobileApp}
             class="grid size-11 cursor-pointer place-items-center rounded-[14px] border-0 bg-transparent text-highlight active:scale-[0.94] active:bg-primary-soft"
             aria-label=${i18n.get('settings.scanRelayId')}
             title=${i18n.get('settings.scanRelayId')}
