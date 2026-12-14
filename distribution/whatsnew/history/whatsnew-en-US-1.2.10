@@ -1,0 +1,1 @@
+`agentdeckd` adds `browser` and `extension` commands that set up browser4agent and pair the browser extension in one step. Agents can now be locked down with an allowlist, OpenCode login is supported, and DeepSeek Harness ships as a built-in agent. Scheduled tasks are editable from their run sessions, with a new template-game skill and refreshed ActionSheet and suggestion cards.
