@@ -5,7 +5,7 @@ description: Build a standalone mobile web app, tracker, tool, or mini game when
 
 # AgentDeck apps
 
-The user reads your replies in the AgentDeck app, usually on a phone away from this machine. A page you build here opens full screen in the client, served read-only from this machine's files. Start from a template directory next to this file, chosen by what you build: `template` for tools, trackers and utilities, `template-game` for games and other full-screen play fields (dark canvas, title screen, pause / game-over sheets, best score, sound and haptics). Never restyle `template` into a game: its navbar, lists, light theme and scrolling page fight a full-bleed play field. Both use the same stack as AgentDeck's own client (Gem web components, Tap UI mobile components, Tailwind, Rsbuild), already set up for phone screens, safe areas and page navigation.
+The user reads your replies in the AgentDeck app, usually on a phone away from this machine. A page you build here opens full screen in the client, served read-only from this machine's files. Start from a template directory next to this file, chosen by what you build: `template` for tools, trackers and utilities, `template-game` for games and other full-screen play fields (full-bleed canvas, pause / game-over sheets, sound and haptics). Never restyle `template` into a game: its navbar, lists, and scrolling page fight a full-bleed play field. Both use the same stack as AgentDeck's own client (Gem web components, Tap UI mobile components, Tailwind, Rsbuild), already set up for phone screens, safe areas and page navigation.
 
 ## Workflow
 
@@ -41,24 +41,31 @@ After each change, rebuild and send the block again; a copy saved on the phone c
 
 ## Games (`template-game`)
 
-Fastest path to a good game: edit only these, leave the rest.
+The template is a neutral engineering scaffold (`stage.ts` for DPR canvas sizing, frame loop and pointer coordinates; `sheet.ts` for modal sheets; `feedback.ts` for Web Audio + haptics; `room.ts` for multiplayer). **Design each game's look, layout, sound and loop from scratch for its theme** — never ship every game as a dark neon gradient with glowing shapes and the same "Title / Best / Play" menu.
 
-- `src/model/game.ts`: the rules as pure functions over a plain state object (`createGame`, `stepGame(state, dt)`, an input function such as `dropBlock`). No DOM, so `node` can run it to check balance.
-- `src/elements/play.ts`: `#update` (call the model, trigger `beep` / `tick` / `thud`, update HUD state only when values change), `#draw` (canvas, logical units), `#start` (pointer mapping to model input), `#finish` (game-over sheet). `startStage` in `src/stage.ts` already does canvas sizing, the frame loop and pointer coordinates; don't rewrite it.
-- `src/elements/home.ts` title and a small themed decoration, `public/icon.svg`, `public/agentdeck.json`, and the palette: set `--grad-a` / `--grad-b` in `src/tailwind.css` (buttons, switch, title gradient follow), adjust the `.bg-game` gradient and `.orb` colors to match.
+### Art direction & variety
 
-Rules the template already follows, keep them:
+Before writing code, commit to a cohesive visual & audio identity that fits the game's genre (both light and dark themes are equally welcome — update `color-scheme` in `src/tailwind.css` and `colorScheme` in `src/theme.ts` together):
 
-- Game screens are full-bleed: `tap-page` with `floatheader` + `<tap-navbar slot="header">` for the HUD (stays transparent over the canvas and handles top safe area automatically), and `disable-navigation` on the play screen only (leave it off on the title screen so edge-swipe returns to AgentDeck via `onRootClose`); keep a visible pause button. The title screen is the root page, the play field is pushed with `Stack.push`. For any custom safe-area padding, use `var(--safe-area-inset-*, env(safe-area-inset-*, 0px))` (never bare `env()`).
-- Use Tap UI for behavior, `src/tailwind.css` for looks: never ship Tap UI's default look, a game must not look like a settings form. Gradient pill buttons, glass cells, gradient sheet and switch are already themed; new Tap elements need the same treatment (inspect their `part`s / theme tokens). Gradients everywhere: page (`bg-game`), canvas background, blocks, title (`text-grad`), score. Use Tap UI for everything that isn't the play field: `tap-button` (icon buttons: `round small` with `icons` from `@mantou/tap-ui/lib/icons`), `tap-cell-group` settings rows, `openSheet({ modal: true })` for pause and game over (the loop freezes while a sheet is open). Sheets cover the bottom third, so keep the play area's important part above 60% of the height.
-- Sounds are synthesized in `src/feedback.ts`, haptics use `@tauri-apps/plugin-haptics` and fail silently outside the saved app.
+- **Board, card & word games**: warm wood, felt, or paper-textured light surfaces, crisp ink typography, subtle physical drop shadows, short woody/tactile knock sounds.
+- **Casual, puzzle & match games**: bright sunlit or pastel toy palettes, chunky rounded geometry, juicy squash-and-stretch, pentatonic/marimba chimes.
+- **Retro & arcade**: crisp pixel art (`ctx.imageSmoothingEnabled = false`), tight 4–8 color palette, monospace HUD, 8-bit square/triangle waves.
+- **Minimal, zen & strategy**: high-craft monochrome or 2-ink editorial/Bauhaus aesthetic, generous negative space, crisp geometric motion.
+- **Action, sci-fi & rhythm**: high-contrast dark stage, sharp motion trails, kinetic lighting, punchy synth percussion.
 
-Quality bar (this is what makes it feel like a game, not a demo):
+Vary the structure too:
 
-- Juice on every input: a tone and haptic tick, a short animation (ring, flash, shake, floating label), pitch rising with a streak. Draw with gradients, `shadowBlur` glow and a subtle starfield or pattern instead of flat fills.
-- Difficulty ramps with score, one tap or drag should be enough to play, and the first screen explains the control in a few words ("Tap to drop").
-- Game over shows the score and best, and "Play again" restarts instantly.
-- Check the result before replying: build, then if a headless browser is available (e.g. Playwright with a 390×844 viewport) screenshot the title, mid-game and game-over states and fix layout problems.
+- **Entry screen**: don't force a static title screen when unnecessary — board/puzzle games can open straight onto the playable board or a compact mode/difficulty picker; action games can run a live animated canvas behind the title; level-based games can show a stage selector.
+- **Core loop**: not every game is an endless high-score chaser. Use handcrafted levels/puzzles, turn-based AI or pass-and-play / `room.ts` multiplayer, pick-1-of-3 upgrades, or physics toys when they fit better.
+- **Audio & juice**: customize `src/feedback.ts` timbres to the material instead of reusing generic beeps. Pair inputs with fitting feedback (haptic tick, squash/recoil, ripple, particles, floating labels, pitch rising on streaks).
+
+### Architecture & rules
+
+- `src/model/game.ts`: pure functions over a plain state object (`createGame`, `stepGame(state, dt)`, input handlers). No DOM, so `node` can run it to check rules and balance.
+- `src/elements/play.ts`: `#update` (step model, trigger sounds/haptics, update HUD state only when values change), `#draw` (canvas in logical units), `#start` (`startStage` from `src/stage.ts` — don't rewrite the resize/loop plumbing), `#finish` (end sheet).
+- Full-bleed layout: `tap-page` with `floatheader` + `<tap-navbar slot="header">` for the HUD (transparent over the canvas, handles top safe area), and `disable-navigation` on the play screen only (leave it off on the root screen so edge-swipe returns to AgentDeck via `onRootClose`); keep a visible pause/menu button. For custom safe-area padding, use `var(--safe-area-inset-*, env(safe-area-inset-*, 0px))` (never bare `env()`).
+- Restyle Tap UI in `src/tailwind.css` (`::part()`) and `src/theme.ts` so buttons, cells, switches and sheets belong to the game's art direction rather than looking like a settings form. Use `openSheet({ modal: true })` for pause and game-over (the loop freezes while open; sheets cover the bottom third, so keep key action above 60% height).
+- Make controls obvious on first sight, make restart instant, and before replying build + run `npx tsc -p .` — if a headless browser (e.g. Playwright, 390×844) is available, screenshot the entry, mid-game and game-over states to verify layout and contrast.
 
 ## Gem
 

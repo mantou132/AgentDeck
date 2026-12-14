@@ -68,27 +68,16 @@ export class GamePlayElement extends GemElement {
 
   #draw = (ctx: CanvasRenderingContext2D, { height }: StageSize) => {
     const { x, orbs } = this.#game;
-    // The page's gradient shows through the transparent canvas; draw with gradients and glow too
-    const paddle = ctx.createLinearGradient(x - PADDLE.w / 2, 0, x + PADDLE.w / 2, 0);
-    paddle.addColorStop(0, '#a78bfa');
-    paddle.addColorStop(1, '#22d3ee');
-    ctx.shadowColor = '#7c5cff';
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = paddle;
+    ctx.fillStyle = '#2563eb';
     ctx.beginPath();
     ctx.roundRect(x - PADDLE.w / 2, height - PADDLE.bottom, PADDLE.w, PADDLE.h, 7);
     ctx.fill();
     for (const orb of orbs) {
-      const glow = ctx.createRadialGradient(orb.x - 3, orb.y - 3, 1, orb.x, orb.y, ORB_R);
-      glow.addColorStop(0, '#fff');
-      glow.addColorStop(1, orb.bad ? '#ff3d6e' : '#2dd4bf');
-      ctx.shadowColor = orb.bad ? '#ff3d6e' : '#2dd4bf';
-      ctx.fillStyle = glow;
+      ctx.fillStyle = orb.bad ? '#ef4444' : '#10b981';
       ctx.beginPath();
       ctx.arc(orb.x, orb.y, ORB_R, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.shadowBlur = 0;
   };
 
   #update = (dt: number) => {
@@ -127,10 +116,10 @@ export class GamePlayElement extends GemElement {
 
   @template()
   #render = () => html`
-    <tap-page class="bg-game text-highlight" floatheader disable-navigation>
+    <tap-page class="bg-bg text-highlight" floatheader disable-navigation>
       <tap-navbar slot="header" class="pointer-events-none px-4">
         <span slot="left" class="text-2xl font-bold tabular-nums">${this.#hud.score}</span>
-        <span slot="title" class="text-grad text-xl">${'♥'.repeat(Math.max(0, this.#hud.lives))}</span>
+        <span slot="title" class="text-xl text-primary">${'♥'.repeat(Math.max(0, this.#hud.lives))}</span>
         <tap-button
           slot="right"
           class="pointer-events-auto"
