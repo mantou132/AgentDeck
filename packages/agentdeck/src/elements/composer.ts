@@ -21,6 +21,7 @@ import { icons } from 'src/styles/icons';
 
 export type ComposerInput = { text: string; attachments: Attachment[]; voiceChat?: boolean };
 type InputSelection = { input: string; start: number; end: number };
+const SEND_COOLDOWN_MS = 500;
 const style = css`
   .composer-shell {
     padding-bottom: calc(6px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
@@ -74,9 +75,11 @@ export class DeckComposerElement extends GemElement {
   #nextPasteReference = 1;
   #pastedAttachments = new Map<string, Attachment>();
   #stopDictationSession?: () => void;
+  #lastSentAt = 0;
 
   @effect((i) => [i.sessionKey, i.draftKey])
   #resetInput = async () => {
+    this.#lastSentAt = 0;
     this.#clearInput();
     this.#state({ loadingDraft: Boolean(this.draftKey), readingAttachments: false });
     if (!this.draftKey) return;
@@ -160,12 +163,18 @@ export class DeckComposerElement extends GemElement {
     );
   }
 
+  get #inSendCooldown() {
+    return Date.now() - this.#lastSentAt < SEND_COOLDOWN_MS;
+  }
+
   #send = async () => {
+    if (this.#inSendCooldown) return;
     if (this.#state.attachments.length > MAX_ATTACHMENTS) {
       Toast.open('warning', i18n.get('composer.tooManyAttachments'));
       return;
     }
     if (!this.#canSend || !this.submit) return;
+    this.#lastSentAt = Date.now();
     const draftText = this.#state.draft.trim() || this.#activeSuggestion;
     const quoteText = this.#state.quote.trim();
     const promptText = quoteText ? (draftText ? `"${quoteText}"\n\n${draftText}` : `"${quoteText}"`) : draftText;
@@ -178,6 +187,19 @@ export class DeckComposerElement extends GemElement {
     } finally {
       this.#state({ submitting: false });
     }
+  };
+
+  #cancel = () => {
+    if (this.#state.submitting || this.#inSendCooldown) return;
+    hapticWarning();
+    this.cancel();
+  };
+
+  #openVoiceChat = () => {
+    if (this.#inSendCooldown) return;
+    hapticSelection();
+    this.#stopDictation();
+    this.voiceChat();
   };
 
   #setDraft = (value: string) => {
@@ -529,10 +551,7 @@ export class DeckComposerElement extends GemElement {
                 class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
                 ?disabled=${!this.ready}
                 aria-label=${i18n.get('composer.stopAria')}
-                @click=${() => {
-                  hapticWarning();
-                  this.cancel();
-                }}
+                @click=${this.#cancel}
               >
                 <span class="size-2.5 rounded-[3px] bg-current"></span>
               </button>
@@ -541,11 +560,7 @@ export class DeckComposerElement extends GemElement {
                 class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-primary text-white transition-[transform,background-color] duration-150 active:scale-[0.92] disabled:cursor-default disabled:bg-border disabled:text-disabled disabled:active:scale-100"
                 ?disabled=${!this.ready || this.#state.loadingDraft || this.#state.submitting}
                 aria-label=${i18n.get('composer.voiceChatAria')}
-                @click=${() => {
-                  hapticSelection();
-                  this.#stopDictation();
-                  this.voiceChat();
-                }}
+                @click=${this.#openVoiceChat}
               >
                 <tap-use class="size-[18px]" .element=${icons.audioLines}></tap-use>
               </button>
