@@ -4,7 +4,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 
 ## 代码导航
 
-- **启动与路由**：`main.ts` → `app.ts`；页面在 `pages/`，Stack 入口在 `navigation.ts`；深链 `state/deep-link.ts`（`agentdeck://app/<id>`、`agentdeck://a/<id>`、`https://agentdeck.xianqiao.wang/a/<id>`、`agentdeck://connect?...`）。
+- **启动与路由**：`main.ts` → `app.ts`；页面在 `pages/`，Stack 入口在 `navigation.ts`；深链 `state/deep-link.ts`（`agentdeck://app/<id>`、`agentdeck://a/<id>`、`https://agentdeck.xianqiao.wang/a/<id>`、`agentdeck://connect?...`）。原生直达链接在 `initApp` 前由 `handleLaunchLink` 同步拦截；未配对新装首次进入 `pages/settings.ts` 时，`#initOnboarding` 先调 `checkDeferredShareLink` 查官网 `/api/share-pending`（命中弹确认框，打开则直接返回不写 `RELAY_GUIDE_SEEN_KEY`），未打开时再弹 Relay 引导。
 - **组件分层**：业务无关组件放 `kit/`（`kit-*` 前缀，仅依赖 `@mantou/tap-ui` 的 `theme` / `icons` / `locale` 与属性传参，不依赖 App 主题、Tailwind、i18n 或状态，便于跨项目复用）；业务元素扁平放 `elements/`（`deck-*` 前缀）；路由栈页面统一放 `pages/`。
 - **状态**（`state/store.ts` 按变化频率拆成三个 store）：`agentdeckStore`（设置、连接）、`sessionsStore`（会话列表与 `runtimes`）、`messagesStore`（消息流，仅显示消息的元素连接，列表页不连）。会话生命周期在 `state/sessions.ts`，启动/重置在 `state/app.ts`，等待输入在 `state/user-input.ts`，远端授权在 `state/auth.ts` / `state/remote-auth.ts`，定时任务在 `state/tasks.ts`，保存的应用在 `state/saved-apps.ts`。
 - **通信与加密**：`agent/transport.ts`、`agent/api.ts`、`agent/relay-codec.ts`、`agent/encryption.ts`、`agent/relay-store.ts`（IndexedDB，与扩展共用）。常量、存储键、`DATABASES`、`SUPPORTED_SKILLS` 统一在 `src/config.ts`。

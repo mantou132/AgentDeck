@@ -1,3 +1,4 @@
+import { ActionSheet } from '@mantou/tap-ui/elements/action-sheet';
 import { Dialog } from '@mantou/tap-ui/elements/dialog';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Stack } from '@mantou/tap-ui/elements/stack';
@@ -5,6 +6,7 @@ import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { share } from '@vnidrop/tauri-plugin-share';
 import {
   FEEDBACK_URL,
   type PairingRecord,
@@ -14,8 +16,21 @@ import {
 } from 'src/config';
 import { i18n } from 'src/i18n';
 import type { KitQrScannerError } from 'src/kit/qr-scanner';
-import { isMobileApp } from 'src/lib/platform';
+import { isAndroidApp, isMobileApp } from 'src/lib/platform';
+import { openSession } from 'src/navigation';
 import { hardResetApp, removePairing, saveSettings } from 'src/state/app';
+import { checkDeferredShareLink } from 'src/state/deep-link';
+import {
+  canEditSavedApp,
+  createSavedAppEditSession,
+  openSavedApp,
+  pinSavedApp,
+  removeSavedApp,
+  type SavedApp,
+  savedAppIconUrl,
+  savedAppsStore,
+  shareSavedApp,
+} from 'src/state/saved-apps';
 import { agentdeckStore, hostAgents } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 
@@ -37,6 +52,7 @@ const style = css`
 @customElement('deck-settings-page')
 @adoptedStyle(style)
 @connectStore(agentdeckStore)
+@connectStore(savedAppsStore)
 export class AgentDeckSettingsPageElement extends GemElement {
   @property canGoBack = false;
 
@@ -44,10 +60,29 @@ export class AgentDeckSettingsPageElement extends GemElement {
     relayId: agentdeckStore.settings.relayId,
     relayUrl: agentdeckStore.settings.relayUrl,
     agent: agentdeckStore.settings.agent,
-    relayGuideOpen:
-      !agentdeckStore.settings.relayId && !agentdeckStore.pendingConnect && !localStorage.getItem(RELAY_GUIDE_SEEN_KEY),
+    relayGuideOpen: false,
     showRelayId: false,
   });
+
+  @mounted()
+  #initOnboarding = () => {
+    if (
+      agentdeckStore.settings.relayId ||
+      agentdeckStore.pendingConnect ||
+      localStorage.getItem(RELAY_GUIDE_SEEN_KEY)
+    ) {
+      return;
+    }
+    let active = true;
+    checkDeferredShareLink().then((opened) => {
+      if (active && !opened && !agentdeckStore.settings.relayId && !agentdeckStore.pendingConnect) {
+        this.#state({ relayGuideOpen: true });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  };
 
   @effect(() => [agentdeckStore.pendingConnect])
   #applyPendingConnect = () => {
@@ -141,11 +176,53 @@ export class AgentDeckSettingsPageElement extends GemElement {
     }
   };
 
+  #openApp = async (id: string) => {
+    try {
+      await openSavedApp(id);
+    } catch (error) {
+      Toast.open('error', error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  #manageApp = async (app: SavedApp) => {
+    const { id, name } = app;
+    const editable = canEditSavedApp(app);
+    const action = await ActionSheet.open({
+      title: name,
+      actions: [
+        { label: i18n.get('app.share'), value: 'share' },
+        ...(editable ? [{ label: i18n.get('app.edit'), value: 'edit' }] : []),
+        ...(isAndroidApp ? [{ label: i18n.get('app.pin'), value: 'pin' }] : []),
+        { label: i18n.get('app.remove'), value: 'remove', danger: true },
+      ],
+      cancelText: i18n.get('global.cancel'),
+    });
+    try {
+      if (action?.value === 'share') {
+        Toast.open('info', i18n.get('app.sharing'));
+        const url = await shareSavedApp(app);
+        await (navigator.canShare?.() ? navigator.share : share)({
+          title: app.name,
+          text: app.description,
+          url,
+        });
+      }
+      if (action?.value === 'edit' && editable) {
+        const sessionId = createSavedAppEditSession(app.source);
+        if (sessionId) openSession(sessionId, { replace: true, keep: 1 });
+      }
+      if (action?.value === 'pin') await pinSavedApp({ id, name });
+      if (action?.value === 'remove') await removeSavedApp(id);
+    } catch (error) {
+      Toast.open('error', error instanceof Error ? error.message : String(error));
+    }
+  };
+
   #openMoreSettings = () => {
-    const result = Sheet.open({
+    Sheet.open({
       maskClosable: true,
       hasStack: true,
-      body: html`<deck-more-settings @close=${() => result.sheet.close(null)}></deck-more-settings>`,
+      body: html`<deck-more-settings></deck-more-settings>`,
     });
   };
 
@@ -199,10 +276,9 @@ export class AgentDeckSettingsPageElement extends GemElement {
           >
             <tap-use class="size-[20px]" .element=${icons.back}></tap-use>
           </button>
-          <div class="text-center">
-            <h1 class="m-0 font-display text-base font-semibold text-highlight">${i18n.get('settings.title')}</h1>
-            <p class="mt-0.5 mb-0 text-xs text-describe">${i18n.get('settings.subtitle')}</p>
-          </div>
+          <h1 class="m-0 text-center font-display text-base font-semibold text-highlight">
+            ${i18n.get('settings.title')}
+          </h1>
           <button
             type="button"
             v-if=${isMobileApp}
@@ -216,13 +292,44 @@ export class AgentDeckSettingsPageElement extends GemElement {
         </header>
 
         <main class="settings-scroll no-scrollbar overflow-auto px-4 pt-6 mx-auto w-full max-w-[560px] min-h-full flex flex-col">
+          <section v-if=${savedAppsStore.apps.length > 0} class="mb-5 rounded-2xl border border-border bg-bg-light p-5">
+            <h2 class="m-0 mb-4 font-display text-base font-semibold text-highlight">
+              ${i18n.get('settings.savedAppsTitle')}
+            </h2>
+            <div class="flex flex-col gap-2">
+              ${savedAppsStore.apps.map(
+                (app) => html`
+                  <div class="flex h-12 items-center rounded-xl border border-border bg-bg">
+                    <button
+                      type="button"
+                      class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent pl-3 text-left active:opacity-70"
+                      @click=${() => this.#openApp(app.id)}
+                    >
+                      <img class="size-7 shrink-0 rounded-[22%]" alt="" src=${savedAppIconUrl(app.id)} />
+                      <span class="truncate text-sm font-medium text-highlight">${app.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="grid h-12 w-11 shrink-0 cursor-pointer place-items-center border-0 bg-transparent text-describe transition-colors hover:text-highlight active:opacity-70"
+                      aria-label=${app.name}
+                      @click=${() => this.#manageApp(app)}
+                    >
+                      <tap-use class="size-4" .element=${icons.more}></tap-use>
+                    </button>
+                  </div>
+                `,
+              )}
+            </div>
+          </section>
+
           <section class="mb-5 rounded-2xl border border-border bg-bg-light p-5">
             <div class="mb-4">
               <h2 class="m-0 font-display text-base font-semibold text-highlight">${i18n.get('settings.connectTitle')}</h2>
               <p class="mt-1.5 mb-0 text-sm leading-relaxed text-describe">
                 ${i18n.get('settings.connectDesc')}
                 <button
-                  class="inline cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-primary-strong active:opacity-70"
+                  type="button"
+                  class="ml-1 inline cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-primary-strong active:opacity-70"
                   @click=${() => this.#state({ relayGuideOpen: true })}
                 >${i18n.get('settings.howToGetRelayId')}</button>
               </p>

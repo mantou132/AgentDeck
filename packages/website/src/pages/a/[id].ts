@@ -284,6 +284,12 @@ const style = css`
     font-weight: 600;
     text-decoration: none;
   }
+  .install-hint {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
   .aux-links {
     display: flex;
     align-items: center;
@@ -396,7 +402,24 @@ export default class SharedAppPage extends GemElement {
     }
   }
 
+  #recordPendingDownload = () => {
+    const id = this.data?.id;
+    const os = this.#mobilePlatform;
+    if (!id || !os) return;
+    const screenSize =
+      typeof screen !== 'undefined'
+        ? `${Math.min(screen.width, screen.height)}x${Math.max(screen.width, screen.height)}`
+        : '';
+    fetch('/api/share-pending', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, name: this.data?.meta?.name, os, screen: screenSize }),
+      keepalive: true,
+    }).catch(() => {});
+  };
+
   #markDownloaded = () => {
+    this.#recordPendingDownload();
     this.#writeDownloadState('pending');
     this.#state({ downloaded: true });
   };
@@ -471,9 +494,16 @@ export default class SharedAppPage extends GemElement {
                       ? html`
                           <a class="open-btn" href=${deepLink}>${i18n.get('shareAppOpen')}</a>
                           <div class="aux-links">
-                            <a class="aux-link" href=${storeUrl}>${i18n.get('shareAppRedownload')}</a>
+                            <a class="aux-link" href=${storeUrl} @click=${this.#recordPendingDownload}>
+                              ${i18n.get('shareAppRedownload')}
+                            </a>
                             <span v-if=${isAndroid} aria-hidden="true">·</span>
-                            <a v-if=${isAndroid} class="aux-link" href=${APK_DOWNLOAD_URL}>
+                            <a
+                              v-if=${isAndroid}
+                              class="aux-link"
+                              href=${APK_DOWNLOAD_URL}
+                              @click=${this.#recordPendingDownload}
+                            >
                               ${i18n.get('shareAppDownloadApkShort')}
                             </a>
                           </div>
@@ -483,6 +513,7 @@ export default class SharedAppPage extends GemElement {
                             ${i18n.get('shareAppStepDownload')}
                           </a>
                           <a class="secondary-btn" href=${deepLink}>${i18n.get('shareAppStepOpen')}</a>
+                          <p class="install-hint">${i18n.get('shareAppInstallHint')}</p>
                           <div v-if=${isAndroid} class="aux-links">
                             <a class="aux-link" href=${APK_DOWNLOAD_URL} @click=${this.#markDownloaded}>
                               ${i18n.get('shareAppDownloadApk')}

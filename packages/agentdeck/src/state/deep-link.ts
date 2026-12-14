@@ -1,8 +1,9 @@
+import { Dialog } from '@mantou/tap-ui/elements/dialog';
 import { Toast } from '@mantou/tap-ui/elements/toast';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
-import { type ConnectLink, LAUNCH_LINK_TAKEN_KEY, parseConnectLink } from 'src/config';
+import { type ConnectLink, DEVICE_ID_KEY, LAUNCH_LINK_TAKEN_KEY, parseConnectLink, WEBSITE_URL } from 'src/config';
 import { i18n } from 'src/i18n';
-import { isMobileApp } from 'src/lib/platform';
+import { isAndroidApp, isMobileApp } from 'src/lib/platform';
 import { openSettings } from 'src/navigation';
 import { importSharedApp, openSavedApp } from 'src/state/saved-apps';
 import { agentdeckStore } from 'src/state/store';
@@ -19,6 +20,7 @@ const sharedAppId = (url: string) =>
 const showError = (error: unknown) => Toast.open('error', error instanceof Error ? error.message : String(error));
 
 let pendingConnectLink: ConnectLink | undefined;
+let deferredShareChecked = false;
 
 const showLaunchImporting = () => {
   const el = document.createElement('div');
@@ -37,8 +39,10 @@ const handleSharedAppLink = async (shareId: string) => {
   try {
     const saved = await importSharedApp(shareId);
     await openSavedApp(saved.id);
+    return true;
   } catch (error) {
     showError(error);
+    return false;
   }
 };
 
@@ -53,6 +57,34 @@ const handleConnectLink = (link: ConnectLink) => {
 };
 
 /**
+ * Checks once on a fresh mobile install whether the user just tapped Download on a `/a/<id>` share page.
+ * Resolves `true` if a shared mini app was confirmed and opened.
+ */
+export const checkDeferredShareLink = async () => {
+  if (!isMobileApp || deferredShareChecked || localStorage.getItem(DEVICE_ID_KEY)) return false;
+  deferredShareChecked = true;
+  try {
+    const os = isAndroidApp ? 'android' : 'ios';
+    const screenSize = `${Math.min(screen.width, screen.height)}x${Math.max(screen.width, screen.height)}`;
+    const res = await fetch(`${WEBSITE_URL}/api/share-pending?os=${os}&screen=${screenSize}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return false;
+    const { id, name } = (await res.json()) as { id?: unknown; name?: unknown };
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,32}$/.test(id)) return false;
+    const appName = typeof name === 'string' ? name.trim() : '';
+    await Dialog.confirm(appName ? i18n.get('app.deferredOpenNamedDesc', appName) : i18n.get('app.deferredOpenDesc'), {
+      header: i18n.get('app.deferredOpenTitle'),
+      okText: i18n.get('app.open'),
+    });
+    return await handleSharedAppLink(id);
+  } catch {
+    // User dismissed or network/timeout failed; ignore silently.
+    return false;
+  }
+};
+
+/**
  * Handles the link that started the App before AgentDeck renders, so opening a saved app doesn't flash AgentDeck in
  * between. The link stays current in the plugin for the whole launch, and AgentDeck reloads each time a saved app
  * exits, so it is taken once per launch. Resolves whether a saved app is opening.
@@ -63,6 +95,7 @@ export const handleLaunchLink = async () => {
   const urls = (await getCurrent()) ?? [];
   const id = urls.map(linkedAppId).find(Boolean);
   if (id) {
+    deferredShareChecked = true;
     try {
       await openSavedApp(id);
       return true;
@@ -74,6 +107,7 @@ export const handleLaunchLink = async () => {
   }
   const shareId = urls.map(sharedAppId).find(Boolean);
   if (shareId) {
+    deferredShareChecked = true;
     const hideLoading = showLaunchImporting();
     try {
       const saved = await importSharedApp(shareId);
@@ -86,6 +120,7 @@ export const handleLaunchLink = async () => {
     }
   }
   pendingConnectLink = urls.map(parseConnectLink).find(Boolean);
+  if (pendingConnectLink) deferredShareChecked = true;
   return false;
 };
 

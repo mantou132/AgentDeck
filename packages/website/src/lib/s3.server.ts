@@ -40,9 +40,14 @@ function encodeRfc3986(value: string): string {
 }
 
 /**
- * Generates an S3 SigV4 presigned PUT URL (path-style, UNSIGNED-PAYLOAD).
+ * Generates an S3 SigV4 presigned URL (path-style, UNSIGNED-PAYLOAD).
  */
-export function signS3PutUrl(config: S3Config, key: string, expiresSeconds = 300): string {
+export function signS3Url(
+  config: S3Config,
+  key: string,
+  method: 'GET' | 'PUT' | 'DELETE' = 'PUT',
+  expiresSeconds = 300,
+): string {
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
@@ -66,7 +71,7 @@ export function signS3PutUrl(config: S3Config, key: string, expiresSeconds = 300
 
   const canonicalQuery = queryParams.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join('&');
   const canonicalHeaders = `host:${host}\n`;
-  const canonicalRequest = ['PUT', canonicalUri, canonicalQuery, canonicalHeaders, 'host', 'UNSIGNED-PAYLOAD'].join(
+  const canonicalRequest = [method, canonicalUri, canonicalQuery, canonicalHeaders, 'host', 'UNSIGNED-PAYLOAD'].join(
     '\n',
   );
 
@@ -79,4 +84,11 @@ export function signS3PutUrl(config: S3Config, key: string, expiresSeconds = 300
   const signature = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
 
   return `${url.origin}${url.pathname}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}
+
+/**
+ * Generates an S3 SigV4 presigned PUT URL (path-style, UNSIGNED-PAYLOAD).
+ */
+export function signS3PutUrl(config: S3Config, key: string, expiresSeconds = 300): string {
+  return signS3Url(config, key, 'PUT', expiresSeconds);
 }
