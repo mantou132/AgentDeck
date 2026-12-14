@@ -144,7 +144,7 @@ export class DeckChangesPageElement extends GemElement {
             v-else-if=${files.length === 0}
             tone="positive"
             .icon=${icons.check}
-            heading=${i18n.get('changes.noChanges')}
+            description=${i18n.get('changes.noChanges')}
           ></deck-empty>
 
           <!-- Changes list -->

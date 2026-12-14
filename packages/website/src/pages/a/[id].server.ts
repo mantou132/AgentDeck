@@ -15,17 +15,19 @@ export interface SharedAppPageData {
   id: string;
   meta: SharedAppMeta | null;
   archiveUrl: string;
+  previewUrl: string;
 }
 
-const VALID_ID = /^[A-Za-z0-9_-]{6,32}$/;
+const VALID_ID = /^[a-z0-9]{6,32}$/;
 
 export async function load({ params }: ServerContext<{ id: string }>): Promise<SharedAppPageData> {
   const id = params.id || '';
   const base = getPublicShareBaseUrl();
   const archiveUrl = `${base}/${id}/app.tar.gz`;
+  const previewUrl = `https://a-${id}.xianqiao.wang/`;
 
   if (!VALID_ID.test(id)) {
-    return { id, meta: null, archiveUrl };
+    return { id, meta: null, archiveUrl, previewUrl };
   }
 
   try {
@@ -33,11 +35,11 @@ export async function load({ params }: ServerContext<{ id: string }>): Promise<S
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
-      return { id, meta: null, archiveUrl };
+      return { id, meta: null, archiveUrl, previewUrl };
     }
     const raw = (await res.json()) as Partial<SharedAppMeta>;
     if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) {
-      return { id, meta: null, archiveUrl };
+      return { id, meta: null, archiveUrl, previewUrl };
     }
     return {
       id,
@@ -49,8 +51,9 @@ export async function load({ params }: ServerContext<{ id: string }>): Promise<S
         createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : undefined,
       },
       archiveUrl,
+      previewUrl,
     };
   } catch {
-    return { id, meta: null, archiveUrl };
+    return { id, meta: null, archiveUrl, previewUrl };
   }
 }

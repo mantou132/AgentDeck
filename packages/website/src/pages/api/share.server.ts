@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomStr } from '@mantou/gem/lib/utils';
 import type { ServerContext } from '@mantou/gemkit';
 import { getPublicShareBaseUrl, getS3Config, signS3PutUrl } from '../../lib/s3.server';
 
@@ -45,7 +45,7 @@ export async function POST({ request }: ServerContext) {
     return json({ error: 'Archive size exceeds 20 MiB limit' }, 400);
   }
 
-  const id = randomBytes(6).toString('base64url');
+  const id = randomStr(10);
   const uploadUrl = signS3PutUrl(config, `${id}/app.tar.gz`, 300);
   const metaUploadUrl = signS3PutUrl(config, `${id}/meta.json`, 300);
   const iconUploadUrl = signS3PutUrl(config, `${id}/icon.png`, 300);

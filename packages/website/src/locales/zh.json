@@ -104,8 +104,16 @@
   "shareAppNotFoundDesc": "该分享链接可能已失效（分享包默认保留 30 天）。",
   "shareAppLearnMore": "了解 AgentDeck",
   "shareAppOpen": "在 AgentDeck 中打开",
-  "shareAppNoApp": "还没有安装 AgentDeck？",
-  "shareAppPerkOffline": "离线可用，数据独立持久化保存",
-  "shareAppPerkNative": "全屏原生体验，支持桌面快捷方式 / 小组件",
-  "shareAppPerkNoPair": "无需配对电脑即可直接打开使用"
+  "shareAppPerkOffline": "离线保存到手机桌面，记录本地保留",
+  "shareAppPerkNoPair": "下载即用，无需注册或配对电脑",
+  "shareAppPerkAi": "用 AI 随时改规则，或一句话制作你的专属小应用",
+  "shareAppMadeWith": "由 AgentDeck 制作",
+  "shareAppWechatTip": "点击右上角「…」，在浏览器中打开",
+  "shareAppStepDownload": "1. 下载 AgentDeck",
+  "shareAppStepOpen": "2. 已安装，直接打开",
+  "shareAppRedownload": "还没装好？重新下载",
+  "shareAppDownloadApk": "无法访问 Google Play？下载 APK",
+  "shareAppDownloadApkShort": "下载 APK",
+  "shareAppOpenShort": "打开 App",
+  "shareAppClose": "关闭"
 }

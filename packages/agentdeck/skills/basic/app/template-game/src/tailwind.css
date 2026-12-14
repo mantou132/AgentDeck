@@ -178,6 +178,9 @@ tap-cell-group {
   border-radius: 20px;
   backdrop-filter: blur(14px);
 }
+tap-cell-group > * {
+  border-radius: inherit;
+}
 
 tap-sheet::part(sheet) {
   background: linear-gradient(180deg, #23244a, #0d0e1c);

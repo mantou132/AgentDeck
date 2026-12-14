@@ -104,8 +104,16 @@
   "shareAppNotFoundDesc": "This share link may have expired (shared apps are kept for 30 days).",
   "shareAppLearnMore": "Learn about AgentDeck",
   "shareAppOpen": "Open in AgentDeck",
-  "shareAppNoApp": "Don't have AgentDeck yet?",
-  "shareAppPerkOffline": "Works offline with persistent local storage",
-  "shareAppPerkNative": "Full-screen native container with home screen shortcuts",
-  "shareAppPerkNoPair": "Ready to use immediately — no computer pairing required"
+  "shareAppPerkOffline": "Save offline to your home screen — data stays on your phone",
+  "shareAppPerkNoPair": "Ready right away — no account or computer needed",
+  "shareAppPerkAi": "Customize rules or build your own mini apps with AI",
+  "shareAppMadeWith": "Made with AgentDeck",
+  "shareAppWechatTip": "Tap “…” at the top right and open in your browser",
+  "shareAppStepDownload": "1. Download AgentDeck",
+  "shareAppStepOpen": "2. Installed? Open now",
+  "shareAppRedownload": "Need to download again?",
+  "shareAppDownloadApk": "No Google Play? Download APK",
+  "shareAppDownloadApkShort": "Download APK",
+  "shareAppOpenShort": "Open in App",
+  "shareAppClose": "Close"
 }
