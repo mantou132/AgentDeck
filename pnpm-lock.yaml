@@ -107,8 +107,8 @@ importers:
         specifier: ^6.12.0
         version: 6.12.0
       relay-client-ts:
-        specifier: ^0.1.13
-        version: 0.1.13
+        specifier: ^0.1.14
+        version: 0.1.14
       tauri-plugin-add-to-calendar-api:
         specifier: ^0.1.0
         version: 0.1.0
@@ -4373,6 +4373,9 @@ packages:
 
   relay-client-ts@0.1.13:
     resolution: {integrity: sha512-iUyPJaSLNiKncrLniWdh+lDnGSej4wtvYdlzKYNs5Img3bFReySNAJGu+SdJRXVUvcjshJrICEXsZnEknQ/p3Q==}
+
+  relay-client-ts@0.1.14:
+    resolution: {integrity: sha512-G+6W5s7DIWWQk2msXKNrgbpZ7K77UFRrw6+qqN/thn40kZAwYJiwFd792OHbqoHDhvqYPA+VOvYAwtdYw0vUng==}
 
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
@@ -9542,6 +9545,8 @@ snapshots:
       rc: 1.2.8
 
   relay-client-ts@0.1.13: {}
+
+  relay-client-ts@0.1.14: {}
 
   require-directory@2.1.1: {}
 
