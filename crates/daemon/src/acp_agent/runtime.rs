@@ -231,7 +231,7 @@ impl AcpRuntime {
                 .err()
                 .unwrap_or_else(|| anyhow::anyhow!("ACP agent connection stopped"));
             if !cancel.is_cancelled() && !runtime.manager_shutting_down.is_cancelled() {
-                tracing::warn!("{error}");
+                tracing::warn!("{error:#}");
             }
             runtime.connection_stopped(generation, error).await;
         })

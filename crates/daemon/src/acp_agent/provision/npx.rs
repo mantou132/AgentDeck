@@ -172,19 +172,29 @@ pub(super) fn prepare_npx_command(
     } else {
         vec![package.to_string()]
     };
-    let packages = match app_data::AppPaths::discover() {
-        Ok(paths) => resolve_npx_packages(
-            &paths.agent(&candidate.id),
-            &candidate.id,
-            &npx,
-            &target,
-            path,
-            env,
-            on_update_ready,
-        ),
-        Err(_) => target,
+    let (packages, cached) = match app_data::AppPaths::discover() {
+        Ok(paths) => {
+            let runtime = paths.agent(&candidate.id);
+            let cached = read_npx_manifest(&runtime).is_some();
+            (
+                resolve_npx_packages(
+                    &runtime,
+                    &candidate.id,
+                    &npx,
+                    &target,
+                    path,
+                    env,
+                    on_update_ready,
+                ),
+                cached,
+            )
+        }
+        Err(_) => (target, false),
     };
-    let mut npx_args = vec!["-y".to_string(), "--prefer-offline".to_string()];
+    let mut npx_args = vec!["-y".to_string()];
+    if cached {
+        npx_args.push("--prefer-offline".to_string());
+    }
     if packages.len() > 1 {
         for package in &packages {
             npx_args.push("-p".to_string());

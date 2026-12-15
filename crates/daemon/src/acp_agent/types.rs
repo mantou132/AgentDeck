@@ -395,25 +395,26 @@ pub(super) struct ChildUpdate {
 
 /// Error code for ACP errors that the client handles specially.
 pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcErrorCode> {
-    match err.code {
-        agent_client_protocol::ErrorCode::AuthRequired => return Some(RpcErrorCode::AuthRequired),
-        // The agent no longer has the session (restarted, reinstalled or
-        // cleared its store), so it cannot be loaded or prompted again.
-        agent_client_protocol::ErrorCode::ResourceNotFound => {
-            return Some(RpcErrorCode::SessionNotFound);
-        }
-        _ => {}
-    }
     // Quota and rate-limit failures are agent business errors: the ACP code is
     // generic and the agent puts its own payload in the message. Match that
     // wording for now.
     // TODO: classify agent business errors with a decision model.
-    is_quota_error(&err.to_string()).then_some(RpcErrorCode::QuotaExceeded)
+    if is_quota_error(&err.to_string()) {
+        return Some(RpcErrorCode::QuotaExceeded);
+    }
+    match err.code {
+        agent_client_protocol::ErrorCode::AuthRequired => Some(RpcErrorCode::AuthRequired),
+        // The agent no longer has the session (restarted, reinstalled or
+        // cleared its store), so it cannot be loaded or prompted again.
+        agent_client_protocol::ErrorCode::ResourceNotFound => Some(RpcErrorCode::SessionNotFound),
+        _ => None,
+    }
 }
 
 /// Wording agents use for their own quota and rate-limit failures.
 const QUOTA_KEYWORDS: &[&str] = &[
     "quota",
+    "pricing",
     "rate limit",
     "ratelimit",
     "too many requests",
