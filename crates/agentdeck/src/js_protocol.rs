@@ -193,6 +193,9 @@ pub fn js_protocol_respond(
                     .unwrap(),
             );
         }
+        (Some(_), Some(_)) if status == 200 && body.is_empty() => {
+            return responder.respond(self::status(StatusCode::INTERNAL_SERVER_ERROR));
+        }
         (Some(offset), Some(size)) if status == 200 => {
             response.status(StatusCode::PARTIAL_CONTENT).header(
                 CONTENT_RANGE,

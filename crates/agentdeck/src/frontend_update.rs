@@ -160,11 +160,13 @@ impl FrontendUpdate {
         let asset_name = format!("agentdeck-frontend-{native_id}.tar.gz");
         let Some((version, asset)) = releases
             .into_iter()
-            .filter(|release| {
-                !release.draft && !release.prerelease && !state.bad.contains(&release.tag_name)
-            })
+            .filter(|release| !release.draft && !release.prerelease)
             .filter_map(|release| {
                 let version = parse_version(&release.tag_name).filter(|v| *v > current)?;
+                let tag = format!("v{}.{}.{}", version.0, version.1, version.2);
+                if state.bad.contains(&tag) {
+                    return None;
+                }
                 let asset = release
                     .assets
                     .into_iter()

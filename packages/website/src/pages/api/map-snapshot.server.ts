@@ -16,6 +16,8 @@ const ALLOWED_PARAMS = [
   'poi',
 ];
 
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
 export async function GET({ url }: ServerContext) {
   const token = process.env.APPLE_MAPKIT_SNAPSHOT_TOKEN;
   if (!token) {
@@ -46,10 +48,17 @@ export async function GET({ url }: ServerContext) {
     return new Response('Upstream snapshot failed', { status: response.status >= 500 ? 502 : response.status });
   }
 
+  const rawType = response.headers.get('content-type') || 'image/png';
+  const mimeType = rawType.split(';')[0].trim().toLowerCase();
+  if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
+    return new Response('Invalid upstream content type', { status: 502 });
+  }
+
   return new Response(response.body, {
     status: 200,
     headers: {
-      'content-type': response.headers.get('content-type') || 'image/png',
+      'content-type': mimeType,
+      'x-content-type-options': 'nosniff',
       'cache-control': 'public, max-age=86400, s-maxage=604800',
       'access-control-allow-origin': '*',
     },

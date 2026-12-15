@@ -50,7 +50,22 @@ jobs:
         shell: bash
         run: sed -i.bak "s/^version = \".*\"/version = \"${GITHUB_REF_NAME#v}\"/" crates/daemon/Cargo.toml
 
+      - name: Install zig and cargo-zigbuild
+        if: runner.os == 'Linux'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        if: runner.os == 'Linux'
+        run: cargo install --locked cargo-zigbuild
+
+      - name: Build agentdeckd binary (Linux)
+        if: runner.os == 'Linux'
+        run: cargo zigbuild --release --target ${{ matrix.target }}.2.31 -p agentdeck-daemon
+
       - name: Build agentdeckd binary
+        if: runner.os != 'Linux'
         env:
           # Keep Windows releases runnable without a separately installed VC++ runtime.
           RUSTFLAGS: ${{ contains(matrix.target, 'windows-msvc') && '-C target-feature=+crt-static' || '' }}

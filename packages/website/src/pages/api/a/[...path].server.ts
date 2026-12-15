@@ -192,6 +192,11 @@ async function handleRequest(request: Request, headOnly: boolean): Promise<Respo
     return new Response('Invalid app ID', { status: 400 });
   }
 
+  const reqHost = (request.headers.get('x-share-host') || '').trim().toLowerCase();
+  if (reqHost !== `a-${rawId}.xianqiao.wang`) {
+    return new Response('Forbidden', { status: 403 });
+  }
+
   let decodedRel: string;
   try {
     decodedRel = decodeURIComponent(rawRel);

@@ -3,6 +3,7 @@ import type { MapData, Position } from '../../map/_protocol';
 import { resolveAmapData } from './_client.server';
 
 const STATIC_MAP_URL = 'https://restapi.amap.com/v3/staticmap';
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 const downsample = (points: Position[], maxPoints: number): Position[] => {
   if (points.length <= maxPoints) return points;
@@ -61,15 +62,17 @@ export async function GET({ url }: ServerContext) {
     return new Response('Upstream Amap snapshot timeout', { status: 504 });
   }
 
-  const contentType = response.headers.get('content-type') || '';
-  if (!response.ok || !contentType.startsWith('image/')) {
+  const rawType = response.headers.get('content-type') || '';
+  const mimeType = rawType.split(';')[0].trim().toLowerCase();
+  if (!response.ok || !ALLOWED_IMAGE_TYPES.has(mimeType)) {
     return new Response('Upstream Amap snapshot failed', { status: 502 });
   }
 
   return new Response(response.body, {
     status: 200,
     headers: {
-      'content-type': contentType,
+      'content-type': mimeType,
+      'x-content-type-options': 'nosniff',
       'cache-control': 'public, max-age=86400, s-maxage=604800',
       'access-control-allow-origin': '*',
     },

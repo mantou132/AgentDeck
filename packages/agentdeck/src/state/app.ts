@@ -55,7 +55,9 @@ const isDaemonOutdated = (version?: string) => {
   const current = parse(version);
   const min = parse(MIN_DAEMON_VERSION);
   for (let i = 0; i < min.length; i++) {
-    if (current[i] !== min[i]) return current[i] < min[i];
+    const a = current[i] ?? 0;
+    const b = min[i] ?? 0;
+    if (a !== b) return a < b;
   }
   return false;
 };

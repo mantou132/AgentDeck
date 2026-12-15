@@ -33,8 +33,15 @@ export const toPreviewUrl = (file: string, safeArea = false) => {
 export const resolvePreviewPath = (host: string, pathname: string) => {
   const site = sites.get(host);
   if (!site) return;
-  const path = decodeURIComponent(pathname);
-  // Encoded slashes survive URL normalization and could climb out of the root.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return;
+  }
+  if (decoded.includes('\0')) return;
+  const path = decoded.replace(/\\/g, '/');
+  // Encoded slashes/backslashes survive URL normalization and could climb out of the root.
   if (path.split('/').includes('..')) return;
   return { path: `${site.root}${path.endsWith('/') ? `${path}index.html` : path}`, safeArea: site.safeArea };
 };

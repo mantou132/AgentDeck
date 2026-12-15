@@ -38,7 +38,18 @@ const copyText = async (text: string) => {
   }
 };
 
+const isSafeExternalUrl = (value: string) => {
+  try {
+    const { protocol, hostname } = new URL(value);
+    if (protocol === 'https:') return true;
+    return protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]');
+  } catch {
+    return false;
+  }
+};
+
 export const openExternalUrl = async (url: string) => {
+  if (!isSafeExternalUrl(url)) return;
   if (isTauri()) {
     await openUrl(url);
   } else {
