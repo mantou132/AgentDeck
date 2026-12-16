@@ -58,6 +58,7 @@ import {
   showElicitation,
   showPermission,
 } from 'src/state/user-input';
+import { loadSessionWidgetStates, removeSessionWidgetStates } from 'src/state/widget-state';
 
 /** Banner text for a failed agent call; an agent whose login expired gets a sign-in hint. */
 const formatAgentError = (message: string, code?: RpcErrorCode) => {
@@ -164,8 +165,11 @@ const hydrateSessionCache = (sessionId: string, session: DeckSession): Promise<b
   if (inflight) return inflight;
   const relayId = agentdeckStore.settings.relayId;
   const generation = remoteGeneration;
-  const promise = readCachedSession(relayId, session.agent, sessionId)
-    .then((cached) => {
+  const promise = Promise.all([
+    readCachedSession(relayId, session.agent, sessionId),
+    loadSessionWidgetStates(sessionId),
+  ])
+    .then(([cached]) => {
       if (!cached || generation !== remoteGeneration) return false;
       const current = getRuntime(sessionId);
       if (current.load !== 'idle' || current.cached || getMessages(sessionId).length > 0) return false;
@@ -609,6 +613,7 @@ const removeSessionLocally = (sessionId: string) => {
   openPages.delete(sessionId);
   if (session) {
     removeDraft(draftKey(session)).catch(console.error);
+    removeSessionWidgetStates(sessionId).catch(console.error);
     if (!session.pendingCreation) {
       removeCachedSession(agentdeckStore.settings.relayId, session.agent, sessionId).catch(console.error);
     }

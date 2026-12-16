@@ -47,6 +47,7 @@ import {
 } from 'src/state/sessions';
 import { agentdeckStore, isSkillEnabled, isTurnRunning, sessionsStore, updateRuntime } from 'src/state/store';
 import { refreshTasks, resetTasks } from 'src/state/tasks';
+import { clearWidgetStates } from 'src/state/widget-state';
 
 /** Older daemon versions that do not report a version are also considered outdated; prerelease suffixes are ignored in comparison */
 const isDaemonOutdated = (version?: string) => {
@@ -202,6 +203,7 @@ export const startApp = async () => {
       clearDrafts().catch(console.error);
       clearListCache();
       clearSessionCache().catch(console.error);
+      clearWidgetStates().catch(console.error);
       resetRemoteState();
       resetTasks();
       // The transport must not start before the old outbox is gone, or it would replay it.

@@ -1,7 +1,7 @@
 import { addListener } from '@mantou/gem';
 import type { Emitter } from '@mantou/gem/lib/decorators';
 import { repeat } from '@mantou/gem/lib/element';
-import type { GenActionDetail } from '@mantou/gem-genui';
+import type { GenActionDetail, GenChangeDetail, GenSurfaceElement } from '@mantou/gem-genui';
 import type { CalloutItem } from '@mantou/tap-ui/elements/callout';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { Toast } from '@mantou/tap-ui/elements/toast';
@@ -22,6 +22,7 @@ import type { ChatMessage, TextMessage } from 'src/session/types';
 import { stripVoiceChatMarker } from 'src/session/voice-chat';
 import { isSplitView } from 'src/state/layout';
 import { answerElicitation } from 'src/state/user-input';
+import { getCachedWidgetState, loadSessionWidgetStates, saveWidgetState } from 'src/state/widget-state';
 import { icons } from 'src/styles/icons';
 
 /** Fork up to the agent message `messageId`, then edit and resend the user message that followed it. */
@@ -131,9 +132,57 @@ export class DeckSessionTimelineElement extends GemElement {
     `;
   };
 
+  #resolveSurface = (event: Event, messageId: string) => {
+    const surface = event
+      .composedPath()
+      .find(
+        (node): node is GenSurfaceElement => node instanceof Element && node.tagName.toLowerCase() === 'gen-surface',
+      );
+    if (!surface) return undefined;
+    const root = surface.getRootNode();
+    const surfaces =
+      root instanceof ShadowRoot || root instanceof Document ? [...root.querySelectorAll('gen-surface')] : [];
+    const index = Math.max(0, surfaces.indexOf(surface));
+    return { surface, widgetKey: `${messageId}:${index}` };
+  };
+
+  #onGenReady = (event: Event, messageId: string) => {
+    if (!this.sessionKey) return;
+    const resolved = this.#resolveSurface(event, messageId);
+    if (!resolved) return;
+    const { surface, widgetKey } = resolved;
+    const cached = getCachedWidgetState(this.sessionKey, widgetKey);
+    if (cached) {
+      if (Object.keys(cached).length) surface.hydrate(cached);
+      return;
+    }
+    const sessionKey = this.sessionKey;
+    loadSessionWidgetStates(sessionKey)
+      .then((widgets) => {
+        if (this.sessionKey !== sessionKey || !surface.isConnected) return;
+        const saved = widgets[widgetKey];
+        if (saved && Object.keys(saved).length) surface.hydrate(saved);
+      })
+      .catch(console.error);
+  };
+
+  #onGenChange = (event: CustomEvent<GenChangeDetail>, messageId: string) => {
+    if (!this.sessionKey) return;
+    const resolved = this.#resolveSurface(event, messageId);
+    if (!resolved || !event.detail?.state) return;
+    saveWidgetState(this.sessionKey, resolved.widgetKey, event.detail.state);
+  };
+
   // A widget's choices answer the reply it sits in; once the user has sent another message, they are out of context.
   #onGenAction = (event: CustomEvent<GenActionDetail>, messageId: string) => {
     const { type, payload } = event.detail || {};
+    if (type === 'copy') {
+      event.stopPropagation();
+      const value = String(payload ?? '').trim();
+      if (!value || navigator.userActivation?.isActive === false) return;
+      this.#copy(value);
+      return;
+    }
     if (type !== 'send') return;
     event.stopPropagation();
     const value = String(payload ?? '').trim();
@@ -207,6 +256,8 @@ export class DeckSessionTimelineElement extends GemElement {
     return html`
       <article
         @pointerdown=${this.#syncSelectionMenu}
+        @gen-ready=${(event: Event) => this.#onGenReady(event, message.id)}
+        @gen-change=${(event: CustomEvent<GenChangeDetail>) => this.#onGenChange(event, message.id)}
         @gen-action=${(event: CustomEvent<GenActionDetail>) => this.#onGenAction(event, message.id)}
         class="mb-4 min-w-0 text-base leading-[1.68] text-text">
         <div v-if=${attachments.length} class="mb-2 flex flex-wrap gap-2">

@@ -3,7 +3,7 @@
  * and incremental DOM patching so existing controls keep their state while UI streams in.
  */
 
-const DISALLOWED_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link']);
+const DISALLOWED_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'base', 'meta', 'link']);
 const URL_ATTRS = new Set(['href', 'src', 'formaction', 'xlink:href']);
 
 /** Reject dangerous URI schemes (after stripping ASCII control chars and whitespace). */
@@ -19,6 +19,25 @@ export function isUnsafeUrl(raw: string): boolean {
   // Relative paths with `:` in query/fragment or path segment are safe.
   if (/[/?#]/.test(scheme)) return false;
   return scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto' && scheme !== 'tel';
+}
+
+/** Reject `srcset` attributes containing any candidate with an unsafe URL scheme. */
+export function isUnsafeSrcset(raw: string): boolean {
+  for (const part of raw.split(',')) {
+    const candidate = part.trim().split(/\s+/)[0];
+    if (candidate && isUnsafeUrl(candidate)) return true;
+  }
+  return false;
+}
+
+/** Reject inline `style` attributes containing unsafe `url(...)` schemes. */
+export function hasUnsafeStyleUrl(raw: string): boolean {
+  const re = /url\(\s*(?:'([^']*)'|"([^"]*)"|([^)]*))\s*\)/gi;
+  for (const match of raw.matchAll(re)) {
+    const target = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (target && isUnsafeUrl(target)) return true;
+  }
+  return false;
 }
 
 /** Strip a trailing incomplete HTML tag or comment while markup is still streaming. */
@@ -52,6 +71,10 @@ export function sanitizeFragment(fragment: DocumentFragment | Element): void {
       if (name.startsWith('on')) {
         el.removeAttribute(attr.name);
       } else if ((URL_ATTRS.has(name) || (tag === 'form' && name === 'action')) && isUnsafeUrl(val)) {
+        el.removeAttribute(attr.name);
+      } else if (name === 'srcset' && isUnsafeSrcset(val)) {
+        el.removeAttribute(attr.name);
+      } else if (name === 'style' && hasUnsafeStyleUrl(val)) {
         el.removeAttribute(attr.name);
       }
     }

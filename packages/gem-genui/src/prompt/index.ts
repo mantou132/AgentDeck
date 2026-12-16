@@ -98,7 +98,8 @@ export function generateGenUIPrompt(options: PromptOptions = {}): string {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal mustache currency example shown to the LLM
     '- Reactive text & attributes: use `{{ expr }}` anywhere in text or attributes (e.g. `value="${{ total }}/mo"`, `disabled="{{ seats <= 1 }}"`).',
     '- Conditional visibility: `show="expr"` or `hide="expr"`.',
-    '- Inline state updates on click: `set="seats = min(50, seats + 1)"` (semicolon-separated for multiple) or `reset`.',
+    '- Inline state updates on click or control `change`: `set="seats = min(50, seats + 1)"` (semicolon-separated for multiple) or `reset`.',
+    '- Copy text to clipboard on click: `copy="{{ command }}"`.',
   );
 
   if (includeSendAction) {
@@ -106,7 +107,7 @@ export function generateGenUIPrompt(options: PromptOptions = {}): string {
   }
 
   lines.push(
-    '- Expressions support numbers, strings, arithmetic, comparisons, `? :`, `&&`, `||`, `??`, and pure helpers: `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `fixed`, `format`, `len`, `includes`, `join`, `lower`, `upper`, `trim`.',
+    '- Expressions support numbers, strings, arithmetic, comparisons, `? :`, `&&`, `||`, `??`, and pure helpers: `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `fixed`, `format`, `sum`, `count`, `len`, `includes`, `join`, `lower`, `upper`, `trim`.',
   );
 
   return lines.join('\n');

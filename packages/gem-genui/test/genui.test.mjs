@@ -137,3 +137,40 @@ test('generateGenUIPrompt: formats gem-analyzer generated contracts and custom E
   assert.match(customPrompt, /`<my-meter>` \(value: number, compact\): Custom gauge/);
   assert.doesNotMatch(customPrompt, /send="/);
 });
+
+test('evaluateExpr: pure sum and count helpers support variadic args and arrays', () => {
+  const { evaluateExpr } = exprMod;
+  const scope = { a: true, b: false, c: true, nums: [10, 20, 5], flags: [true, false, true, true] };
+  assert.equal(evaluateExpr('count(a, b, c)', scope), 2);
+  assert.equal(evaluateExpr('count(flags)', scope), 3);
+  assert.equal(evaluateExpr('sum(1, 2, 3)', scope), 6);
+  assert.equal(evaluateExpr('sum(nums)', scope), 35);
+  assert.equal(evaluateExpr('sum(a, b, c)', scope), 2);
+});
+
+test('isUnsafeSrcset & hasUnsafeStyleUrl: blocks unsafe schemes in srcset and style', () => {
+  const { isUnsafeSrcset, hasUnsafeStyleUrl } = patchMod;
+  assert.equal(isUnsafeSrcset('https://example.com/a.png 1x, https://example.com/b.png 2x'), false);
+  assert.equal(isUnsafeSrcset('/a.png 1x, javascript:alert(1) 2x'), true);
+  assert.equal(isUnsafeSrcset('data:image/svg+xml,<svg/> 1x'), true);
+
+  assert.equal(hasUnsafeStyleUrl('color: red; background: url(https://example.com/bg.png)'), false);
+  assert.equal(hasUnsafeStyleUrl("background: url('javascript:alert(1)')"), true);
+  assert.equal(hasUnsafeStyleUrl('background-image: URL(data:text/html,<script>)'), true);
+});
+
+test('GenRuntime: hydrate restores persisted state without being overwritten by seedState', () => {
+  const { GenRuntime } = runtimeMod;
+  const rt = new GenRuntime();
+  rt.seedState('seats', 5);
+  rt.seedState('yearly', false);
+  rt.setComputed({ total: 'seats * (yearly ? 10 : 12)' });
+
+  rt.hydrate({ seats: 12, yearly: true });
+  // Subsequent streaming seedState must not clobber hydrated values.
+  rt.seedState('seats', 5);
+  rt.seedState('yearly', false);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(rt.state)), { seats: 12, yearly: true });
+  assert.equal(rt.scope.total, 120);
+});

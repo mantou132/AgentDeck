@@ -6,6 +6,10 @@ export type GenActionDetail = {
   state: Scope;
 };
 
+export type GenChangeDetail = {
+  state: Scope;
+};
+
 /** Parse a literal HTML attribute value into boolean / number / JSON / string. */
 export function parseLiteralValue(raw: string): unknown {
   const trimmed = raw.trim();
@@ -64,6 +68,11 @@ export class GenRuntime {
     return this.#touched;
   }
 
+  /** Snapshot of base user/control state (excluding derived `<gen-var expr>` values). */
+  get state(): Scope {
+    return { ...this.#state };
+  }
+
   /** Merged snapshot of base state and computed values for expression evaluation. */
   get scope(): Scope {
     return { ...this.#state, ...this.#computed };
@@ -91,6 +100,18 @@ export class GenRuntime {
     this.#touched.add(name);
     this.#state[name] = value;
     this.#recompute();
+  }
+
+  /** Restore previously persisted state values without being overwritten by initial seeds. */
+  hydrate(saved: Scope): void {
+    let changed = false;
+    for (const [name, value] of Object.entries(saved)) {
+      if (!name) continue;
+      this.#touched.add(name);
+      this.#state[name] = value;
+      changed = true;
+    }
+    if (changed) this.#recompute();
   }
 
   /** Reset all state keys back to their discovered initial values. */

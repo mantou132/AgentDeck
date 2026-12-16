@@ -74,6 +74,34 @@ const BUILTIN_FNS: Record<string, (...args: unknown[]) => unknown> = {
     }
     return num.toLocaleString();
   },
+  sum: (...args) => {
+    let total = 0;
+    for (const arg of args) {
+      if (Array.isArray(arg)) {
+        for (const item of arg) {
+          const n = Number(item);
+          if (Number.isFinite(n)) total += n;
+        }
+      } else {
+        const n = Number(arg);
+        if (Number.isFinite(n)) total += n;
+      }
+    }
+    return total;
+  },
+  count: (...args) => {
+    let total = 0;
+    for (const arg of args) {
+      if (Array.isArray(arg)) {
+        for (const item of arg) {
+          if (item) total++;
+        }
+      } else if (arg) {
+        total++;
+      }
+    }
+    return total;
+  },
 };
 
 const BUILTINS: Record<string, unknown> = {

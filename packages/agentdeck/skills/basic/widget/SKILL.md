@@ -39,10 +39,11 @@ The user usually reads your replies on a phone (~350px reply width, ~320px insid
 - **Derived values**: `<gen-var name="total" expr="seats * 12"></gen-var>` — put it before the elements that read it so streaming never flickers.
 - **Interpolation**: write `{{ expr }}` in any text or attribute (`value="${{ total }}/mo"`, `tone="{{ delta >= 0 ? 'positive' : 'negative' }}"`, `disabled="{{ seats <= 1 }}"`).
 - **Visibility**: `show="expr"` or `hide="expr"`.
-- **Click actions**:
-  - `set="seats = min(50, seats + 1)"` (use `;` for multiple assignments) or `reset`
+- **Actions**:
+  - `set="seats = min(50, seats + 1)"` on a button (on click) or control (on `change`, e.g. a preset `<gen-select>`), using `;` for multiple assignments, or `reset`
+  - `copy="{{ command }}"` copies the interpolated text to the clipboard
   - `send="Set up {{ seats }} seats"` sends the interpolated text back to the conversation as the user's next message (only works from a user click on the latest reply).
-- **Expressions** (pure, zero-eval): numbers, strings, arithmetic, comparisons, `? :`, `&&`, `||`, `??`, and helpers `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `fixed`, `format`, `len`, `includes`, `join`, `lower`, `upper`, `trim`.
+- **Expressions** (pure, zero-eval): numbers, strings, arithmetic, comparisons, `? :`, `&&`, `||`, `??`, and helpers `round`, `floor`, `ceil`, `abs`, `min`, `max`, `clamp`, `fixed`, `format`, `sum`, `count`, `len`, `includes`, `join`, `lower`, `upper`, `trim`.
 
 ## Components
 

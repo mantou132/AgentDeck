@@ -301,7 +301,7 @@ export function documentFixture(previous, options = {}) {
           return { Cache };
         }
         if (name === '@mantou/tap-ui/lib/timer') {
-          return { throttle: (fn) => fn };
+          return { throttle: (fn) => fn, debounce: (fn) => fn };
         }
         if (name.startsWith('src/')) {
           return load(path.join(root, name.endsWith('.json') ? name : `${name}.ts`));

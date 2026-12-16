@@ -41,6 +41,7 @@ export const DATABASES = {
   drafts: { name: 'agentdeck-drafts', version: 1, storeName: 'drafts' },
   relay: { name: 'agentdeck-relay', version: 1, storeName: 'relay' },
   sessionCache: { name: 'agentdeck-session-cache', version: 1, storeName: 'sessions' },
+  widgetState: { name: 'agentdeck-widget-state', version: 1, storeName: 'widgets' },
 } as const;
 
 export const WEBSITE_URL = 'https://agentdeck.xianqiao.wang';

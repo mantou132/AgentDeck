@@ -14,13 +14,13 @@ import {
   shadow,
   template,
 } from '@mantou/gem';
-import { hasInterpolation } from './expr.js';
+import { hasInterpolation, type Scope } from './expr.js';
 import { patchChildren, sanitizeFragment, stripIncompleteTail } from './patch.js';
-import { type GenActionDetail, GenRuntime, parseLiteralValue } from './runtime.js';
+import { type GenActionDetail, type GenChangeDetail, GenRuntime, parseLiteralValue } from './runtime.js';
 
 const BOOLEAN_ATTRS = new Set(['disabled', 'checked', 'hidden', 'readonly', 'required', 'open', 'small', 'round']);
 // Attributes evaluated on demand (click/visibility/declaration) rather than eagerly interpolated into DOM attributes.
-const ACTION_OR_DIRECTIVE_ATTRS = new Set(['show', 'hide', 'set', 'send', 'action', 'payload', 'expr', 'name']);
+const ACTION_OR_DIRECTIVE_ATTRS = new Set(['show', 'hide', 'set', 'send', 'copy', 'action', 'payload', 'expr', 'name']);
 
 const surfaceStyle = css`
   :host {
@@ -142,8 +142,12 @@ function writeControlValue(el: Element, value: unknown): void {
 export class GenSurfaceElement extends GemElement {
   @attribute source: string;
   @boolattribute streaming: boolean;
-  /** Emitted when the user clicks an element with `send="..."` or `action="..."`. */
+  /** Emitted when the user clicks an element with `send="..."`, `copy="..."`, or `action="..."`. */
   @globalemitter genAction: Emitter<GenActionDetail>;
+  /** Emitted whenever user interaction updates runtime state (control edits, `set`, or `reset`). */
+  @globalemitter genChange: Emitter<GenChangeDetail>;
+  /** Emitted once after the surface mounts so hosts can hydrate persisted state. */
+  @globalemitter genReady: Emitter<undefined>;
 
   #canvasRef = createRef<HTMLDivElement>();
   #runtime = new GenRuntime();
@@ -154,6 +158,12 @@ export class GenSurfaceElement extends GemElement {
 
   get runtime(): GenRuntime {
     return this.#runtime;
+  }
+
+  /** Hydrate persisted state into the runtime and immediately sync controls and bindings. */
+  hydrate(state: Scope): void {
+    this.#runtime.hydrate(state);
+    this.#syncBindings();
   }
 
   get #container(): Element | undefined {
@@ -186,6 +196,7 @@ export class GenSurfaceElement extends GemElement {
     this.#observer = observer;
     observer.observe(this, { childList: true, subtree: true, characterData: true, attributes: true });
     sync();
+    this.genReady(undefined);
     return () => {
       observer.disconnect();
       if (this.#observer === observer) this.#observer = undefined;
@@ -335,12 +346,18 @@ export class GenSurfaceElement extends GemElement {
     const name = control.getAttribute('name')?.trim();
     if (!name) return;
     this.#runtime.setUserValue(name, readEventValue(control, event));
+    if (event.type === 'change') {
+      const setStmt = control.getAttribute('set');
+      if (setStmt) this.#runtime.runSet(setStmt);
+    }
     this.#syncBindings(container);
+    this.genChange({ state: this.#runtime.state });
   };
 
   #onClick = (event: Event) => {
     const container = this.#container;
     if (!container) return;
+    const isBoundControl = (node: Element) => node.hasAttribute('name') && node.tagName.toLowerCase() !== 'gen-var';
     const trigger = event
       .composedPath()
       .find(
@@ -348,21 +365,35 @@ export class GenSurfaceElement extends GemElement {
           node instanceof Element &&
           container.contains(node) &&
           (node.hasAttribute('send') ||
-            node.hasAttribute('set') ||
+            node.hasAttribute('copy') ||
+            (node.hasAttribute('set') && !isBoundControl(node)) ||
             node.hasAttribute('reset') ||
             node.hasAttribute('action')),
       );
     if (!trigger) return;
     if (trigger.hasAttribute('disabled') || trigger.getAttribute('aria-disabled') === 'true') return;
 
+    let stateChanged = false;
     if (trigger.hasAttribute('reset')) {
       this.#runtime.reset();
+      stateChanged = true;
     }
     const setStmt = trigger.getAttribute('set');
-    if (setStmt) {
+    if (setStmt && !isBoundControl(trigger)) {
       this.#runtime.runSet(setStmt);
+      stateChanged = true;
     }
-    this.#syncBindings(container);
+    if (stateChanged) {
+      this.#syncBindings(container);
+      this.genChange({ state: this.#runtime.state });
+    }
+
+    const copyTpl = trigger.getAttribute('copy');
+    if (copyTpl !== null) {
+      const payload = copyTpl ? this.#runtime.interpolate(copyTpl) : undefined;
+      this.genAction({ type: 'copy', payload, state: this.#runtime.scope });
+      return;
+    }
 
     const sendTpl = trigger.getAttribute('send');
     if (sendTpl !== null) {
