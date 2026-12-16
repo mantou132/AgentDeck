@@ -81,6 +81,7 @@ test('encrypted app handshake, prompt, streaming and retry keep plaintext off th
   assert.equal(fixture.app.agentdeckStore.connection, 'connected');
   assert.equal(new URL(fixture.sockets.at(-1).url).searchParams.get('id'), vector.routeId);
   assert.ok(!fixture.sockets.at(-1).url.includes(vector.id));
+  fixture.heldStoredMethods.add('agent_prompt');
   fixture.app.sendPrompt('s1', 'secret prompt');
   await tick();
   const request = fixture.requests.at(-1);
@@ -136,6 +137,7 @@ test('encrypted request expiry and Relay rejection still correlate with the RPC'
   fixture.sockets.at(-1).open();
   await fixture.settleHost();
   await fixture.openSession();
+  fixture.heldStoredMethods.add('agent_prompt');
   fixture.app.sendPrompt('s1', 'rejected');
   await tick();
   fixture.sockets

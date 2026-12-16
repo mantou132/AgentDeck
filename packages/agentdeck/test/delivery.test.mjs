@@ -12,6 +12,7 @@ test('rejected prompt settles only its call, is not replayed, and can be retried
   const fixture = documentFixture();
   await fixture.connect();
   await fixture.openSession();
+  fixture.heldStoredMethods.add('agent_prompt');
   fixture.app.sendPrompt('s1', 'first attempt');
   const cwd = fixture.app.agentApi.browseFiles('/tmp');
   await tick();
@@ -24,6 +25,7 @@ test('rejected prompt settles only its call, is not replayed, and can be retried
     outbox(fixture).some((message) => message.messageId === prompt.message_id),
     false,
   );
+  fixture.heldStoredMethods.clear();
   fixture.reply(directory, { path: '/tmp', entries: [] });
   assert.equal((await cwd).path, '/tmp');
 
@@ -48,12 +50,14 @@ test('rejected prompt settles only its call, is not replayed, and can be retried
 test('rejected handshake can reconnect without waiting for its deadline', async () => {
   const fixture = documentFixture();
   fixture.heldMethods.add('peer_attach');
+  fixture.heldStoredMethods.add('peer_attach');
   await fixture.connect();
   await reject(fixture, fixture.requests.at(-1));
   assert.equal(fixture.app.agentdeckStore.connection, 'unavailable');
   assert.match(fixture.app.agentdeckStore.connectionError, /queue is full/i);
   assert.equal(outbox(fixture).length, 0);
   fixture.heldMethods.clear();
+  fixture.heldStoredMethods.clear();
   await fixture.app.refreshSessions();
   fixture.sockets.at(-1).open();
   await fixture.settleHost();
@@ -64,6 +68,7 @@ test('rejected session list and pending session creation both leave a usable ret
   const fixture = documentFixture();
   await fixture.connect();
   fixture.heldMethods.add('agent_session_list');
+  fixture.heldStoredMethods.add('agent_session_list');
   const refresh = fixture.app.refreshSessions();
   await fixture.settleHost();
   const list = fixture.requests.findLast((request) => request.payload.method === 'agent_session_list');
@@ -72,12 +77,14 @@ test('rejected session list and pending session creation both leave a usable ret
   assert.equal(fixture.app.sessionsStore.sessionsLoading, false);
   assert.match(fixture.app.sessionsStore.sessionsError, /Relay rejected/i);
   fixture.heldMethods.clear();
+  fixture.heldStoredMethods.clear();
   const retry = fixture.app.refreshSessions();
   await fixture.settleHost();
   await retry;
   assert.equal(fixture.app.sessionsStore.sessionsError, '');
 
   fixture.heldMethods.add('agent_session_create');
+  fixture.heldStoredMethods.add('agent_session_create');
   const pendingSession = fixture.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
   const creation = fixture.app.promotePendingSession(pendingSession, 'pending session task');
   await tick();
@@ -87,6 +94,7 @@ test('rejected session list and pending session creation both leave a usable ret
   assert.ok(fixture.app.getSession(pendingSession.sessionId));
   assert.match(fixture.app.getRuntime(pendingSession.sessionId).error, /queue is full/i);
   fixture.heldMethods.clear();
+  fixture.heldStoredMethods.clear();
   const created = fixture.app.promotePendingSession(pendingSession, 'pending session task');
   await fixture.settleHost();
   assert.equal((await created).sessionId, 'created');
@@ -165,6 +173,7 @@ test('rejected permission reply is visible and reset restores the normal session
   await fixture.openSession();
   fixture.app.sendPrompt('s1', 'needs permission');
   await tick();
+  fixture.heldStoredMethods.add(); // Hold the store ack for the method-less reply to the request.
   fixture.deliver({
     id: 'permission',
     method: 'agent_permission_request',

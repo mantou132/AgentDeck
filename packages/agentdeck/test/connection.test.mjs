@@ -60,6 +60,7 @@ test('automatic SDK reconnect also keeps the receive cursor and unacknowledged r
   await fixture.connect();
   const untrack = fixture.app.trackSessionPage('s1');
   await fixture.openSession();
+  fixture.heldStoredMethods.add('agent_prompt');
   fixture.app.sendPrompt('s1', 'task');
   await tick();
   const prompt = fixture.requests.at(-1);
@@ -626,6 +627,7 @@ test('resume immediately retries timed-out peer_attach; without presence automat
 test('invalidated in-flight peer_attach is withdrawn from outbox instead of replayed on reconnect', async () => {
   const fixture = documentFixture();
   fixture.heldMethods.add('peer_attach');
+  fixture.heldStoredMethods.add('peer_attach');
   await fixture.app.startApp();
   fixture.sockets.at(-1).open(['host']);
   await fixture.settleHost();

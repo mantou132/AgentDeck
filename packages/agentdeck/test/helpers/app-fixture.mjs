@@ -29,6 +29,9 @@ export const resetKey = 'agentdeck.reset_pending.v1';
 const compiledModules = new Map();
 export const tick = async () => {
   for (let i = 0; i < 200; i++) await Promise.resolve();
+  // Let mock network acks scheduled with setImmediate settle between microtask turns.
+  await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 200; i++) await Promise.resolve();
 };
 
 const memoryStorage = () => {
@@ -54,6 +57,7 @@ export function documentFixture(previous, options = {}) {
   const sockets = [];
   const requests = [];
   const heldMethods = new Set();
+  const heldStoredMethods = new Set();
   const timers = new Map();
   const haptics = [];
   const sttCalls = [];
@@ -77,9 +81,17 @@ export function documentFixture(previous, options = {}) {
       const frame = JSON.parse(data);
       this.sent.push(frame);
       if (frame.type === 'message') {
-        requests.push(
-          outgoingEncryption ? { ...frame, payload: outgoingEncryption.readOutgoing(frame.payload) } : frame,
-        );
+        const request = outgoingEncryption
+          ? { ...frame, payload: outgoingEncryption.readOutgoing(frame.payload) }
+          : frame;
+        requests.push(request);
+        // The Relay acknowledges storage on receipt, independent of the host reply.
+        const method = request.payload?.method;
+        if (!frame.ephemeral && !heldStoredMethods.has(method)) {
+          setImmediate(() => {
+            if (this.readyState === 1) this.frame({ type: 'stored', message_id: frame.message_id });
+          });
+        }
       }
     }
     close() {
@@ -501,6 +513,7 @@ export function documentFixture(previous, options = {}) {
     sockets,
     requests,
     heldMethods,
+    heldStoredMethods,
     haptics,
     sttCalls,
     ttsCalls,

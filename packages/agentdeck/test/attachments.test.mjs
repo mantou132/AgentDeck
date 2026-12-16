@@ -46,6 +46,7 @@ test('mixed attachments reach the host, survive rejection, and can be sent again
   const fixture = documentFixture();
   await fixture.connect();
   await fixture.openSession();
+  fixture.heldStoredMethods.add('agent_prompt');
   assert.equal(fixture.app.sendPrompt('s1', 'Review these', [image, text, file]), true);
   await tick();
   const request = fixture.requests.at(-1);
@@ -64,6 +65,7 @@ test('mixed attachments reach the host, survive rejection, and can be sent again
   assert.equal(message.failed, true);
   assert.deepEqual(message.attachments, [image, text, file]);
   assert.equal(fixture.app.runningSessionIds().length, 0);
+  fixture.heldStoredMethods.clear();
   assert.equal(fixture.app.sendPrompt('s1', message.text, message.attachments), true);
   await tick();
   assert.deepEqual(fixture.requests.at(-1).payload.params.attachments, request.payload.params.attachments);
