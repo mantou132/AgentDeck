@@ -408,6 +408,7 @@ export const resetRemoteState = () => {
     sessionsLoaded: false,
     sessionsError: '',
     sessionSkillsSupported: false,
+    sessionForkSupported: false,
     sessionsAuthMethods: undefined,
     runtimes: {},
   });
@@ -423,6 +424,7 @@ export const resetSessionList = () => {
     sessionsLoaded: false,
     sessionsError: '',
     sessionSkillsSupported: false,
+    sessionForkSupported: false,
     sessionsAuthMethods: undefined,
   });
 };
@@ -493,7 +495,7 @@ export const refreshSessions = async () => {
   const agent = agentdeckStore.settings.agent;
   sessionsStore({ sessionsLoading: true, sessionsError: '', sessionsAuthMethods: undefined });
   try {
-    const { sessions, sessionSkillsSupported } = await agentApi.listSessions(agent);
+    const { sessions, sessionSkillsSupported, sessionForkSupported } = await agentApi.listSessions(agent);
     if (request !== sessionsRequest || agent !== agentdeckStore.settings.agent) return;
     const valid = sessions.filter(
       (session) => typeof session.sessionId === 'string' && typeof session.cwd === 'string',
@@ -518,6 +520,7 @@ export const refreshSessions = async () => {
       sessionsLoaded: true,
       sessionsLoading: false,
       sessionSkillsSupported,
+      sessionForkSupported,
       sessionsAuthMethods: undefined,
       ...(runtimesChanged ? { runtimes } : {}),
     });

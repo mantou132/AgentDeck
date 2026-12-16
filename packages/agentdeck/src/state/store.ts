@@ -88,6 +88,8 @@ export const sessionsStore = createStore({
   sessionsError: '',
   /** Whether the current agent supports client skill toggles (per-session, process-level auto-restart, or watched mount). */
   sessionSkillsSupported: false,
+  /** Whether the current agent supports session forking via ACP `session/fork`. */
+  sessionForkSupported: false,
   /** Present when `listSessions` failed with `auth_required`; holds advertised `authMethods`. */
   sessionsAuthMethods: undefined as AuthMethodInfo[] | undefined,
   /** Agents the host is installing or starting for a session call. */

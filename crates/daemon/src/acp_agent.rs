@@ -1100,6 +1100,8 @@ impl AgentSessionManager {
                 .additional_directories
                 .is_some(),
         };
+        let session_fork_supported = capabilities.session_capabilities.fork.is_some()
+            && matches!(agent, "claude-acp" | "codex-acp");
         let mut list = if capabilities.session_capabilities.list.is_none() {
             self.meta.list_sessions(agent, cwd.as_deref())
         } else {
@@ -1127,6 +1129,10 @@ impl AgentSessionManager {
             object.insert(
                 "sessionSkillsSupported".to_string(),
                 serde_json::Value::Bool(session_skills_supported),
+            );
+            object.insert(
+                "sessionForkSupported".to_string(),
+                serde_json::Value::Bool(session_fork_supported),
             );
         }
         Ok(list)

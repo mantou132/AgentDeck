@@ -1280,7 +1280,7 @@ async fn unadvertised_session_methods_are_not_sent_to_acp() {
         .unwrap();
     assert_eq!(
         list,
-        json!({ "sessions": [], "sessionSkillsSupported": false })
+        json!({ "sessions": [], "sessionSkillsSupported": false, "sessionForkSupported": false })
     );
     // Deleting when ACP does not advertise `delete` soft-deletes in daemon
     // without sending `session/delete` to the agent.
@@ -1306,6 +1306,20 @@ async fn unadvertised_session_methods_are_not_sent_to_acp() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn list_sessions_reports_fork_capability() {
+    let mock = MockAcp::with_capabilities(json!({
+        "sessionCapabilities": { "fork": {} }
+    }))
+    .await;
+    let list = mock
+        .manager
+        .list_sessions("codex-acp", None, None)
+        .await
+        .unwrap();
+    assert_eq!(list["sessionForkSupported"], true);
 }
 
 #[tokio::test]

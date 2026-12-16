@@ -478,7 +478,7 @@ export class AgentDeckSessionPageElement extends GemElement {
             .elicitations=${runtime.elicitations ?? []}
             ?pending=${pending}
             status=${getAgentStatusText(session.agent)}
-            ?forkable=${session.agent === 'claude-acp'}
+            ?forkable=${sessionsStore.sessionForkSupported && session.agent === agentdeckStore.settings.agent}
             sendable
             @preview=${this.#previewAttachment}
             @send-to=${this.#onSendTo}
