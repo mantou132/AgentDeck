@@ -1,4 +1,5 @@
 ---
+
 name: widget
 description: Embed a lightweight interactive inline widget (calculator, configurator, sliders, filterable table, checklist, quiz, or clickable options / 小组件 / 交互卡片). Not for full apps (app), plain charts (chart), maps (map), or project pages (preview).
 ---

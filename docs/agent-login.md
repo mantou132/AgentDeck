@@ -12,13 +12,13 @@ When an agent returns an ACP `AuthRequired` error, the app shows a **Sign in** a
 
 How each method behaves:
 
-| Method | What the app does |
-| --- | --- |
-| API key | Opens a password field. The key travels over the encrypted relay and is passed to the agent only for authentication. |
-| Device code | Shows the code with a **Copy** button, an **Open Browser** button for the verification URL, and a **Cancel** button. |
-| Browser URL | Opens the sign-in page directly in your phone's browser. |
+| Method                 | What the app does                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API key                | Opens a password field. The key travels over the encrypted relay and is passed to the agent only for authentication.                                                                             |
+| Device code            | Shows the code with a **Copy** button, an **Open Browser** button for the verification URL, and a **Cancel** button.                                                                             |
+| Browser URL            | Opens the sign-in page directly in your phone's browser.                                                                                                                                         |
 | Local browser callback | Opens the sign-in page on the computer through `browser4agent` and switches to a live view of that browser tab so you can complete sign-in; the tab closes automatically when the flow finishes. |
-| CLI command | Shows `agentdeckd agent login <agent>` with a **Copy** button to run on the computer when sign-in cannot be driven remotely. |
+| CLI command            | Shows `agentdeckd agent login <agent>` with a **Copy** button to run on the computer when sign-in cannot be driven remotely.                                                                     |
 
 The live browser view requires [`browser4agent`](https://github.com/mantou132/browser4agent) to be installed, configured, and reachable from the daemon host, and requires the host to allow the `desktop` / `live-screen` feature (not restricted by `--features`, such as `--features basic`). Get the [latest release](https://github.com/mantou132/browser4agent/releases/latest); see the [cloud setup guide](cloud-setup.md#3-install-and-configure-browser4agent-b4a) for a Linux example. It shares only the sign-in browser tab, not the host's entire desktop. If `browser4agent` is unavailable or `desktop` is restricted, localhost-callback flows fall back to the CLI command prompt. Device-code and non-localhost sign-in links do not need `browser4agent` and open on your phone instead.
 
@@ -60,23 +60,23 @@ Three agents need handling beyond the generic rules:
 
 Use the exact agent ID with `agentdeckd agent login`, `logout`, and `open`:
 
-| Agent | ID | Typical remote sign-in | Notes |
-| --- | --- | --- | --- |
-| Free | `free` | None required | Uses isolated managed OpenCode free models. |
-| Claude Code | `claude-acp` | Phone browser | Supports `login`, `logout`, and `open` (`--cli`). |
-| Codex | `codex-acp` | Host browser (`browser4agent`) | Uses a localhost OAuth callback; falls back to CLI without `browser4agent`. |
-| GitHub Copilot | `github-copilot-cli` | Phone browser / Device code | — |
-| Cursor | `cursor` | Phone browser | Uses `cursor-agent login` / `logout` fallback. |
-| Google Antigravity | `antigravity-acp` | Host browser (`browser4agent`) | Uses a localhost OAuth callback; ACP-only (`open` unsupported). |
-| OpenCode | `opencode` | Phone browser / Device code | Surfaces `AuthRequired` when no provider is signed in and signs in to the `opencode` provider via device code; run `agentdeckd agent login opencode` on the computer to add other providers. |
-| Qwen Code | `qwen-code` | Computer CLI | If `agentdeckd agent login qwen-code` fails, run `agentdeckd agent open qwen-code` and use `/auth` inside the CLI. |
-| Kimi Code | `kimi-code` | Phone browser | May continue reporting `AuthRequired` if the account has no active subscription. |
-| Junie | `junie` | Host browser (`browser4agent`) | Terminal auth replaces `--acp=true` with `--acp=false`. |
-| Grok Build | `grok-build` | Computer CLI | Its browser launch is not intercepted remotely; `logout` is unsupported. |
-| CodeBuddy Code | `codebuddy-code` | Phone browser | — |
-| Qoder CLI | `qoder` | Phone browser | `logout` is unsupported. |
-| Pi | `pi-acp` | Computer CLI | Note the ID is `pi-acp` (not `pi`); configure credentials on the computer if it does not report `AuthRequired`. |
-| DeepSeek Harness | `dsh` | Phone (API key) | Built in via npx (Node.js ≥ 22.15); the first start downloads its dsh runtime. Reuses keys saved in the dsh Web UI; DeepSeek Account login is not available remotely. |
+| Agent              | ID                   | Typical remote sign-in         | Notes                                                                                                                                                                                        |
+| ------------------ | -------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Free               | `free`               | None required                  | Uses isolated managed OpenCode free models.                                                                                                                                                  |
+| Claude Code        | `claude-acp`         | Phone browser                  | Supports `login`, `logout`, and `open` (`--cli`).                                                                                                                                            |
+| Codex              | `codex-acp`          | Host browser (`browser4agent`) | Uses a localhost OAuth callback; falls back to CLI without `browser4agent`.                                                                                                                  |
+| GitHub Copilot     | `github-copilot-cli` | Phone browser / Device code    | —                                                                                                                                                                                            |
+| Cursor             | `cursor`             | Phone browser                  | Uses `cursor-agent login` / `logout` fallback.                                                                                                                                               |
+| Google Antigravity | `antigravity-acp`    | Host browser (`browser4agent`) | Uses a localhost OAuth callback; ACP-only (`open` unsupported).                                                                                                                              |
+| OpenCode           | `opencode`           | Phone browser / Device code    | Surfaces `AuthRequired` when no provider is signed in and signs in to the `opencode` provider via device code; run `agentdeckd agent login opencode` on the computer to add other providers. |
+| Qwen Code          | `qwen-code`          | Computer CLI                   | If `agentdeckd agent login qwen-code` fails, run `agentdeckd agent open qwen-code` and use `/auth` inside the CLI.                                                                           |
+| Kimi Code          | `kimi-code`          | Phone browser                  | May continue reporting `AuthRequired` if the account has no active subscription.                                                                                                             |
+| Junie              | `junie`              | Host browser (`browser4agent`) | Terminal auth replaces `--acp=true` with `--acp=false`.                                                                                                                                      |
+| Grok Build         | `grok-build`         | Computer CLI                   | Its browser launch is not intercepted remotely; `logout` is unsupported.                                                                                                                     |
+| CodeBuddy Code     | `codebuddy-code`     | Phone browser                  | —                                                                                                                                                                                            |
+| Qoder CLI          | `qoder`              | Phone browser                  | `logout` is unsupported.                                                                                                                                                                     |
+| Pi                 | `pi-acp`             | Computer CLI                   | Note the ID is `pi-acp` (not `pi`); configure credentials on the computer if it does not report `AuthRequired`.                                                                              |
+| DeepSeek Harness   | `dsh`                | Phone (API key)                | Built in via npx (Node.js ≥ 22.15); the first start downloads its dsh runtime. Reuses keys saved in the dsh Web UI; DeepSeek Account login is not available remotely.                        |
 
 Custom agents added via `agentdeckd agent add` and any other ACP registry agents follow the same generic rules (including `_meta["api-key"]` prompts when advertised).
 

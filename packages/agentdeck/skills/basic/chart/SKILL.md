@@ -1,4 +1,5 @@
 ---
+
 name: chart
 description: Plot data charts (图表), draw diagrams (flowchart, sequence, state, class, ER, architecture / 流程图 / 架构图), or render math formulas directly in the reply instead of images, HTML files, or ASCII art.
 ---

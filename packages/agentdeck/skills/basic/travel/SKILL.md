@@ -1,4 +1,5 @@
 ---
+
 name: travel
 description: Plan or update a trip, holiday, road trip, or day out (旅游 / 行程 / 自驾 / 攻略) — route, sights, lodging, meals, charging/fuel stops, packing, and budget.
 ---
@@ -28,7 +29,7 @@ At the start of a session, if the user refers to a trip that has a folder, read 
    - Roads and transit regulations: drive times between stops, mountain passes, seasonal closures, chains or snow tyres, tolls, traffic restrictions (licence-plate rules in Chinese cities, low-emission zones in Europe), driving side (left-hand driving in UK, Japan, Australia, Thailand, etc.), and driving permit rules (IDP or certified translation for rental cars).
    - Cross-border readiness (for international trips): passport validity (≥6 months), visa / eVisa / visa-free rules, local eSIM / roaming, and payment customs (credit card chip/PIN, Apple Pay, transit IC cards like Suica, or cash requirements).
    - Lodging and food prices in each area, from booking and review sites.
-   When a fact can't be confirmed, mark it in the plan instead of guessing.
+     When a fact can't be confirmed, mark it in the plan instead of guessing.
 3. **Plan**: write `plan.md` and present it. Show the whole trip first (days, route, total cost vs budget), then the days.
 4. **Adjust**: the user changes things; update the plan, costs and notes, and only show what changed.
 5. **On the road**: when the user writes during the trip, read the plan, work out where they are in it, and answer for now: the next stop, where to eat nearby, the next fuel stop, what to do if it rains. Re-plan the remaining days when they fall behind.

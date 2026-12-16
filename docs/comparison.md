@@ -12,40 +12,40 @@ Updated in November 2026. Information on Happy and Paseo is gathered from their 
 
 ## Overview
 
-| Dimension | AgentDeck | Happy | Paseo |
-| :--- | :--- | :--- | :--- |
-| **Integration Method** | Headless ACP (Agent Client Protocol) driver via daemon | Wraps native CLI (`happy claude` / `happy codex`) in terminal; desktop includes standalone runtime | Daemon manages agent processes, wraps official CLIs, and natively supports ACP |
-| **Background Persistence** | `agentdeckd` runs on boot as a service; no open terminal required | Relies on active processes running inside a terminal session | Daemon launches alongside desktop client, or runs headless / Docker |
-| **Supported Agents** | Any ACP-compliant agent (Claude Code, Codex, Cursor, Copilot, Antigravity, OpenCode, Qwen Code, Kimi, etc.), plus a built-in Free agent | Claude, Codex, Grok; Gemini via Antigravity; OpenCode and ACP agents via harness | Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, etc., and ACP agents |
-| **Clients** | iOS, Android, Browser extension (maintenance mode), Web live preview | iOS, Android, Web, Desktop (macOS / Windows / Linux) | iOS, Android, Web, Desktop (Electron), CLI, TypeScript SDK |
-| **Remote Connectivity** | End-to-end encrypted (E2EE) Relay server (self-hostable) | E2EE via `happy-server` (self-hostable) | Optional E2EE relay, direct connection, or Tailscale / VPN |
-| **Pairing** | QR code scan carrying Pairing ID; encryption keys derived locally | Not specified | Device pairing |
-| **Authentication** | No account required; zero tracking / telemetry | Not specified | No mandatory account; no telemetry |
-| **Tech Stack** | Tauri 2 + Gem framework (TypeScript), Rust daemon | Expo (React Native), TypeScript CLI / server | Expo + Electron, TypeScript daemon |
-| **License** | MIT | MIT | Apache-2.0 |
+| Dimension                  | AgentDeck                                                                                                                               | Happy                                                                                              | Paseo                                                                          |
+| :------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| **Integration Method**     | Headless ACP (Agent Client Protocol) driver via daemon                                                                                  | Wraps native CLI (`happy claude` / `happy codex`) in terminal; desktop includes standalone runtime | Daemon manages agent processes, wraps official CLIs, and natively supports ACP |
+| **Background Persistence** | `agentdeckd` runs on boot as a service; no open terminal required                                                                       | Relies on active processes running inside a terminal session                                       | Daemon launches alongside desktop client, or runs headless / Docker            |
+| **Supported Agents**       | Any ACP-compliant agent (Claude Code, Codex, Cursor, Copilot, Antigravity, OpenCode, Qwen Code, Kimi, etc.), plus a built-in Free agent | Claude, Codex, Grok; Gemini via Antigravity; OpenCode and ACP agents via harness                   | Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, etc., and ACP agents   |
+| **Clients**                | iOS, Android, Browser extension (maintenance mode), Web live preview                                                                    | iOS, Android, Web, Desktop (macOS / Windows / Linux)                                               | iOS, Android, Web, Desktop (Electron), CLI, TypeScript SDK                     |
+| **Remote Connectivity**    | End-to-end encrypted (E2EE) Relay server (self-hostable)                                                                                | E2EE via `happy-server` (self-hostable)                                                            | Optional E2EE relay, direct connection, or Tailscale / VPN                     |
+| **Pairing**                | QR code scan carrying Pairing ID; encryption keys derived locally                                                                       | Not specified                                                                                      | Device pairing                                                                 |
+| **Authentication**         | No account required; zero tracking / telemetry                                                                                          | Not specified                                                                                      | No mandatory account; no telemetry                                             |
+| **Tech Stack**             | Tauri 2 + Gem framework (TypeScript), Rust daemon                                                                                       | Expo (React Native), TypeScript CLI / server                                                       | Expo + Electron, TypeScript daemon                                             |
+| **License**                | MIT                                                                                                                                     | MIT                                                                                                | Apache-2.0                                                                     |
 
 ---
 
 ## Feature Comparison
 
-| Feature | AgentDeck | Happy | Paseo |
-| :--- | :--- | :--- | :--- |
-| **Start new session from mobile** | ✅ Yes | Not specified | ✅ Yes |
-| **Terminal & mobile session handoff** | ❌ No | ✅ Yes (Core feature) | Not specified |
-| **Push notifications on completion** | ✅ Yes (FCM notifications) | ✅ Yes | Not specified |
-| **Mobile permission approvals** | ✅ Yes (Permission requests & user input questions) | Not specified | Not specified |
-| **Voice chat & spoken summaries** | ✅ Yes (Push-to-talk + synthesized summary comments) | Not specified | ✅ Yes (Local model dictation & voice chat) |
-| **File browsing / Git diff / history** | ✅ Yes | Not specified | ✅ Yes (Git panel with common operations) |
-| **HTML & chart previews** | ✅ Yes (`agentdeck-preview`, ECharts, widgets) | Not specified | Built-in browser |
-| **Live simulator / browser screen streaming** | ✅ Yes (iOS Simulator, Android Emulator, browser tabs via `agentdeck-screen`) | Not specified | Not specified |
-| **Scheduled autonomous tasks** | ✅ Yes (Built-in scheduler with timezone support `agentdeck-task`) | Not specified | Not specified |
-| **Subagent sessions & delegation** | ✅ Yes (Supports ACP Subagent Sessions / `unstable_subagents`) | ✅ Yes (Subagents can use different models) | ✅ Yes (Via MCP and skills) |
-| **Git worktree & session branching** | ✅ Yes (Worktree detection in session list & session fork) | Not specified | ✅ Yes (Full worktree management) |
-| **Integrated terminal / code editor** | ❌ No | Not specified | ✅ Yes (Split terminal and editor) |
-| **Multi-user collaboration** | ❌ No | ✅ Yes (Invite users into session) | Not specified |
-| **Prevent computer sleep** | ✅ Yes (Configurable: `always`, `active`, `plugged`, `never`) | Not specified | Not specified |
-| **Out-of-the-box free agent** | ✅ Yes (Built-in `free` agent using OpenCode runtime) | Not specified | Not specified |
-| **Plugins / Extensions** | ❌ No (Uses MCP & dynamic skill mounting) | Not specified | ✅ Yes |
+| Feature                                       | AgentDeck                                                                     | Happy                                       | Paseo                                       |
+| :-------------------------------------------- | :---------------------------------------------------------------------------- | :------------------------------------------ | :------------------------------------------ |
+| **Start new session from mobile**             | ✅ Yes                                                                        | Not specified                               | ✅ Yes                                      |
+| **Terminal & mobile session handoff**         | ❌ No                                                                         | ✅ Yes (Core feature)                       | Not specified                               |
+| **Push notifications on completion**          | ✅ Yes (FCM notifications)                                                    | ✅ Yes                                      | Not specified                               |
+| **Mobile permission approvals**               | ✅ Yes (Permission requests & user input questions)                           | Not specified                               | Not specified                               |
+| **Voice chat & spoken summaries**             | ✅ Yes (Push-to-talk + synthesized summary comments)                          | Not specified                               | ✅ Yes (Local model dictation & voice chat) |
+| **File browsing / Git diff / history**        | ✅ Yes                                                                        | Not specified                               | ✅ Yes (Git panel with common operations)   |
+| **HTML & chart previews**                     | ✅ Yes (`agentdeck-preview`, ECharts, widgets)                                | Not specified                               | Built-in browser                            |
+| **Live simulator / browser screen streaming** | ✅ Yes (iOS Simulator, Android Emulator, browser tabs via `agentdeck-screen`) | Not specified                               | Not specified                               |
+| **Scheduled autonomous tasks**                | ✅ Yes (Built-in scheduler with timezone support `agentdeck-task`)            | Not specified                               | Not specified                               |
+| **Subagent sessions & delegation**            | ✅ Yes (Supports ACP Subagent Sessions / `unstable_subagents`)                | ✅ Yes (Subagents can use different models) | ✅ Yes (Via MCP and skills)                 |
+| **Git worktree & session branching**          | ✅ Yes (Worktree detection in session list & session fork)                    | Not specified                               | ✅ Yes (Full worktree management)           |
+| **Integrated terminal / code editor**         | ❌ No                                                                         | Not specified                               | ✅ Yes (Split terminal and editor)          |
+| **Multi-user collaboration**                  | ❌ No                                                                         | ✅ Yes (Invite users into session)          | Not specified                               |
+| **Prevent computer sleep**                    | ✅ Yes (Configurable: `always`, `active`, `plugged`, `never`)                 | Not specified                               | Not specified                               |
+| **Out-of-the-box free agent**                 | ✅ Yes (Built-in `free` agent using OpenCode runtime)                         | Not specified                               | Not specified                               |
+| **Plugins / Extensions**                      | ❌ No (Uses MCP & dynamic skill mounting)                                     | Not specified                               | ✅ Yes                                      |
 
 ---
 
@@ -69,11 +69,11 @@ Updated in November 2026. Information on Happy and Paseo is gathered from their 
 
 ## Integrating Custom Agents
 
-| Project | Integration Method |
-| :--- | :--- |
+| Project       | Integration Method                                                                                                                                                                                                     |
+| :------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **AgentDeck** | Define custom agents with `agentdeckd agent add` (stored in `custom_agents.json` as `{ id, name?, command?, args? }`). The agent must implement ACP; changes are read when the agent starts, without a daemon restart. |
-| **Happy** | Connects as an ACP harness. |
-| **Paseo** | Natively supports ACP, or through plugins (`paseo plugin add`) as providers. |
+| **Happy**     | Connects as an ACP harness.                                                                                                                                                                                            |
+| **Paseo**     | Natively supports ACP, or through plugins (`paseo plugin add`) as providers.                                                                                                                                           |
 
 All three tools treat ACP as the universal interface for modern AI agents. Implementing ACP on an agent allows it to be used across all three environments.
 

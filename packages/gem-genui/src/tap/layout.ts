@@ -11,7 +11,7 @@ import {
 } from '@mantou/gem';
 
 const cardStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: block;
     margin: 0.7rem 0;
     padding: 1rem;
@@ -46,7 +46,7 @@ export class GenCardElement extends GemElement {
 }
 
 const stackStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: grid;
     gap: var(--gen-gap, 0.75rem);
   }
@@ -70,7 +70,7 @@ export class GenStackElement extends GemElement {
 }
 
 const rowStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -107,7 +107,7 @@ export class GenRowElement extends GemElement {
 }
 
 const gridStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
     gap: var(--gen-gap, 0.75rem);
@@ -148,7 +148,7 @@ const spacerStyle = css`
 export class GenSpacerElement extends GemElement {}
 
 const statStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: grid;
     gap: 0.15rem;
   }
@@ -192,7 +192,7 @@ export class GenStatElement extends GemElement {
 }
 
 const listStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: block;
     margin: 0.7rem 0;
     border: var(--default-border-width, 1px) solid var(--color-border, rgba(127, 127, 127, 0.2));
@@ -200,7 +200,7 @@ const listStyle = css`
     background: var(--color-bg-light, rgba(127, 127, 127, 0.06));
     overflow: hidden;
   }
-  ::slotted(*) {
+  ::slotted(:where(:not([hidden]))) {
     display: flex;
     align-items: center;
     gap: 0.5rem 0.75rem;

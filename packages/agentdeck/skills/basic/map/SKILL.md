@@ -1,4 +1,5 @@
 ---
+
 name: map
 description: Display places, addresses, routes, or trips on an interactive map (地图 / 路线 / 导航) instead of map links, images, or HTML files.
 ---

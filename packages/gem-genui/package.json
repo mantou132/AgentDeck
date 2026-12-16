@@ -1,6 +1,6 @@
 {
   "name": "@mantou/gem-genui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Streaming Generative UI runtime and Tap UI element adapters built on Gem custom elements — zero <script>, zero sandbox.",
   "type": "module",
   "main": "./src/index.ts",

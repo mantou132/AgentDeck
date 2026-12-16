@@ -38,9 +38,7 @@ interface SealedPayload {
 }
 
 type Envelope =
-  | { t: 'present'; from: string }
-  | { t: 'join'; from: string }
-  | { t: 'data'; from: string; data: unknown };
+  { t: 'present'; from: string } | { t: 'join'; from: string } | { t: 'data'; from: string; data: unknown };
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))

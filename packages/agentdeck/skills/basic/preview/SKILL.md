@@ -1,4 +1,5 @@
 ---
+
 name: preview
 description: Open a static HTML page, prototype, report, slides, or front-end build output (e.g. dist/index.html) you created or updated for the user to inspect.
 ---
@@ -18,7 +19,7 @@ The user reads your replies in the AgentDeck app, usually on a phone away from t
 - The body is one line: the absolute path of the entry HTML file on this machine. Relative paths are not resolved.
 - The directory containing the entry file is the site root: relative URLs and root-absolute URLs (`/assets/app.js`) both resolve inside it, so point at a build's own `index.html`, not a file above it.
 - A URL ending in `/` loads that directory's `index.html`.
-- Add `edge-to-edge` or `headerless` after the language (```` ```agentdeck-preview edge-to-edge ````) to open the page edge to edge; see below.
+- Add `edge-to-edge` or `headerless` after the language (` ```agentdeck-preview edge-to-edge `) to open the page edge to edge; see below.
 
 ## Rules
 

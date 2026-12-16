@@ -4,16 +4,16 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docker/playground/**'
-      - '.github/workflows/docker-playground.yml'
+      - "docker/playground/**"
+      - ".github/workflows/docker-playground.yml"
     tags:
-      - 'v*'
+      - "v*"
   workflow_dispatch:
     inputs:
       agentdeckd_version:
-        description: 'agentdeckd npm version to install for non-tag runs (default: latest)'
+        description: "agentdeckd npm version to install for non-tag runs (default: latest)"
         required: false
-        default: 'latest'
+        default: "latest"
 
 permissions:
   contents: read

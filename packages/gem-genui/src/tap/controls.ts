@@ -57,7 +57,7 @@ function readChildOptions(host: Element): ParsedOption[] {
 }
 
 const blockStyle = css`
-  :host {
+  :host(:where(:not([hidden]))) {
     display: block;
     width: 100%;
   }

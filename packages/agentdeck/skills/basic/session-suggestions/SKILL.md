@@ -1,4 +1,5 @@
 ---
+
 name: session-suggestions
 description: Suggest a follow-up or independent task (unrelated bug, parallel work, or fresh project) the user can launch in a new session.
 ---

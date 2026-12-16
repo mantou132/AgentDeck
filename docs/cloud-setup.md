@@ -8,11 +8,11 @@ This guide provides setup and configuration recipes for running **AgentDeck Daem
 
 Choose the setup that best matches your target environment:
 
-| Scenario | Target Audience | Isolation Level | Complexity | Key Highlights |
-| :--- | :--- | :--- | :--- | :--- |
-| **Scenario 1: Bare-Metal VPS (Direct Host)** | Individual developer running on a dedicated cloud VPS (Hetzner, DigitalOcean, etc.) | Host-level (Single tenant) | ⭐ (Minimal) | Zero virtualization overhead; managed directly via systemd and native CLI. |
-| **Scenario 2: Single-User Docker Container** | Individual developer who prefers a clean, containerized setup without polluting host packages | Container-level (Standard Docker) | ⭐⭐ (Moderate) | Clean reproducibility; all development runtimes and browser pre-packaged in one image. |
-| **Scenario 3: Multi-Tenant Secure Sandbox & On-Demand Playground** | Teams, SaaS workspaces, or public on-demand demo playgrounds | **Micro-sandbox (gVisor `runsc` + network/disk isolation)** | ⭐⭐⭐ (Production) | User-space kernel isolation; host/sibling/LAN firewall; read-only rootfs & disk/cgroup quotas; on-demand TTL cleanup or 10ms pause/wake. |
+| Scenario                                                           | Target Audience                                                                               | Isolation Level                                             | Complexity          | Key Highlights                                                                                                                           |
+| :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------------- | :---------------------------------------------------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| **Scenario 1: Bare-Metal VPS (Direct Host)**                       | Individual developer running on a dedicated cloud VPS (Hetzner, DigitalOcean, etc.)           | Host-level (Single tenant)                                  | ⭐ (Minimal)        | Zero virtualization overhead; managed directly via systemd and native CLI.                                                               |
+| **Scenario 2: Single-User Docker Container**                       | Individual developer who prefers a clean, containerized setup without polluting host packages | Container-level (Standard Docker)                           | ⭐⭐ (Moderate)     | Clean reproducibility; all development runtimes and browser pre-packaged in one image.                                                   |
+| **Scenario 3: Multi-Tenant Secure Sandbox & On-Demand Playground** | Teams, SaaS workspaces, or public on-demand demo playgrounds                                  | **Micro-sandbox (gVisor `runsc` + network/disk isolation)** | ⭐⭐⭐ (Production) | User-space kernel isolation; host/sibling/LAN firewall; read-only rootfs & disk/cgroup quotas; on-demand TTL cleanup or 10ms pause/wake. |
 
 ---
 
@@ -21,6 +21,7 @@ Choose the setup that best matches your target environment:
 Recommended for personal users who own a dedicated Linux VPS and want their agent and browser running 24/7.
 
 ### 1. Install and Start `agentdeckd`
+
 ```bash
 # 1. Install agentdeckd globally
 npm install -g agentdeckd
@@ -39,6 +40,7 @@ agentdeckd pair
 Scan the terminal pairing QR code with your mobile AgentDeck app to complete pairing.
 
 ### 2. Install Headless Chromium and Xvfb Virtual Framebuffer
+
 ```bash
 sudo apt-get update && sudo apt-get install -y \
     xvfb chromium-browser fonts-noto-cjk fonts-wqy-zenhei curl unzip
@@ -46,6 +48,7 @@ sudo apt-get update && sudo apt-get install -y \
 > **Note**: Installing CJK fonts prevents square-box glyph fallback when rendering Asian characters in screenshots and live stream.
 
 ### 3. Install and Configure `browser4agent` (b4a)
+
 ```bash
 # Install CLI / Native Host (x86_64; use aarch64-unknown-linux-gnu for arm64)
 sudo curl -fsSL https://github.com/mantou132/browser4agent/releases/latest/download/browser4agent-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin/
@@ -59,7 +62,9 @@ unzip /tmp/ext.zip -d ~/.config/browser4agent-ext && rm /tmp/ext.zip
 ```
 
 ### 4. Create Background Browser Service (`agentdeck-browser.service`)
+
 Create `/etc/systemd/system/agentdeck-browser.service`:
+
 ```ini
 [Unit]
 Description=Persistent Headless Chromium under Xvfb
@@ -86,6 +91,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 Enable and start the service:
+
 ```bash
 sudo systemctl enable --now agentdeck-browser.service
 ```
@@ -121,6 +127,7 @@ When hosting environments for multiple independent users or a public on-demand p
 The isolation goal is: **a compromised container must not be able to escape to the host, reach host/LAN/cloud-metadata services, talk to sibling containers, or exhaust host CPU/RAM/disk/bandwidth.**
 
 This architecture combines:
+
 - **gVisor (`runsc`)** user-space kernel (intercepts syscalls to prevent host kernel exploits)
 - **Isolated Docker bridge (`enable_icc=false`) + `INPUT` / `DOCKER-USER` firewall** (blocks host, sibling containers, LAN, and cloud metadata)
 - **Read-only rootfs + disk/log/cgroup quotas** (prevents disk-fill and fork-bomb DoS)
@@ -165,8 +172,10 @@ flowchart TD
 `runsc` isolates the kernel (using `systrap`, which works on standard cloud VPS instances without nested virtualization), **but it does not isolate networking**. Without explicit firewall rules, a container can still connect to the host via the Docker bridge gateway, hit host services on the host's public IP, scan sibling containers, or reach cloud metadata (`169.254.169.254`).
 
 Prepare the host once:
+
 1. **Install gVisor (`runsc`)**: download `gvisor.tar.zstd` from `https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)/` into `/usr/local/bin` (or install via gVisor's APT repo), then run `sudo runsc install && sudo systemctl restart docker`.
 2. **Create an isolated bridge network** with inter-container communication disabled:
+
    ```bash
    docker network create --driver bridge --subnet 172.30.0.0/16 --gateway 172.30.0.1 \
      -o com.docker.network.bridge.name=br-tenants \
@@ -187,10 +196,12 @@ Prepare the host once:
 A plain `-v /data/tenants/user:/workspace` bind mount has **no capacity limit** — one `fallocate` command or runaway log loop inside a container can fill the host disk and crash the host and all sibling containers.
 
 Always enforce three layers:
+
 1. **Immutable root filesystem**: pass `--read-only` to `docker run`.
 2. **Bounded container logs**: pass `--log-opt max-size=10m --log-opt max-file=3`.
 3. **Bounded writable mounts**:
    - **Recommended for both multi-tenant workspaces and browser-enabled playgrounds**: use either an XFS filesystem with `pquota` (`xfs_quota`), or a fixed-size sparse `ext4` loopback image per tenant (keep only `/tmp` on `tmpfs`). This gives gigabytes of isolated disk without consuming container/host RAM:
+
      ```bash
      # Example: create a 4GB hard-capped ext4 volume for one tenant / playground
      USER_DIR="/data/tenants/${USER_ID}"
@@ -201,6 +212,7 @@ Always enforce three layers:
      mkdir -p "${USER_DIR}/mnt/home" "${USER_DIR}/mnt/workspace"
      sudo chown -R 1000:1000 "${USER_DIR}/mnt"
      ```
+
      > **Important**: `agentdeckd` stores its config, logs, skills, and downloaded agent binaries (such as `opencode` for the built-in `free` agent) under `$HOME/.local/share/agentdeck`. Keep `exec` enabled on `/home/sandbox` (do not add `noexec`) so managed agents can run.
    - **RAM-only `tmpfs` (lightweight, short-lived code-only demos only)**: mounting `/workspace` and `/home/sandbox` as `--tmpfs` avoids touching host disk, but every file (including Chromium profiles and agent binaries) counts against container RAM and Swap — avoid it on memory-constrained hosts or when `ENABLE_BROWSER=1`.
    - Optional IO throttling: add `--device-write-bps /dev/sda:20mb` (adjust device name) if running heavy disk workloads.
@@ -208,6 +220,7 @@ Always enforce three layers:
 ### 3. Hardened Tenant Launch Templates
 
 #### Option A: Ephemeral Playground / On-Demand Sandbox
+
 Run `ghcr.io/mantou132/agentdeck-playground:latest` with `--runtime=runsc`, `--network=tenant-net`, read-only rootfs, and size-limited `tmpfs` mounts (nothing touches host disk; recreating the container wipes all state):
 
 ```bash
@@ -238,6 +251,7 @@ docker run -d \
 Set `ENABLE_BROWSER=0` and lower `--memory=1536m` / `--pids-limit=256` for lightweight code-only sandboxes. See [`docker/playground/README.md`](https://github.com/mantou132/AgentDeck/blob/main/docker/playground/README.md) for all environment variables.
 
 #### Option B: Persistent Multi-Tenant Workspace
+
 Mount the tenant's quota-enforced volume (from Step 2) containing `workspace/` and `home/`:
 
 ```bash
@@ -276,12 +290,15 @@ docker run -d \
 ### 4. Lifecycle, Anti-Abuse & Public Playground Rules
 
 #### 4.1 Trust Model & Isolation Boundaries
+
 - **One Pairing ID = one shared host**: All devices connected to the same Pairing ID share the same filesystem and all sessions.
 - **Never expose a review/private container publicly**: Keep App Store / Google Play review environments on their own private container and Pairing ID so public users cannot alter sample workspaces or leave unwanted content.
 - **Never put owner API keys into public sandboxes**: Use the built-in `free` agent, or route model calls through a host/external proxy that issues short-lived, rate-limited per-sandbox tokens.
 
 #### 4.2 On-Demand Coordinator Requirements (Public Playground)
+
 A lightweight HTTP coordinator sitting in front of `docker run` should enforce:
+
 1. **Per-user ephemeral container**: Generate a fresh `adk1_` Pairing ID on request and return its QR code / `agentdeck://connect?pairingId=...` deep link (avoid sharing one container across strangers unless explicitly labeled as a shared public board that resets on a cron schedule).
 2. **Global concurrency cap**: Reject new requests once active `sandbox-*` containers reach your RAM ceiling (e.g. `(host_ram_gb - 2) / per_sandbox_ram_gb`).
 3. **Entry rate limiting**: Apply per-IP rate limits and a lightweight bot challenge (e.g. Cloudflare Turnstile) before spawning a container.
@@ -293,15 +310,19 @@ For persistent paid/team tenants rather than ephemeral demos:
 
 1. **Idle Freeze (10ms pause via cgroups)**:
    When an instance has been idle for 30 minutes without RPC traffic:
+
    ```bash
    docker pause tenant-user_1001
    ```
+
    CPU usage immediately drops to 0%, preserving all memory state.
 2. **Instant Message Wake-Up (5–10ms unpause)**:
    When the Relay server receives a new request from the user's phone for an inactive host, it triggers the host coordinator:
+
    ```bash
    docker unpause tenant-user_1001
    ```
+
    `agentdeckd` instantly reconnects to Relay, providing an imperceptible wake-up experience on mobile.
 3. **Deep Cold Storage (Memory Reclamation)**:
    For containers paused for over 6 hours, run `docker stop` to release physical RAM; cold restart via `docker start` takes under 2 seconds.
@@ -313,17 +334,21 @@ For persistent paid/team tenants rather than ephemeral demos:
 Regardless of which scenario you deploy, the interaction experience on your mobile phone is uniform:
 
 ### 1. Headless Web Login via QR Code
-* When an agent navigates to a login-protected site, the QR code renders in the headless Chromium memory buffer;
-* The agent invokes `browser4agent --tool screenshot_tab` and outputs a Markdown image:
+
+- When an agent navigates to a login-protected site, the QR code renders in the headless Chromium memory buffer;
+- The agent invokes `browser4agent --tool screenshot_tab` and outputs a Markdown image:
+
   ```markdown
   Please scan this QR code on your phone to log in:
   ![Login QR Code](/tmp/login-qr.png)
   ```
-* The user long-presses or scans the image directly on mobile;
-* Session cookies and storage persist permanently in the mounted Chrome profile.
+- The user long-presses or scans the image directly on mobile;
+- Session cookies and storage persist permanently in the mounted Chrome profile.
 
 ### 2. Live Screen Streaming to Mobile
+
 The agent outputs a screen block to stream real-time browser views to the phone:
+
 ````markdown
 ```agentdeck-screen
 browser:<tabId>
@@ -332,4 +357,5 @@ browser:<tabId>
 The mobile app renders a screen card. Tapping it opens **Live View**, where `agentdeckd` streams JPEG frames captured from local `http://127.0.0.1:39271/mcp` over Relay ephemeral frames.
 
 ### 3. Workspace Instructions
+
 Place an `AGENTS.md` file in the root of your workspace to instruct agents on browser usage — see [`docker/playground/AGENTS.md`](https://github.com/mantou132/AgentDeck/blob/main/docker/playground/AGENTS.md) for the default template bundled in the playground image.

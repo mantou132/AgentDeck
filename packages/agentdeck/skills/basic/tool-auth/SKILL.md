@@ -1,4 +1,5 @@
 ---
+
 name: tool-auth
 description: Let the user remotely sign in or grant OAuth scopes from their phone when a CLI, plugin, or MCP server fails due to missing/expired auth or insufficient scopes (e.g. gh, gcloud, az, aws, npm).
 ---

@@ -191,9 +191,7 @@ export type ElicitationRequest = {
 export type ElicitationValue = string | number | boolean | string[];
 
 export type ElicitationResponse =
-  | { action: 'accept'; content: Record<string, ElicitationValue> }
-  | { action: 'decline' }
-  | { action: 'cancel' };
+  { action: 'accept'; content: Record<string, ElicitationValue> } | { action: 'decline' } | { action: 'cancel' };
 
 /** Without `optionId` the tool call is cancelled. */
 export type PermissionResponse = { optionId?: string };
@@ -209,8 +207,7 @@ export type CreatedSession = Omit<CreatedSessionWire, 'modes' | 'configOptions'>
 };
 
 export type PanelContext =
-  | { surface: 'devtools' | 'side_panel'; tabId?: number; url?: string }
-  | { surface: 'remote_app' };
+  { surface: 'devtools' | 'side_panel'; tabId?: number; url?: string } | { surface: 'remote_app' };
 
 export const REMOTE_APP_PANEL_CONTEXT: PanelContext = { surface: 'remote_app' };
 

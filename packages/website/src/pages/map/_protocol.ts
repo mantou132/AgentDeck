@@ -36,6 +36,4 @@ export type ResolvedPlace = {
 };
 
 export type MapFrameMessage =
-  | { type: 'ready' }
-  | { type: 'loaded'; resolved?: ResolvedPlace[] }
-  | { type: 'error'; message: string };
+  { type: 'ready' } | { type: 'loaded'; resolved?: ResolvedPlace[] } | { type: 'error'; message: string };

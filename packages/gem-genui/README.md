@@ -52,12 +52,12 @@ You can also pass raw streaming HTML strings via the `source` attribute (`<gen-s
 
 ## Subpath Exports
 
-| Entry | Contents |
-| --- | --- |
-| `@mantou/gem-genui` | Full bundle: `core` + `tap` + `prompt` |
-| `@mantou/gem-genui/core` | `<gen-surface>`, `<gen-var>`, `GenRuntime`, `evaluateExpr`, `interpolate`, `patchChildren`, `stripIncompleteTail` (UI-library agnostic) |
-| `@mantou/gem-genui/tap` | Layout containers (`<gen-card>`, `<gen-stack>`, `<gen-row>`, `<gen-grid>`, `<gen-spacer>`, `<gen-list>`, `<gen-stat>`) + HTML-friendly Tap UI adapters (`<gen-segmented>`, `<gen-select>`, `<gen-radio-group>`, `<gen-checkbox-group>`) + Tap UI primitives |
-| `@mantou/gem-genui/prompt` | `GENUI_ELEMENTS` (generated via `gem-analyzer`), `fromElementDetails()`, and `generateGenUIPrompt()` for LLM system prompts |
+| Entry                      | Contents                                                                                                                                                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@mantou/gem-genui`        | Full bundle: `core` + `tap` + `prompt`                                                                                                                                                                                                                      |
+| `@mantou/gem-genui/core`   | `<gen-surface>`, `<gen-var>`, `GenRuntime`, `evaluateExpr`, `interpolate`, `patchChildren`, `stripIncompleteTail` (UI-library agnostic)                                                                                                                     |
+| `@mantou/gem-genui/tap`    | Layout containers (`<gen-card>`, `<gen-stack>`, `<gen-row>`, `<gen-grid>`, `<gen-spacer>`, `<gen-list>`, `<gen-stat>`) + HTML-friendly Tap UI adapters (`<gen-segmented>`, `<gen-select>`, `<gen-radio-group>`, `<gen-checkbox-group>`) + Tap UI primitives |
+| `@mantou/gem-genui/prompt` | `GENUI_ELEMENTS` (generated via `gem-analyzer`), `fromElementDetails()`, and `generateGenUIPrompt()` for LLM system prompts                                                                                                                                 |
 
 ### Generating Prompts for Your Own Gem Elements
 
