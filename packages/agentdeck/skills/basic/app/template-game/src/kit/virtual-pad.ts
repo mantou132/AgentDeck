@@ -466,9 +466,23 @@ export class KitVirtualPadElement extends GemElement {
   };
 
   #resetAll = () => {
-    this.#resetStick(this.#left, this.#leftZoneRef.value, this.#leftBaseRef.value, this.#leftKnobRef.value, false, this.move);
+    this.#resetStick(
+      this.#left,
+      this.#leftZoneRef.value,
+      this.#leftBaseRef.value,
+      this.#leftKnobRef.value,
+      false,
+      this.move,
+    );
     if (this.#isTwinStick) {
-      this.#resetStick(this.#right, this.#rightZoneRef.value, this.#rightBaseRef.value, this.#rightKnobRef.value, true, this.aim);
+      this.#resetStick(
+        this.#right,
+        this.#rightZoneRef.value,
+        this.#rightBaseRef.value,
+        this.#rightKnobRef.value,
+        true,
+        this.aim,
+      );
     }
     for (const id of [...this.#pressed]) {
       this.#pressed.delete(id);
