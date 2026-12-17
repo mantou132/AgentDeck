@@ -94,6 +94,7 @@ export class DeckSessionGroupElement extends GemElement {
 
               return html`
                 <tap-swipeout
+                  data-session-id=${session.sessionId}
                   class="border-0 border-b border-solid border-border/70 last:border-b-0"
                   ?disabled=${isDeleting || isFinePointer}
                   @click=${isFinePointer ? selectSession : undefined}
