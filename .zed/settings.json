@@ -14,6 +14,12 @@
     "source.fixAll.biome": true,
     "source.organizeImports.biome": true
   },
+  "language_servers": [
+    // use biome
+    "!prettier",
+    "!eslint",
+    "..."
+  ],
   "lsp": {
     "ts-gem-lsp": {
       "settings": {
