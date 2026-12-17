@@ -1,13 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const pairingId = process.env.E2E_PAIRING_ID || '';
-// Relative to the directory the cwd picker opens in; the review host keeps its sample project here.
-const cwd = (process.env.E2E_CWD || 'workspace/trip-planner').split('/');
-
-test.skip(!pairingId, 'Set E2E_PAIRING_ID to run against a live host');
+// Relative to the directory the cwd picker opens in; defaults to creating directly in the opened directory.
+const cwd = process.env.E2E_CWD ? process.env.E2E_CWD.split('/').filter(Boolean) : [];
 
 const sessionIdOf = (page: Page) =>
   page.locator('deck-session-page').evaluate((element) => (element as unknown as { sessionId: string }).sessionId);
+
+const sessionRow = (page: Page, sessionId: string) => page.locator(`tap-swipeout[data-session-id="${sessionId}"]`);
 
 // Wait for the pop animation to finish; taps during it are lost.
 const backToList = async (page: Page) => {
@@ -17,7 +17,7 @@ const backToList = async (page: Page) => {
 
 const expectConnected = (page: Page) => expect(page.getByText('Remote connected')).toBeVisible({ timeout: 60_000 });
 
-test('pair, create a session, chat, reload and delete', async ({ page }) => {
+test('connect, create a session, chat, reload and delete', async ({ page }) => {
   // The reply must be the token alone, so the prompt (which also contains it) never matches.
   const token = `ADK_E2E_${Date.now().toString(36).toUpperCase()}`;
   const reply = page.getByText(new RegExp(`^\\W*${token}\\W*$`));
@@ -25,15 +25,19 @@ test('pair, create a session, chat, reload and delete', async ({ page }) => {
 
   await page.goto('/');
 
-  await test.step('pair with the host', async () => {
-    await page.getByRole('button', { name: 'Got it' }).click();
-    await page.getByLabel('Connect to Remote').fill(pairingId);
-    await page.getByRole('button', { name: 'Save & Connect' }).click();
+  await test.step(pairingId ? 'pair with the host' : 'connect to playground', async () => {
+    if (pairingId) {
+      await page.getByRole('button', { name: 'Got it' }).click();
+      await page.getByLabel('Connect to Remote').fill(pairingId);
+      await page.getByRole('button', { name: 'Save & Connect' }).click();
+    } else {
+      await page.getByRole('button', { name: 'Try Playground' }).click();
+    }
     await expectConnected(page);
   });
 
   try {
-    await test.step('create a pending session in the project', async () => {
+    await test.step('create a pending session', async () => {
       await page.getByRole('button', { name: 'New Session' }).click();
       for (const name of cwd) {
         await page.getByRole('button', { name, exact: true }).click();
@@ -53,7 +57,7 @@ test('pair, create a session, chat, reload and delete', async ({ page }) => {
 
     await test.step('reopen from the list replays history', async () => {
       await backToList(page);
-      await page.getByText(sessionId).tap();
+      await sessionRow(page, sessionId).locator('button:not([slot])').tap();
       await expect(reply).toBeVisible({ timeout: 60_000 });
       await backToList(page);
     });
@@ -61,15 +65,15 @@ test('pair, create a session, chat, reload and delete', async ({ page }) => {
     await test.step('reload keeps the pairing and reconnects', async () => {
       await page.reload();
       await expectConnected(page);
-      await page.getByText(sessionId).tap();
+      await sessionRow(page, sessionId).locator('button:not([slot])').tap();
       await expect(reply).toBeVisible({ timeout: 60_000 });
       await backToList(page);
     });
   } finally {
-    // Leave the shared review host as it was.
+    // Leave the shared host as it was.
     if (sessionId) {
       await test.step('delete the session', async () => {
-        const row = page.locator('tap-swipeout').filter({ hasText: sessionId });
+        const row = sessionRow(page, sessionId);
         // The action stays hidden until swiped; clicking it directly is enough here.
         await row.locator('[slot=danger]').dispatchEvent('click');
         await expect(row).toHaveCount(0);
