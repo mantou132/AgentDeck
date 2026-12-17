@@ -11,15 +11,19 @@ export class GameHomeElement extends GemElement {
   #render = () => html`
     <tap-page class="bg-bg text-text">
       <div
-        class="relative flex h-full flex-col items-center justify-center gap-6 overflow-hidden px-8 pt-[var(--safe-area-inset-top,env(safe-area-inset-top,0px))] pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))]"
+        class="safe-p relative flex h-full flex-col items-center justify-center gap-6 overflow-hidden px-8 landscape:flex-row landscape:gap-12"
       >
-        <h1 class="text-6xl font-black tracking-tight text-highlight">Catch</h1>
-        <p class="text-sm tracking-widest text-describe uppercase">Best ${store.best}</p>
-        <tap-button class="mt-4 w-full max-w-64 text-lg" @click=${this.#play}>Play</tap-button>
-        <tap-cell-group
-          class="w-full max-w-64"
-          .items=${[{ label: 'Sound', checked: store.sound, onChange: () => setSound(!store.sound) }]}
-        ></tap-cell-group>
+        <div class="flex flex-col items-center gap-2">
+          <h1 class="text-6xl font-black tracking-tight text-highlight">Catch</h1>
+          <p class="text-sm tracking-widest text-describe uppercase">Best ${store.best}</p>
+        </div>
+        <div class="flex w-full max-w-64 flex-col items-center gap-4">
+          <tap-button class="w-full text-lg" @click=${this.#play}>Play</tap-button>
+          <tap-cell-group
+            class="w-full"
+            .items=${[{ label: 'Sound', checked: store.sound, onChange: () => setSound(!store.sound) }]}
+          ></tap-cell-group>
+        </div>
       </div>
     </tap-page>
   `;
