@@ -1,21 +1,13 @@
-import { expect, type Page, test } from '@playwright/test';
-
-const pairingId = process.env.E2E_PAIRING_ID || '';
-// Relative to the directory the cwd picker opens in; defaults to creating directly in the opened directory.
-const cwd = process.env.E2E_CWD ? process.env.E2E_CWD.split('/').filter(Boolean) : [];
-
-const sessionIdOf = (page: Page) =>
-  page.locator('deck-session-page').evaluate((element) => (element as unknown as { sessionId: string }).sessionId);
-
-const sessionRow = (page: Page, sessionId: string) => page.locator(`tap-swipeout[data-session-id="${sessionId}"]`);
-
-// Wait for the pop animation to finish; taps during it are lost.
-const backToList = async (page: Page) => {
-  await page.getByRole('button', { name: 'Back to session list' }).click();
-  await expect(page.locator('deck-session-page')).toHaveCount(0);
-};
-
-const expectConnected = (page: Page) => expect(page.getByText('Remote connected')).toBeVisible({ timeout: 60_000 });
+import { expect, test } from '@playwright/test';
+import {
+  backToList,
+  connectToHost,
+  createPendingSession,
+  expectConnected,
+  pairingId,
+  sessionIdOf,
+  sessionRow,
+} from './helpers';
 
 test('connect, create a session, chat, reload and delete', async ({ page }) => {
   // The reply must be the token alone, so the prompt (which also contains it) never matches.
@@ -23,27 +15,13 @@ test('connect, create a session, chat, reload and delete', async ({ page }) => {
   const reply = page.getByText(new RegExp(`^\\W*${token}\\W*$`));
   let sessionId = '';
 
-  await page.goto('/');
-
   await test.step(pairingId ? 'pair with the host' : 'connect to playground', async () => {
-    if (pairingId) {
-      await page.getByRole('button', { name: 'Got it' }).click();
-      await page.getByLabel('Connect to Remote').fill(pairingId);
-      await page.getByRole('button', { name: 'Save & Connect' }).click();
-    } else {
-      await page.getByRole('button', { name: 'Try Playground' }).click();
-    }
-    await expectConnected(page);
+    await connectToHost(page);
   });
 
   try {
     await test.step('create a pending session', async () => {
-      await page.getByRole('button', { name: 'New Session' }).click();
-      for (const name of cwd) {
-        await page.getByRole('button', { name, exact: true }).click();
-      }
-      await page.getByRole('button', { name: 'Create session here' }).click();
-      expect(await sessionIdOf(page)).toMatch(/^pending-/);
+      await createPendingSession(page);
     });
 
     await test.step('first prompt creates the remote session and streams a reply', async () => {
