@@ -16,7 +16,8 @@ Gem syntax and best practices, read before writing elements: @node_modules/@mant
 - `public/icon.svg`: square app icon shown on the Home Screen
 - `src/main.ts`: `initApp` entry rendering `<game-home>` into Tap UI `Stack` (keep `onRootClose`)
 - `src/model/`: pure game rules and state, no DOM; tune gameplay here (testable with `node --test`)
-- `src/stage.ts`: generic canvas runner (`startStage`: resolution, frame loop, pointer in logical units); don't edit per game
+- `src/stage.ts`: generic canvas runner (`startStage`: resolution, frame loop, pointer in logical units, `size.landscape` & optional `minHeight` for landscape); don't edit per game
+- `src/kit/virtual-pad.ts`: optional `<kit-virtual-pad>` touch controller (floating/fixed left stick, right action buttons or `right-mode="twin-stick"` aim stick, multi-touch `pointerId` isolation, 4-side portrait/landscape safe-area insets). Prefer direct touch for puzzles/cards; use only for action/arcade games needing simultaneous movement + actions
 - `src/elements/`: `<game-*>` elements, imported automatically when used in templates; `play.ts` is the per-game file (update, draw, input, HUD, game-over), `home.ts` is the title screen, `panel.ts` fills pause / game-over sheets
 - `src/store.ts`: persisted settings and best score (`localStorage` key `game`)
 - `src/feedback.ts`: synthesized sound and haptics (add sounds here, no audio files)

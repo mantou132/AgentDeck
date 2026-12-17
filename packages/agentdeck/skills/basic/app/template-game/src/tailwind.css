@@ -12,6 +12,14 @@
   --color-border: rgb(24 24 27 / 0.12);
 }
 
+:root {
+  /* Safe-area tokens work in both AgentDeck edge-to-edge webviews and regular browsers (portrait & landscape) */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+
 /*
   Replaces Tailwind's preflight, whose `*` reset (margin, padding, border) would override the
   Tap UI elements' own styles: document styles win over styles inside their shadow roots.
@@ -97,6 +105,22 @@
   }
 }
 
+/* 4-side safe-area helpers for portrait & landscape notched screens */
+.safe-p {
+  padding-top: var(--safe-top);
+  padding-right: var(--safe-right);
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
+}
+.safe-px {
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
+}
+.safe-py {
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+
 /*
   Neutral Tap UI skin: restyle these ::part() rules and the @theme tokens above to match your game's visual identity.
 */
@@ -143,4 +167,14 @@ tap-sheet::part(sheet) {
 tap-sheet::part(header) {
   font-weight: 700;
   color: var(--color-describe);
+}
+
+/* Keep modal sheets centered and scrollable in landscape */
+@media (orientation: landscape) {
+  tap-sheet::part(sheet) {
+    max-width: 460px;
+    margin-inline: auto;
+    max-height: 86dvh;
+    overflow-y: auto;
+  }
 }

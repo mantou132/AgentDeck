@@ -1,33 +1,44 @@
-export type StageSize = { width: number; height: number };
+export type StageSize = { width: number; height: number; landscape: boolean };
 
 export type StageOptions = {
-  /** Logical field width; the height follows the screen aspect ratio */
+  /** Logical field width (or short-side baseline when `fit: 'contain'`); the other axis follows screen aspect ratio */
   width: number;
+  /** Optional minimum logical height; when set in landscape, scales down so the field never clips vertically */
+  minHeight?: number;
   /** Advances the game `dt` seconds (capped at 50 ms); not called while `paused()` */
   update: (dt: number) => void;
-  /** Draws in logical units: `size.width` is `options.width` */
+  /** Draws in logical units: `size.width` and `size.height` reflect the current orientation */
   draw: (ctx: CanvasRenderingContext2D, size: StageSize) => void;
   paused: () => boolean;
   /** Logical coordinates of the pointer */
   onPointer?: (type: 'down' | 'move' | 'up', x: number, y: number) => void;
-  /** Called with the logical height at start and whenever the screen size changes */
+  /** Called with the logical size at start and whenever the screen size or orientation changes */
   onResize?: (size: StageSize) => void;
 };
 
 /**
  * Sizes the canvas to the screen at device resolution, runs the frame loop and forwards pointer events in
- * logical units. Returns a cleanup function, for `@mounted`.
+ * logical units. Handles portrait and landscape rotation smoothly. Returns a cleanup function, for `@mounted`.
  */
 export const startStage = (canvas: HTMLCanvasElement, options: StageOptions) => {
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-  const size: StageSize = { width: options.width, height: 0 };
+  const size: StageSize = { width: options.width, height: 0, landscape: false };
   let scale = 1;
 
   const resize = () => {
-    canvas.width = canvas.clientWidth * devicePixelRatio;
-    canvas.height = canvas.clientHeight * devicePixelRatio;
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+    canvas.width = cw * devicePixelRatio;
+    canvas.height = ch * devicePixelRatio;
+    size.landscape = cw > ch;
     scale = canvas.width / options.width;
+    size.width = options.width;
     size.height = canvas.height / scale;
+    if (options.minHeight && size.height < options.minHeight) {
+      scale = canvas.height / options.minHeight;
+      size.height = options.minHeight;
+      size.width = canvas.width / scale;
+    }
     options.onResize?.(size);
   };
   const observer = new ResizeObserver(resize);
@@ -38,7 +49,7 @@ export const startStage = (canvas: HTMLCanvasElement, options: StageOptions) => 
     const rect = canvas.getBoundingClientRect();
     options.onPointer?.(
       type,
-      ((e.clientX - rect.left) / rect.width) * options.width,
+      ((e.clientX - rect.left) / rect.width) * size.width,
       ((e.clientY - rect.top) / rect.height) * size.height,
     );
   };
