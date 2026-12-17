@@ -38,7 +38,7 @@ export function mountBootstrap(state: PanelStore) {
         update({ settingsOpen: true });
       }
     } catch (e) {
-      update({ error: e.message });
+      update({ error: e instanceof Error ? e.message : String(e) });
     } finally {
       update({ booting: false });
     }
@@ -63,7 +63,7 @@ export function mountStoredState(state: PanelStore) {
 export function mountCompactMode(state: PanelStore) {
   const mediaQuery = matchMedia('(width <= 1280px)');
   state({ compact: mediaQuery.matches });
-  return addListener(mediaQuery, 'change', ({ matches }: MediaQueryListEvent) => state({ compact: matches }));
+  return addListener(mediaQuery, 'change', () => state({ compact: mediaQuery.matches }));
 }
 
 type MountAgentApiOptions = {

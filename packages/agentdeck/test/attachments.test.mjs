@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
 import { documentFixture, tick } from './helpers/app-fixture.mjs';
+import { transpileTs } from './helpers/transpile.mjs';
 
 const image = {
   id: 'image',
@@ -18,9 +18,7 @@ const file = { id: 'file', kind: 'file', name: 'report.pdf', mimeType: 'applicat
 
 const loadModule = (path) => {
   const source = readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-  });
+  const outputText = transpileTs(source);
   const exports = {};
   const customRequire = (id) => {
     if (id === '@mantou/tap-ui/lib/encode') {

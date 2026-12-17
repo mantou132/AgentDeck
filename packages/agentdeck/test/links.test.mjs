@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
 import { documentFixture, tick } from './helpers/app-fixture.mjs';
+import { transpileTs } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../src/lib/links.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-});
+const outputText = transpileTs(source);
 const exports = {};
 vm.runInNewContext(outputText, {
   exports,
@@ -109,9 +107,7 @@ test('browseFiles sends path, cwd, type and limit, returning path, home, and ent
 
 test('file browser navigation resolves correct breadcrumbs and parent path', () => {
   const pathSource = readFileSync(new URL('../src/lib/path.ts', import.meta.url), 'utf8');
-  const { outputText: pathJs } = ts.transpileModule(pathSource, {
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-  });
+  const pathJs = transpileTs(pathSource);
   const pathExports = {};
   vm.runInNewContext(pathJs, { exports: pathExports });
 

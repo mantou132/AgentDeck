@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
+import { transformSync } from '@swc/core';
 
 function loadTs(relPath, extraRequire = {}) {
   const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
+  const { code: outputText } = transformSync(source, {
+    jsc: { parser: { syntax: 'typescript', decorators: true }, target: 'es2022' },
+    module: { type: 'commonjs' },
   });
   const exports = {};
   vm.runInNewContext(outputText, {
