@@ -14,18 +14,10 @@
     "source.fixAll.biome": true,
     "source.organizeImports.biome": true
   },
-  "language_servers": [
-    "vtsls",
-    "!typescript-language-server",
-    // use biome
-    "!prettier",
-    "!eslint",
-    "..."
-  ],
   "lsp": {
-    "vtsls": {
+    "ts-gem-lsp": {
       "settings": {
-        "typescript": {
+        "js/ts": {
           "preferences": {
             "importModuleSpecifier": "non-relative"
           }
@@ -44,6 +36,12 @@
     }
   },
   "languages": {
+    "TypeScript": {
+      "language_servers": ["ts-gem-lsp", "!gem", "!vtsls", "!typescript-language-server", "!prettier", "!eslint", "..."]
+    },
+    "JavaScript": {
+      "language_servers": ["ts-gem-lsp", "!gem", "!vtsls", "!typescript-language-server", "!prettier", "!eslint", "..."]
+    },
     "Rust": {
       "tab_size": 4,
       "formatter": {
