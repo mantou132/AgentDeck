@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
+import { transpileTs } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../src/lib/follow-bottom.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-});
+const outputText = transpileTs(source);
 
 function fixture({ active = true, integerScrollTop = false } = {}) {
   const frames = new Map();

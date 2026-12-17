@@ -354,7 +354,7 @@ export function createSessionRuntime(state: PanelStore) {
       const stored = await updateAgentPanelState(update);
       state({ sessions: stored.sessions, defaults: stored.defaults });
     } catch (e) {
-      state({ error: e.message });
+      state({ error: e instanceof Error ? e.message : String(e) });
     }
   };
 

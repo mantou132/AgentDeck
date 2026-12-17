@@ -2,25 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
 import { memoryIndexedDB } from './helpers/indexed-db.mjs';
+import { transpileTs } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../src/state/widget-state.ts', import.meta.url), 'utf8');
 const databaseSource = readFileSync(new URL('../src/lib/database.ts', import.meta.url), 'utf8');
-const databaseOutput = ts.transpileModule(databaseSource, {
-  compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-}).outputText;
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-});
+const databaseOutput = transpileTs(databaseSource);
+const outputText = transpileTs(source);
 
 const config = {};
-vm.runInNewContext(
-  ts.transpileModule(readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8'), {
-    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-  }).outputText,
-  { exports: config, require: () => ({}) },
-);
+vm.runInNewContext(transpileTs(readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8')), {
+  exports: config,
+  require: () => ({}),
+});
 
 const timerMock = {
   debounce: (fn, wait = 500) => {

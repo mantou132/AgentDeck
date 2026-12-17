@@ -140,7 +140,7 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
         runtime.deletePane(agentSessionKey(createdTarget.agent, createdTarget.sessionId));
         api.closeSession(createdTarget.agent, createdTarget.sessionId).catch(() => {});
       }
-      runtime.setError(sessionKey, e.message);
+      runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
       runtime.setPending(sessionKey, false);
       runtime.setLoading(sessionKey, false);
     }
@@ -264,7 +264,7 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
         try {
           loadedOptions = await applyComposerConfig(target, loadedOptions, defaults);
         } catch (e) {
-          runtime.setError(sessionKey, e.message);
+          runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
         }
         if (!record.alive) return;
       } else if (!defaults?.length && loadedOptions.length) {
@@ -322,7 +322,7 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
       }
     } catch (e) {
       if (!record.alive) return;
-      runtime.setError(sessionKey, e.message);
+      runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
       if (!hasLocalState) runtime.deletePane(sessionKey);
     } finally {
       if (pendingOpens.get(sessionKey) === record) {
@@ -471,7 +471,11 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
         }
       }
     } catch (e) {
-      state({ sessions: previousSessions, draftSession: previousDraft, error: e.message });
+      state({
+        sessions: previousSessions,
+        draftSession: previousDraft,
+        error: e instanceof Error ? e.message : String(e),
+      });
       return;
     } finally {
       state({ deleting: null });
@@ -500,7 +504,7 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
       runtime.setPane(sessionKey, { configOptions: applied });
       await runtime.persistConfigOptions(target.agent, applied);
     } catch (e) {
-      runtime.setError(sessionKey, e.message);
+      runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
       if (runtime.getPane(sessionKey)?.configOptions === staged) {
         runtime.setPane(sessionKey, { configOptions: previous });
       }

@@ -156,7 +156,7 @@ export function createTurnController({ state, runtime, api, scrollToLatest, star
       // Failed prompt start leaves queued prompts for explicit retry.
       canceledSessions.delete(sessionKey);
       runtime.finishThought(sessionKey);
-      runtime.setError(sessionKey, e.message);
+      runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
       runtime.setPending(sessionKey, false);
       resolveTurnWaiters(sessionKey);
     }
@@ -187,7 +187,7 @@ export function createTurnController({ state, runtime, api, scrollToLatest, star
       }
     } catch (e) {
       canceledSessions.delete(sessionKey);
-      runtime.setError(sessionKey, e.message);
+      runtime.setError(sessionKey, e instanceof Error ? e.message : String(e));
       return;
     }
     await done;

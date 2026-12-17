@@ -113,7 +113,7 @@ export class AgentGroupedPickerElement extends GemElement {
   @mounted()
   #init = () => {
     addListener(this, 'click', this.#onOpen);
-    addListener(this, 'keydown', commonHandle);
+    addListener(this, 'keydown', (event) => commonHandle(event as KeyboardEvent));
     return () => this.active && ContextMenu.close();
   };
 

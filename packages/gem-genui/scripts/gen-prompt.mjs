@@ -10,7 +10,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import {
+  getJSDocCommentsAndTags,
+  getJSDocTags,
+  getTextOfJSDocComment,
+  isClassDeclaration,
+  isJSDoc,
+  isPropertyDeclaration,
+} from 'typescript/ast';
+import { API } from 'typescript/sync';
 
 // `@mantou/gem` uses extensionless relative ESM imports internally; resolve `.js` for Node.
 registerHooks({
@@ -82,37 +90,42 @@ function normalizeElementDetail(el) {
  * Extract metadata for imported `@mantou/tap-ui/elements/<mod>` files by combining
  * decorator lists in `<mod>.js` with type & JSDoc declarations in `<mod>.d.ts`.
  */
-function analyzeTapUiModule(modName) {
+function analyzeTapUiModule(tsApi, modName) {
   const jsPath = path.join(tapUiDir, `${modName}.js`);
   const dtsPath = path.join(tapUiDir, `${modName}.d.ts`);
   const jsText = readFileSync(jsPath, 'utf8');
   const dtsText = readFileSync(dtsPath, 'utf8');
 
-  const sf = ts.createSourceFile(dtsPath, dtsText, ts.ScriptTarget.ESNext, true);
+  const lease = tsApi.createSourceFile(dtsPath, dtsText);
+  const sf = lease.sourceFile;
   const classMembers = new Map();
   const classDocs = new Map();
-  for (const stmt of sf.statements) {
-    if (!ts.isClassDeclaration(stmt) || !stmt.name) continue;
-    const className = stmt.name.text;
-    const doc = stmt.jsDoc
-      ?.map((d) => (typeof d.comment === 'string' ? d.comment : ''))
-      .filter(Boolean)
-      .join(' ');
-    if (doc) classDocs.set(className, doc.trim());
-    const members = new Map();
-    for (const member of stmt.members) {
-      if (!ts.isPropertyDeclaration(member) || !member.name) continue;
-      const propName = member.name.getText(sf);
-      const typeText = member.type ? cleanType(member.type.getText(sf)) : 'string';
-      const memberDoc = member.jsDoc
-        ?.map((d) => (typeof d.comment === 'string' ? d.comment : ''))
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-      const deprecated = Boolean(member.jsDoc?.some((d) => d.tags?.some((t) => t.tagName.text === 'deprecated')));
-      members.set(propName, { type: typeText, description: memberDoc, deprecated });
+  try {
+    for (const stmt of sf.statements) {
+      if (!isClassDeclaration(stmt) || !stmt.name) continue;
+      const className = stmt.name.text;
+      const readDoc = (node) =>
+        getJSDocCommentsAndTags(node)
+          .filter(isJSDoc)
+          .map((d) => getTextOfJSDocComment(d.comment) ?? '')
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+      const doc = readDoc(stmt);
+      if (doc) classDocs.set(className, doc);
+      const members = new Map();
+      for (const member of stmt.members) {
+        if (!isPropertyDeclaration(member) || !member.name) continue;
+        const propName = member.name.getText(sf);
+        const typeText = member.type ? cleanType(member.type.getText(sf)) : 'string';
+        const memberDoc = readDoc(member);
+        const deprecated = getJSDocTags(member).some((t) => t.tagName.text === 'deprecated');
+        members.set(propName, { type: typeText, description: memberDoc, deprecated });
+      }
+      classMembers.set(className, members);
     }
-    classMembers.set(className, members);
+  } finally {
+    lease.dispose();
   }
 
   const results = [];
@@ -173,8 +186,13 @@ try {
 
 const controlsSrc = readFileSync(path.join(pkgRoot, 'src/tap/controls.ts'), 'utf8');
 const tapImports = [...controlsSrc.matchAll(/import\s+['"]@mantou\/tap-ui\/elements\/([^'"]+)['"]/g)].map((m) => m[1]);
-for (const modName of tapImports) {
-  elements.push(...analyzeTapUiModule(modName));
+const tsApi = new API();
+try {
+  for (const modName of tapImports) {
+    elements.push(...analyzeTapUiModule(tsApi, modName));
+  }
+} finally {
+  tsApi.close();
 }
 
 const outPath = path.join(pkgRoot, 'src/prompt/elements.generated.ts');

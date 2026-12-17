@@ -61,7 +61,7 @@ export class AgentNewSessionPickerElement extends GemElement {
         loading: false,
       });
     } catch (err) {
-      this.#s({ directories: [], loading: false, error: err.message });
+      this.#s({ directories: [], loading: false, error: err instanceof Error ? err.message : String(err) });
     }
   };
 

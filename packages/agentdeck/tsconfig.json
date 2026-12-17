@@ -15,7 +15,10 @@
     "target": "ES2022",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "noEmit": true,
-    "baseUrl": "."
+    "strictPropertyInitialization": false,
+    "paths": {
+      "src/*": ["./src/*"]
+    }
   },
   "include": ["./"],
   "exclude": ["dist", "node_modules", "skills"]

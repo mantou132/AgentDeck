@@ -18,8 +18,8 @@ registerHooks({
 import * as chacha from '@noble/ciphers/chacha.js';
 import * as hkdf from '@noble/hashes/hkdf.js';
 import * as sha2 from '@noble/hashes/sha2.js';
-import ts from 'typescript';
 import { memoryIndexedDB } from './indexed-db.mjs';
+import { transpileTs } from './transpile.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 export const relayId = '01234567-89ab-cdef-0123-456789abcdef';
@@ -202,12 +202,7 @@ export function documentFixture(previous, options = {}) {
     const module = { exports: {} };
     cache.set(file, module);
     if (!compiledModules.has(file)) {
-      compiledModules.set(
-        file,
-        ts.transpileModule(readFileSync(file, 'utf8'), {
-          compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS },
-        }).outputText,
-      );
+      compiledModules.set(file, transpileTs(readFileSync(file, 'utf8')));
     }
     const run = vm.runInContext(`(function(require,module,exports){${compiledModules.get(file)}\n})`, context, {
       filename: file,
