@@ -449,7 +449,9 @@ class WebRtcVoiceRoom implements VoiceRoom {
     pc.onconnectionstatechange = () => {
       entry.state = pc.connectionState;
       this.#emitPeers();
-      if (pc.connectionState === 'failed' && !entry.restartedIce && this.#isOfferer(remotePeerId)) {
+      if (pc.connectionState === 'connected') {
+        entry.restartedIce = false;
+      } else if (pc.connectionState === 'failed' && !entry.restartedIce && this.#isOfferer(remotePeerId)) {
         entry.restartedIce = true;
         void this.#createAndSendOffer(entry, true);
       } else if (pc.connectionState === 'closed') {
@@ -513,6 +515,10 @@ class WebRtcVoiceRoom implements VoiceRoom {
     if (this.status !== 'connected' || !this.#localStream) return;
 
     if (signal.type === 'join') {
+      // Tear down any stale connection if the same peerId rejoined (e.g. after a page reload).
+      if (this.#peers.has(from)) {
+        this.#removePeer(from, false);
+      }
       // Reply so the newcomer knows we are already in voice.
       await this.#send({ type: 'here', muted: this.muted }, from);
       const entry = this.#getOrCreatePeer(from, signal.muted);
