@@ -18,7 +18,8 @@
     "noEmit": true,
     "paths": {
       "agentdeck/*": ["../agentdeck/src/*"],
-      "src/*": ["./src/*", "../agentdeck/src/*"]
+      "src/*": ["./src/*", "../agentdeck/src/*"],
+      "pages/*": ["./pages/*"]
     },
     "strictPropertyInitialization": false
   },
