@@ -10,6 +10,16 @@ const RELAY_URL = 'wss://api.xianqiao.wang/agentdeck/ws';
 
 export type RoomStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
+/** @internal Shared E2EE signaling channel used by companion modules such as `voice.ts`. */
+export const ROOM_SIGNAL_TRANSPORT: unique symbol = Symbol('agentdeck.room.signal');
+
+/** @internal */
+export interface RoomSignalTransport {
+  readonly peerId: string;
+  sendSignal: (channel: string, data: unknown, to?: string) => Promise<void>;
+  onSignal: (channel: string, handler: (from: string, data: unknown) => void) => () => void;
+}
+
 export interface HostRoom<TOut = unknown, TIn = unknown> {
   readonly code: string;
   readonly peerId: string;
@@ -20,6 +30,7 @@ export interface HostRoom<TOut = unknown, TIn = unknown> {
   onPeerJoin: (handler: (peerId: string) => void) => () => void;
   onStatus: (handler: (status: RoomStatus) => void) => () => void;
   close: () => void;
+  readonly [ROOM_SIGNAL_TRANSPORT]: RoomSignalTransport;
 }
 
 export interface GuestRoom<TOut = unknown, TIn = unknown> {
@@ -30,6 +41,7 @@ export interface GuestRoom<TOut = unknown, TIn = unknown> {
   onMessage: (handler: (data: TIn) => void) => () => void;
   onStatus: (handler: (status: RoomStatus) => void) => () => void;
   close: () => void;
+  readonly [ROOM_SIGNAL_TRANSPORT]: RoomSignalTransport;
 }
 
 interface SealedPayload {
@@ -38,7 +50,10 @@ interface SealedPayload {
 }
 
 type Envelope =
-  { t: 'present'; from: string } | { t: 'join'; from: string } | { t: 'data'; from: string; data: unknown };
+  | { t: 'present'; from: string }
+  | { t: 'join'; from: string }
+  | { t: 'data'; from: string; data: unknown }
+  | { t: 'signal'; from: string; to?: string; channel: string; data: unknown };
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
@@ -108,6 +123,7 @@ class RelayRoom {
   readonly #statusHandlers = new Set<(status: RoomStatus) => void>();
   readonly #messageHandlers = new Set<(from: string, data: unknown) => void>();
   readonly #joinHandlers = new Set<(peerId: string) => void>();
+  readonly #signalHandlers = new Map<string, Set<(from: string, data: unknown) => void>>();
 
   constructor(roomId: string, rawKey: string, key: CryptoKey, role: 'host' | 'guest', peerId?: string) {
     this.#roomId = roomId;
@@ -122,6 +138,12 @@ class RelayRoom {
     if (this.status === next) return;
     this.status = next;
     for (const handler of this.#statusHandlers) handler(next);
+  }
+
+  #dispatchSignal(channel: string, from: string, data: unknown) {
+    const handlers = this.#signalHandlers.get(channel);
+    if (!handlers) return;
+    for (const handler of handlers) handler(from, data);
   }
 
   #connect() {
@@ -174,6 +196,26 @@ class RelayRoom {
     }
     if (typeof message.from !== 'string') return;
 
+    if (message.t === 'signal') {
+      if (typeof message.channel !== 'string' || message.from === this.peerId) return;
+      if (this.#role === 'host') {
+        if (message.to && message.to !== this.peerId) {
+          // Relay guest-to-guest signal directly to target peer.
+          this.#sendEnvelope(message, message.to);
+          return;
+        }
+        if (!message.to) {
+          // Broadcast guest signal to all other guests as well as local host listeners.
+          this.#sendEnvelope(message);
+        }
+        this.#dispatchSignal(message.channel, message.from, message.data);
+      } else {
+        if (message.to && message.to !== this.peerId) return;
+        this.#dispatchSignal(message.channel, message.from, message.data);
+      }
+      return;
+    }
+
     if (this.#role === 'host') {
       if (message.t === 'join') {
         for (const handler of this.#joinHandlers) handler(message.from);
@@ -210,6 +252,27 @@ class RelayRoom {
     return this.#sendEnvelope({ t: 'data', from: this.peerId, data }, to);
   }
 
+  sendSignal(channel: string, data: unknown, to?: string) {
+    const envelope: Envelope = to
+      ? { t: 'signal', from: this.peerId, to, channel, data }
+      : { t: 'signal', from: this.peerId, channel, data };
+    // Host targets the specific peer on the relay; guests always send to host for forwarding.
+    return this.#sendEnvelope(envelope, this.#role === 'host' ? to : undefined);
+  }
+
+  onSignal(channel: string, handler: (from: string, data: unknown) => void) {
+    let set = this.#signalHandlers.get(channel);
+    if (!set) {
+      set = new Set();
+      this.#signalHandlers.set(channel, set);
+    }
+    set.add(handler);
+    return () => {
+      set?.delete(handler);
+      if (set && set.size === 0) this.#signalHandlers.delete(channel);
+    };
+  }
+
   onMessage(handler: (from: string, data: unknown) => void) {
     this.#messageHandlers.add(handler);
     return () => {
@@ -244,6 +307,14 @@ class RelayRoom {
   }
 }
 
+const createSignalTransport = (room: RelayRoom): RoomSignalTransport => ({
+  get peerId() {
+    return room.peerId;
+  },
+  sendSignal: (channel, data, to) => room.sendSignal(channel, data, to),
+  onSignal: (channel, handler) => room.onSignal(channel, handler),
+});
+
 /** Create (or resume, if `existingCode` is provided) an E2EE room as the authoritative host. */
 export const hostRoom = async <TOut = unknown, TIn = unknown>(
   existingCode?: string,
@@ -252,6 +323,7 @@ export const hostRoom = async <TOut = unknown, TIn = unknown>(
   const { roomId, rawKey } = existingCode ? parseCode(existingCode) : { roomId: random(9), rawKey: random(32) };
   const key = await importKey(rawKey);
   const room = new RelayRoom(roomId, rawKey, key, 'host', peerId);
+  const signalTransport = createSignalTransport(room);
   return {
     get code() {
       return room.code;
@@ -268,6 +340,7 @@ export const hostRoom = async <TOut = unknown, TIn = unknown>(
     onPeerJoin: (handler) => room.onPeerJoin(handler),
     onStatus: (handler) => room.onStatus(handler),
     close: () => room.close(),
+    [ROOM_SIGNAL_TRANSPORT]: signalTransport,
   };
 };
 
@@ -279,6 +352,7 @@ export const joinRoom = async <TOut = unknown, TIn = unknown>(
   const { roomId, rawKey } = parseCode(code);
   const key = await importKey(rawKey);
   const room = new RelayRoom(roomId, rawKey, key, 'guest', peerId);
+  const signalTransport = createSignalTransport(room);
   return {
     get code() {
       return room.code;
@@ -293,5 +367,6 @@ export const joinRoom = async <TOut = unknown, TIn = unknown>(
     onMessage: (handler) => room.onMessage((_from, data) => handler(data as TIn)),
     onStatus: (handler) => room.onStatus(handler),
     close: () => room.close(),
+    [ROOM_SIGNAL_TRANSPORT]: signalTransport,
   };
 };

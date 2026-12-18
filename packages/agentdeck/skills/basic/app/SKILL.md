@@ -42,7 +42,7 @@ After each change, rebuild and send the block again; a copy saved on the phone c
 
 ## Games (`template-game`)
 
-The template is a neutral engineering scaffold (`stage.ts` for DPR canvas sizing, frame loop and pointer coordinates; `sheet.ts` for modal sheets; `feedback.ts` for Web Audio + haptics; `room.ts` for multiplayer). **Design each game's look, layout, sound and loop from scratch for its theme** — never ship every game as a dark neon gradient with glowing shapes and the same "Title / Best / Play" menu.
+The template is a neutral engineering scaffold (`stage.ts` for DPR canvas sizing, frame loop and pointer coordinates; `sheet.ts` for modal sheets; `feedback.ts` for Web Audio + haptics; `room.ts` for multiplayer; `voice.ts` for optional WebRTC voice chat). **Design each game's look, layout, sound and loop from scratch for its theme** — never ship every game as a dark neon gradient with glowing shapes and the same "Title / Best / Play" menu.
 
 ### Art direction & variety
 
@@ -83,11 +83,12 @@ Elements live in `node_modules/@mantou/tap-ui/elements/`; read the `.d.ts` of th
 
 ## Multiplayer rooms (`src/room.ts`) & QR scanner (`<kit-qr-scanner>`)
 
-Both templates include `src/room.ts` (an E2EE star-topology room over AgentDeck's Relay, no backend required) and `src/kit/qr-scanner.ts` (auto-imported as `<kit-qr-scanner>`):
+Both templates include `src/room.ts` (an E2EE star-topology room over AgentDeck's Relay, no backend required), `src/voice.ts` (zero-dependency WebRTC P2P Mesh audio over `room.ts`), and `src/kit/qr-scanner.ts` (auto-imported as `<kit-qr-scanner>`):
 
 - **Host** (`await hostRoom<TOut, TIn>(existingCode?)`): owns authoritative game/app state (persisted in `localStorage` if resumable). Share `room.code` as a QR code (e.g. `qrcode` / `qrcode-generator`) and copyable text. Use `room.broadcast(publicState)` for shared state and `room.sendTo(peerId, secret)` for private data such as each player's hand in card/board games. Listen to `room.onPeerJoin(peerId)` to send a fresh state snapshot whenever a player joins or reconnects, and `room.onMessage((peerId, action) => …)` for player actions.
 - **Guest** (`await joinRoom<TOut, TIn>(code)`): joins with the host's `room.code`, calls `room.send(action)` and listens to `room.onMessage(state => …)` and `room.onStatus(status => …)`. Both sides keep a stable `peerId` per room across reloads; call `room.close()` on cleanup. On startup, check `new URLSearchParams(location.search).get('room')` and auto-join when present so a shared link with `?room=<code>` drops friends straight into the room.
 - **QR scanner**: render `<kit-qr-scanner title="…" hint="…" @result=${(e) => join(e.detail)} @cancel=${…} @error=${…}></kit-qr-scanner>` when scanning a room code or any QR code in a saved app. Always also provide a manual code input fallback so joining works in host preview or regular browsers where native camera scanning is unavailable.
+- **Voice chat (`src/voice.ts`)**: for 2–8 player party/social games, attach `const voice = createVoiceRoom(room, { muted: false })` to either `hostRoom` or `joinRoom` (it reuses `room.ts`'s E2EE signaling channel without polluting `room.onMessage`). Always call `await voice.join()` inside a user tap handler so iOS Safari / WKWebView unlocks microphone and audio playback; use `voice.setMuted()` / `voice.setPushToTalk(active)` for mute or walkie-talkie UX, `voice.onSpeaking((peerId, speaking) => …)` for live avatar speaking indicators, `voice.onPeers(…)` for connected voice peers, and `voice.destroy()` on cleanup.
 
 ## Native Tauri plugins
 

@@ -1,0 +1,1 @@
+../../../../_shared/app/voice.ts
