@@ -92,9 +92,7 @@ interface PeerEntry {
 }
 
 type AnyRoom =
-  | HostRoom<never, never>
-  | GuestRoom<never, never>
-  | { readonly [ROOM_SIGNAL_TRANSPORT]: RoomSignalTransport };
+  HostRoom<never, never> | GuestRoom<never, never> | { readonly [ROOM_SIGNAL_TRANSPORT]: RoomSignalTransport };
 
 const isVoiceSignal = (value: unknown): value is VoiceSignal =>
   Boolean(value && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string');
@@ -107,9 +105,8 @@ const fetchTurnServers = async (turnUrl: string): Promise<RTCIceServer[]> => {
     if (!res.ok) return [];
     const body = (await res.json()) as { iceServers?: unknown };
     if (!Array.isArray(body.iceServers)) return [];
-    return body.iceServers.filter(
-      (entry): entry is RTCIceServer =>
-        Boolean(entry && typeof entry === 'object' && 'urls' in (entry as Record<string, unknown>)),
+    return body.iceServers.filter((entry): entry is RTCIceServer =>
+      Boolean(entry && typeof entry === 'object' && 'urls' in (entry as Record<string, unknown>)),
     );
   } catch {
     return [];
@@ -567,7 +564,7 @@ class WebRtcVoiceRoom implements VoiceRoom {
 
     if (signal.type === 'answer') {
       const entry = this.#peers.get(from);
-      if (!entry || entry.pc.signalingState !== 'have-local-offer') return;
+      if (entry?.pc.signalingState !== 'have-local-offer') return;
       try {
         await entry.pc.setRemoteDescription(signal.sdp);
         await this.#flushPendingIce(entry);
