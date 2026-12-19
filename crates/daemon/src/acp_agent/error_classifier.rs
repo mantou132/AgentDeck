@@ -1,8 +1,4 @@
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, sync::OnceLock, time::Duration};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -15,15 +11,6 @@ const DEFAULT_DECIDER_MODEL: &str = "clef-flash";
 const DECIDER_TIMEOUT: Duration = Duration::from_secs(2);
 const DECISION_PROBABILITY_THRESHOLD: f64 = 0.8;
 const MAX_MESSAGE_CHARS: usize = 1000;
-const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
-const CACHE_MAX_ENTRIES: usize = 64;
-
-#[derive(Hash, PartialEq, Eq)]
-struct CacheKey {
-    agent: String,
-    acp_code: String,
-    message: String,
-}
 
 #[derive(Deserialize)]
 struct DecisionResponse {
@@ -49,12 +36,6 @@ fn http_client() -> &'static reqwest::Client {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     })
-}
-
-fn decision_cache() -> &'static Mutex<HashMap<CacheKey, (Instant, Option<RpcErrorCode>)>> {
-    static CACHE: OnceLock<Mutex<HashMap<CacheKey, (Instant, Option<RpcErrorCode>)>>> =
-        OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn decider_endpoint() -> Option<(String, String)> {
@@ -89,8 +70,9 @@ fn decider_endpoint() -> Option<(String, String)> {
 /// Classifies an ACP error into a client-actionable [`RpcErrorCode`].
 ///
 /// Unambiguous protocol/quota errors take the local 0ms fast path. Ambiguous
-/// business errors are sent to the Clef decision endpoint with a short timeout
-/// and fall back to [`acp_error_code`] if unavailable or low-confidence.
+/// business errors are sent to the Clef decision endpoint (which handles
+/// cross-client caching) with a short timeout and fall back to
+/// [`acp_error_code`] if unavailable or low-confidence.
 pub(crate) async fn classify_acp_error(
     agent: &str,
     err: &agent_client_protocol::Error,
@@ -109,21 +91,9 @@ pub(crate) async fn classify_acp_error(
 
     let acp_code = format!("{:?}", err.code);
     let sanitized = sanitize_error_message(&raw_message);
-    let key = CacheKey {
-        agent: agent.to_owned(),
-        acp_code: acp_code.clone(),
-        message: sanitized.clone(),
-    };
-
-    if let Some(cached) = cache_get(&key) {
-        return cached.or_else(|| acp_error_code(err));
-    }
 
     let remote = match query_decider(&url, &model, agent, &acp_code, &sanitized).await {
-        Ok(code) => {
-            cache_put(key, code);
-            code
-        }
+        Ok(code) => code,
         Err(reason) => {
             tracing::debug!(
                 agent,
@@ -143,12 +113,10 @@ pub(crate) async fn classify_anyhow_error(
     agent: &str,
     err: &anyhow::Error,
 ) -> Option<RpcErrorCode> {
-    for cause in err.chain() {
-        if let Some(acp_err) = cause.downcast_ref::<agent_client_protocol::Error>() {
-            return classify_acp_error(agent, acp_err).await;
-        }
-    }
-    None
+    let acp_err = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<agent_client_protocol::Error>())?;
+    classify_acp_error(agent, acp_err).await
 }
 
 async fn query_decider(
@@ -215,28 +183,6 @@ fn parse_decision(response: &DecisionResponse) -> Option<RpcErrorCode> {
         "quota_exceeded" => Some(RpcErrorCode::QuotaExceeded),
         "session_not_found" => Some(RpcErrorCode::SessionNotFound),
         _ => None,
-    }
-}
-
-fn cache_get(key: &CacheKey) -> Option<Option<RpcErrorCode>> {
-    let mut cache = decision_cache().lock().ok()?;
-    let (inserted, value) = cache.get(key)?;
-    if inserted.elapsed() <= CACHE_TTL {
-        return Some(*value);
-    }
-    cache.remove(key);
-    None
-}
-
-fn cache_put(key: CacheKey, value: Option<RpcErrorCode>) {
-    if let Ok(mut cache) = decision_cache().lock() {
-        if cache.len() >= CACHE_MAX_ENTRIES {
-            cache.retain(|_, (inserted, _)| inserted.elapsed() <= CACHE_TTL);
-            if cache.len() >= CACHE_MAX_ENTRIES {
-                cache.clear();
-            }
-        }
-        cache.insert(key, (Instant::now(), value));
     }
 }
 
@@ -353,7 +299,10 @@ mod tests {
         assert!(!sanitized.contains("proj1234567890"));
 
         let long = "x".repeat(MAX_MESSAGE_CHARS + 50);
-        assert_eq!(sanitize_error_message(&long).chars().count(), MAX_MESSAGE_CHARS);
+        assert_eq!(
+            sanitize_error_message(&long).chars().count(),
+            MAX_MESSAGE_CHARS
+        );
     }
 
     #[tokio::test]
