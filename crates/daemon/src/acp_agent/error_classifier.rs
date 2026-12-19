@@ -3,7 +3,6 @@ use std::{collections::HashMap, sync::OnceLock, time::Duration};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{acp_error_code, is_quota_error};
 use crate::peer::RpcErrorCode;
 
 const DEFAULT_DECIDER_URL: &str = "https://decider.709922234.workers.dev/";
@@ -107,7 +106,7 @@ pub(crate) async fn classify_acp_error(
     remote.or_else(|| acp_error_code(err))
 }
 
-/// Async counterpart of [`super::anyhow_error_code`] that uses the decision
+/// Async counterpart of [`anyhow_error_code`] that uses the decision
 /// model when an [`agent_client_protocol::Error`] appears in the error chain.
 pub(crate) async fn classify_anyhow_error(
     agent: &str,
@@ -117,6 +116,58 @@ pub(crate) async fn classify_anyhow_error(
         .chain()
         .find_map(|cause| cause.downcast_ref::<agent_client_protocol::Error>())?;
     classify_acp_error(agent, acp_err).await
+}
+
+/// Local fallback rules for ACP errors (used directly on the fast path and
+/// when the remote decision model is unavailable).
+pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcErrorCode> {
+    if is_quota_error(&err.to_string()) {
+        return Some(RpcErrorCode::QuotaExceeded);
+    }
+    match err.code {
+        agent_client_protocol::ErrorCode::AuthRequired => Some(RpcErrorCode::AuthRequired),
+        // The agent no longer has the session (restarted, reinstalled or
+        // cleared its store), so it cannot be loaded or prompted again.
+        agent_client_protocol::ErrorCode::ResourceNotFound => Some(RpcErrorCode::SessionNotFound),
+        _ => None,
+    }
+}
+
+/// Wording agents use for their own quota and rate-limit failures.
+const QUOTA_KEYWORDS: &[&str] = &[
+    "quota",
+    "rate limit",
+    "ratelimit",
+    "too many requests",
+    "usage limit",
+    "credit balance",
+    "insufficient credit",
+    "余额不足",
+    "额度",
+    "限额",
+    "配额",
+];
+
+/// `message` is the error's display form, which includes the agent's JSON
+/// payload after the message text.
+fn is_quota_error(message: &str) -> bool {
+    let message = message.to_lowercase();
+    QUOTA_KEYWORDS
+        .iter()
+        .any(|keyword| message.contains(keyword))
+        // A bare `429` only counts as a whole number, so ids and codes that
+        // merely contain those digits don't match.
+        || message
+            .split(|ch: char| !ch.is_ascii_digit())
+            .any(|token| token == "429")
+}
+
+/// Error code extracted from an `anyhow::Error` chain using local rules only.
+#[cfg(test)]
+pub(crate) fn anyhow_error_code(err: &anyhow::Error) -> Option<RpcErrorCode> {
+    err.chain()
+        .filter_map(|cause| cause.downcast_ref::<agent_client_protocol::Error>())
+        .find_map(acp_error_code)
 }
 
 async fn query_decider(
@@ -310,6 +361,29 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn quota_business_errors_are_detected_by_wording() {
+        for message in [
+            "Quota exceeded: 429 额度已用尽，请访问以下链接购买加量包",
+            // The agent's JSON payload follows the message in the display form.
+            "Internal error: {\n  \"statusCode\": 429,\n  \"category\": \"quota\"\n}",
+            "Rate limit reached for requests",
+            "429 Too Many Requests",
+            "Your credit balance is too low to access the API",
+            "请求过于频繁，请稍后重试（配额已用尽）",
+        ] {
+            assert!(is_quota_error(message), "{message}");
+        }
+        for message in [
+            "Internal error",
+            "Session 01a262429f27 not found",
+            "context length limit exceeded",
+            "4290 tokens remain",
+        ] {
+            assert!(!is_quota_error(message), "{message}");
+        }
+    }
 
     #[test]
     fn parse_decision_respects_threshold_and_categories() {
