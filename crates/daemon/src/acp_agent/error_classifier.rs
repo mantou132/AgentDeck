@@ -188,7 +188,8 @@ fn parse_decision(response: &DecisionResponse) -> Option<RpcErrorCode> {
 
 fn sanitize_error_message(input: &str) -> String {
     let redacted = redact_tokens(input);
-    redacted.chars().take(MAX_MESSAGE_CHARS).collect()
+    let normalized = normalize_dynamic_ids(&redacted);
+    normalized.chars().take(MAX_MESSAGE_CHARS).collect()
 }
 
 fn redact_tokens(input: &str) -> String {
@@ -222,6 +223,76 @@ fn redact_prefix(text: &str, prefix: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Replaces per-request dynamic identifiers (UUIDs, prefixed request/session
+/// IDs, and long hex/numeric tokens) with `<id>` so identical errors share the
+/// same server-side cache key.
+fn normalize_dynamic_ids(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while !rest.is_empty() {
+        let token_len = rest
+            .bytes()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_'))
+            .count();
+        if token_len == 0 {
+            let mut chars = rest.chars();
+            if let Some(ch) = chars.next() {
+                out.push(ch);
+                rest = chars.as_str();
+            }
+            continue;
+        }
+        let token = &rest[..token_len];
+        if is_dynamic_id(token) {
+            out.push_str("<id>");
+        } else {
+            out.push_str(token);
+        }
+        rest = &rest[token_len..];
+    }
+    out
+}
+
+fn is_dynamic_id(token: &str) -> bool {
+    if is_uuid(token) {
+        return true;
+    }
+    for prefix in [
+        "req_",
+        "sess_",
+        "ses_",
+        "msg_",
+        "call_",
+        "run_",
+        "trace_",
+        "resp_",
+        "chatcmpl-",
+    ] {
+        if let Some(suffix) = token.strip_prefix(prefix)
+            && suffix.len() >= 6
+        {
+            return true;
+        }
+    }
+    token.len() >= 8
+        && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && token.bytes().any(|byte| byte.is_ascii_digit())
+}
+
+fn is_uuid(token: &str) -> bool {
+    let bytes = token.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(idx, byte)| {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            *byte == b'-'
+        } else {
+            byte.is_ascii_hexdigit()
+        }
+    })
 }
 
 #[cfg(test)]
@@ -290,13 +361,14 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_redacts_tokens_and_truncates() {
-        let input = "HTTP 401 with Bearer abcdef1234567890 and key sk-proj1234567890";
+    fn sanitize_redacts_tokens_normalizes_ids_and_truncates() {
+        let input = "HTTP 401 req_9f8a2b1c session 550e8400-e29b-41d4-a716-446655440000 \
+                     at 1766159200123 id 01a262429f27 Bearer abcdef1234567890 key sk-proj1234567890";
         let sanitized = sanitize_error_message(input);
-        assert!(sanitized.contains("Bearer <redacted>"));
-        assert!(sanitized.contains("sk-<redacted>"));
-        assert!(!sanitized.contains("abcdef1234567890"));
-        assert!(!sanitized.contains("proj1234567890"));
+        assert_eq!(
+            sanitized,
+            "HTTP 401 <id> session <id> at <id> id <id> Bearer <redacted> key sk-<redacted>"
+        );
 
         let long = "x".repeat(MAX_MESSAGE_CHARS + 50);
         assert_eq!(
@@ -334,6 +406,7 @@ mod tests {
                 let io = TokioIo::new(stream);
                 let payload = body.clone();
                 let _ = http1::Builder::new()
+                    .keep_alive(false)
                     .serve_connection(
                         io,
                         service_fn(move |_req: hyper::Request<Incoming>| {
@@ -343,6 +416,7 @@ mod tests {
                                     Response::builder()
                                         .status(status)
                                         .header("content-type", "application/json")
+                                        .header("connection", "close")
                                         .body(Full::new(Bytes::from(payload)))
                                         .unwrap(),
                                 )

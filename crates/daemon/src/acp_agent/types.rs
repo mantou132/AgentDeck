@@ -412,7 +412,6 @@ pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcEr
 /// Wording agents use for their own quota and rate-limit failures.
 const QUOTA_KEYWORDS: &[&str] = &[
     "quota",
-    "pricing",
     "rate limit",
     "ratelimit",
     "too many requests",
