@@ -1,5 +1,5 @@
 diff --git a/elements/sheet.js b/elements/sheet.js
-index 089bab4..3e5e12a 100644
+index 089bab4..5797cd7 100644
 --- a/elements/sheet.js
 +++ b/elements/sheet.js
 @@ -34,6 +34,7 @@ var __runInitializers = (this && this.__runInitializers) || function (thisArg, i
@@ -10,7 +10,7 @@ index 089bab4..3e5e12a 100644
  import { styleMap } from '@mantou/gem/lib/utils';
  import { easeOutCubic } from '../lib/easing';
  import { setBodyInert } from '../lib/element';
-@@ -281,15 +282,19 @@ let TapSheetElement = (() => {
+@@ -281,23 +282,29 @@ let TapSheetElement = (() => {
              const sheet = new this({
                  ...options,
                  paddingless: options.paddingless ?? options.hasStack,
@@ -36,6 +36,18 @@ index 089bab4..3e5e12a 100644
              const restoreInert = setBodyInert(sheet);
              document.body.append(sheet);
              return DyPromise.new((res) => {
+-                sheet.addEventListener('close', () => res());
++                sheet.addEventListener('close', () => {
++                    restoreInert();
++                    res();
++                }, { once: true });
+             }, { sheet }).finally(async () => {
+                 sheet.closing = true;
+                 await sheet.#finishClose();
+-                restoreInert();
+                 sheet.remove();
+             });
+         }
 diff --git a/elements/carousel.js b/elements/carousel.js
 --- a/elements/carousel.js
 +++ b/elements/carousel.js

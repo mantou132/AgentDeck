@@ -74,7 +74,7 @@ export class DeckSendToElement extends GemElement {
 }
 
 /** Resolves with the picked target, or `null` when the Sheet is dismissed. */
-export const pickSendTarget = (sessionId: string) =>
+export const pickSendTarget = (sessionId: string, onPick?: (target: SendTarget) => void) =>
   new Promise<SendTarget | null>((resolve) => {
     const result = Sheet.open({
       maskClosable: true,
@@ -84,8 +84,9 @@ export const pickSendTarget = (sessionId: string) =>
       body: html`<deck-send-to
         .sessionId=${sessionId}
         @pick=${({ detail }: CustomEvent<SendTarget>) => {
-          resolve(detail);
           result.sheet.close(null);
+          onPick?.(detail);
+          resolve(detail);
         }}
       ></deck-send-to>`,
     });

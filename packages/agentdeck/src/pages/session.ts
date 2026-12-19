@@ -115,9 +115,12 @@ export class AgentDeckSessionPageElement extends GemElement {
 
   /** Selected reply text becomes a quote in the composer of the picked session. */
   #onSendTo = async ({ detail: text }: CustomEvent<string>) => {
-    const target = await pickSendTarget(this.sessionId);
+    const target = await pickSendTarget(this.sessionId, (picked) => {
+      // Focus synchronously inside the tap gesture after the sheet restores `inert` so iOS WKWebView opens the keyboard.
+      if (picked === 'current') this.#composerRef.value?.quoteText(text);
+    });
     if (target === 'current') {
-      this.#composerRef.value?.quoteText(text);
+      return;
     } else if (target === 'new') {
       shareStore({ quote: text.trim() });
     } else if (target) {
