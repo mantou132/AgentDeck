@@ -7,7 +7,7 @@ import { transpileTs } from './helpers/transpile.mjs';
 const source = readFileSync(new URL('../src/lib/follow-bottom.ts', import.meta.url), 'utf8');
 const outputText = transpileTs(source);
 
-function fixture({ active = true, integerScrollTop = false } = {}) {
+function fixture({ active = true, smooth = true, integerScrollTop = false } = {}) {
   const frames = new Map();
   const observers = [];
   let nextFrame = 0;
@@ -78,6 +78,7 @@ function fixture({ active = true, integerScrollTop = false } = {}) {
   const controller = exports.followBottom(viewport, content, {
     onAwayChange: (away) => awayChanges.push(away),
     isActive: () => active,
+    allowSmooth: () => smooth,
   });
   return {
     viewport,
@@ -88,6 +89,9 @@ function fixture({ active = true, integerScrollTop = false } = {}) {
     observers,
     setActive(value) {
       active = value;
+    },
+    setSmooth(value) {
+      smooth = value;
     },
     flush(stepMs = 16.67) {
       now += stepMs;
@@ -411,4 +415,26 @@ test('cleanup cancels pending animations and removes all listeners via AbortCont
   assert.equal(f.frames.size, 0);
   assert.equal(f.viewport.scrollTop, 50);
   assert.equal(f.awayChanges.length, awayCount);
+});
+
+test('disabling smooth scrolling pins resizes immediately during page enter, then glides once enabled', () => {
+  const f = fixture({ smooth: false });
+  f.flush();
+  assert.equal(f.viewport.scrollTop, 800);
+
+  // Content growing after the initial frame while still entering must pin immediately without rAF gliding.
+  f.viewport.scrollHeight = 1120;
+  f.resize();
+  assert.equal(f.viewport.scrollTop, 920);
+  assert.equal(f.frames.size, 0);
+
+  // Once the enter transition finishes, incremental growth glides smoothly again.
+  f.setSmooth(true);
+  f.viewport.scrollHeight = 1220;
+  f.resize();
+  assert.equal(f.frames.size, 1);
+  f.flush();
+  assert.ok(f.viewport.scrollTop > 920 && f.viewport.scrollTop < 1020);
+  f.settle();
+  assert.ok(Math.abs(f.viewport.scrollTop - 1020) <= 0.5);
 });
