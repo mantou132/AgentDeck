@@ -114,13 +114,17 @@ export class AgentDeckSessionPageElement extends GemElement {
   #watchVisibility = () => addListener(document, 'visibilitychange', this.#markRead);
 
   /** Selected reply text becomes a quote in the composer of the picked session. */
-  #onSendTo = async ({ detail: text }: CustomEvent<string>) => {
-    const target = await pickSendTarget(this.sessionId);
-    if (target === 'current') {
-      this.#composerRef.value?.quoteText(text);
-    } else if (target === 'new') {
-      shareStore({ quote: text.trim() });
-    } else if (target) {
+  #onSendTo = ({ detail: text }: CustomEvent<string>) => {
+    pickSendTarget(this.sessionId, async (target) => {
+      if (target === 'current') {
+        // Runs synchronously before any await so iOS WKWebView opens the keyboard inside the tap gesture.
+        this.#composerRef.value?.quoteText(text);
+        return;
+      }
+      if (target === 'new') {
+        shareStore({ quote: text.trim() });
+        return;
+      }
       const session = getSession(target.sessionId);
       if (!session) return;
       try {
@@ -129,7 +133,7 @@ export class AgentDeckSessionPageElement extends GemElement {
         Toast.open('error', i18n.get('composer.draftSaveFailed'));
       }
       openSession(session.sessionId);
-    }
+    });
   };
 
   // The forked session opens with the user message in its composer, ready to edit and resend.

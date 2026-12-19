@@ -1,5 +1,195 @@
+diff --git a/elements/action-sheet.d.ts b/elements/action-sheet.d.ts
+index 1c811ab4a663538b64200fcb14b8236bd6664718..6ca3a6ae5e9d01b2be75d892a1252f10d3a2fb66 100644
+--- a/elements/action-sheet.d.ts
++++ b/elements/action-sheet.d.ts
+@@ -19,7 +19,7 @@ export interface ActionSheetGroup<T = unknown> {
+     actions: ActionSheetAction<T>[];
+     mode?: ActionSheetMode;
+ }
+-export interface ActionSheetOptions<T = unknown> extends Pick<SheetOptions, 'maskClosable'> {
++export interface ActionSheetOptions<T = unknown> extends Pick<SheetOptions, 'maskClosable' | 'disableInert'> {
+     title?: string | TemplateResult;
+     description?: string | TemplateResult;
+     actions?: ActionSheetAction<T>[];
+diff --git a/elements/action-sheet.js b/elements/action-sheet.js
+index fec435356d522b2d066dbc23e634e11b7f74a461..7af0d510451b455b717bee0754269e727907bd08 100644
+--- a/elements/action-sheet.js
++++ b/elements/action-sheet.js
+@@ -296,6 +296,7 @@ let TapActionSheetElement = (() => {
+             const sheetPromise = Sheet.open({
+                 body: html `${actionSheet}`,
+                 disableGesture: true,
++                disableInert: options.disableInert,
+                 maskClosable: options.maskClosable !== false,
+             });
+             return DyPromise.new((resolve) => {
+diff --git a/elements/carousel.js b/elements/carousel.js
+index 2a5ce624be571cd5435314679df56c8f52dda02e..081863c676ddde7fc0e572b1b84b09ca0e23e90c 100644
+--- a/elements/carousel.js
++++ b/elements/carousel.js
+@@ -60,6 +60,9 @@ const style = css({
+       height: 2em;
+       margin-top: 0.75em;
+     }
++    &:not(:has(> li:nth-child(2)))::scroll-marker-group {
++      display: none;
++    }
+     @supports selector(::scroll-marker) {
+       scrollbar-width: none;
+     }
+diff --git a/elements/date-picker.js b/elements/date-picker.js
+index e74fb3e44c30cbd41b9d2be42a821178cf2a90d7..04c452486cf71908ce609782b381616c9e686706 100644
+--- a/elements/date-picker.js
++++ b/elements/date-picker.js
+@@ -64,7 +64,7 @@ const formatOptions = {
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     block-size: 2.5rem;
+     position: relative;
+     display: inline-flex;
+diff --git a/elements/dialog.d.ts b/elements/dialog.d.ts
+index 31f96af51c305959783aacb5523bf48e3e36f5e8..95806315c6dfc1a132108e8053019da642747fd7 100644
+--- a/elements/dialog.d.ts
++++ b/elements/dialog.d.ts
+@@ -17,6 +17,8 @@ export interface DialogOptions {
+     dangerDefaultOkBtn?: boolean;
+     cancelText?: string;
+     okText?: string;
++    /** Keep body children interactive instead of setting `inert` while open */
++    disableInert?: boolean;
+ }
+ export interface DialogOpenOptions<T> {
+     prepareClose?: (ele: T) => void | Promise<void>;
+diff --git a/elements/dialog.js b/elements/dialog.js
+index c9bc1a5335eed36836d8b1857981a680bf049c46..684ed8c72b69e9f1b643ffcc6a09188ceb31cfe9 100644
+--- a/elements/dialog.js
++++ b/elements/dialog.js
+@@ -320,7 +320,7 @@ let TapDialogElement = (() => {
+         // Cannot be used for dynamic forms
+         static open(options) {
+             const dialog = new this({ ...options, open: true });
+-            const restoreInert = setBodyInert(dialog);
++            const restoreInert = options.disableInert ? undefined : setBodyInert(dialog);
+             document.body.append(dialog);
+             // bubble close event close dialog
+             return DyPromise.new((res, rej) => {
+@@ -329,18 +329,19 @@ let TapDialogElement = (() => {
+                     return ele instanceof HTMLSlotElement ? ele.assignedElements()[0] : ele;
+                 };
+                 dialog.addEventListener('close', async () => {
++                    restoreInert?.();
+                     const ele = getBodyEle();
+                     await options.prepareClose?.(ele);
+                     ignoredPromiseReasonSet.add(ele || document.body);
+                     rej(ele);
+                 });
+                 dialog.addEventListener('ok', async () => {
++                    restoreInert?.();
+                     const ele = getBodyEle();
+                     await options.prepareOk?.(ele);
+                     res(ele);
+                 });
+             }, { modal: dialog }).finally(async () => {
+-                restoreInert();
+                 await dialog.#closeAnimate();
+                 dialog.remove();
+             });
+diff --git a/elements/input.js b/elements/input.js
+index 78a9d5b96d54fd27b886d190aeb24bad48a87278..ff3b4ee3bcb2cbf678b307ae6fa2539fedf87dd4 100644
+--- a/elements/input.js
++++ b/elements/input.js
+@@ -74,7 +74,7 @@ class InputHistory {
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     position: relative;
+     display: inline-flex;
+     align-items: stretch;
+diff --git a/elements/photo-browser.d.ts b/elements/photo-browser.d.ts
+index ed2147efa774bf1f1e54fb1be274c56c38e59c02..a265e07702ee7ead532bbccdb0fe1239470eea55 100644
+--- a/elements/photo-browser.d.ts
++++ b/elements/photo-browser.d.ts
+@@ -19,6 +19,8 @@ export interface PhotoBrowserOptions {
+     index?: number;
+     /** Scroll the page so that the origin of the current photo is visible */
+     scrollToOrigin?: boolean;
++    /** Keep body children interactive instead of setting `inert` while open */
++    disableInert?: boolean;
+ }
+ export declare class TapPhotoBrowserElement extends GemElement {
+     #private;
+@@ -31,7 +33,7 @@ export declare class TapPhotoBrowserElement extends GemElement {
+     close: Emitter;
+     closing: boolean;
+     /** Opens the browser; settles when dismissed (tap / pull down / CloseWatcher). */
+-    static open({ items, index, scrollToOrigin }: PhotoBrowserOptions): DyPromise<void, {
++    static open({ items, index, scrollToOrigin, disableInert }: PhotoBrowserOptions): DyPromise<void, {
+         browser: TapPhotoBrowserElement;
+     }> & {
+         browser: TapPhotoBrowserElement;
+diff --git a/elements/photo-browser.js b/elements/photo-browser.js
+index e2b278caef264405e28bd32c1d48549840ac883e..7e85fa1e0a1705d0d0a4f13f267b85af6969443f 100644
+--- a/elements/photo-browser.js
++++ b/elements/photo-browser.js
+@@ -209,19 +209,21 @@ let TapPhotoBrowserElement = (() => {
+         close = (__runInitializers(this, _items_extraInitializers), __runInitializers(this, _close_initializers, void 0));
+         closing = (__runInitializers(this, _close_extraInitializers), __runInitializers(this, _closing_initializers, void 0));
+         /** Opens the browser; settles when dismissed (tap / pull down / CloseWatcher). */
+-        static open({ items, index = 0, scrollToOrigin = false }) {
++        static open({ items, index = 0, scrollToOrigin = false, disableInert = false }) {
+             const browser = new this();
+             browser.items = items;
+             browser.index = index;
+             browser.scrollToOrigin = scrollToOrigin;
+-            const restoreInert = setBodyInert(browser);
++            const restoreInert = disableInert ? undefined : setBodyInert(browser);
+             document.body.append(browser);
+             return DyPromise.new((res) => {
+-                browser.addEventListener('close', () => res());
++                browser.addEventListener('close', () => {
++                    restoreInert?.();
++                    res();
++                });
+             }, { browser }).finally(async () => {
+                 browser.closing = true;
+                 await browser.#closeAnimate();
+-                restoreInert();
+                 browser.remove();
+             });
+         }
+diff --git a/elements/select.js b/elements/select.js
+index b0389853c59fa1664528359e6ee7a594ee303b5b..c390a429a9278815dd9733f404069078cbf7e968 100644
+--- a/elements/select.js
++++ b/elements/select.js
+@@ -42,7 +42,7 @@ import './use';
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     font-size: 0.875em;
+-    inline-size: 15em;
++    inline-size: 100%;
+     block-size: 2.5rem;
+     position: relative;
+     display: inline-flex;
+diff --git a/elements/sheet.d.ts b/elements/sheet.d.ts
+index 2e155125cec21c3f53e80da7439752069ec99f65..dd9bdd79afd7943fbf2675d3260c0390d181ae97 100644
+--- a/elements/sheet.d.ts
++++ b/elements/sheet.d.ts
+@@ -13,6 +13,8 @@ export interface SheetOptions {
+     hasStack?: boolean;
+     paddingless?: boolean;
+     snap?: boolean | number[];
++    /** Keep body children interactive instead of setting `inert` while open */
++    disableInert?: boolean;
+ }
+ export declare class TapSheetElement extends GemElement {
+     #private;
 diff --git a/elements/sheet.js b/elements/sheet.js
-index 089bab4..3e5e12a 100644
+index 089bab4317f4f04e85194f7a0f7b8a6e165e4f42..d277629a7a114428d1cb2000fccf1d85885d1fc8 100644
 --- a/elements/sheet.js
 +++ b/elements/sheet.js
 @@ -34,6 +34,7 @@ var __runInitializers = (this && this.__runInitializers) || function (thisArg, i
@@ -10,7 +200,7 @@ index 089bab4..3e5e12a 100644
  import { styleMap } from '@mantou/gem/lib/utils';
  import { easeOutCubic } from '../lib/easing';
  import { setBodyInert } from '../lib/element';
-@@ -281,15 +282,19 @@ let TapSheetElement = (() => {
+@@ -281,23 +282,29 @@ let TapSheetElement = (() => {
              const sheet = new this({
                  ...options,
                  paddingless: options.paddingless ?? options.hasStack,
@@ -32,63 +222,28 @@ index 089bab4..3e5e12a 100644
 -          `,
 -                open: true,
 -            });
+-            const restoreInert = setBodyInert(sheet);
 +          `, sheet);
-             const restoreInert = setBodyInert(sheet);
++            const restoreInert = options.disableInert ? undefined : setBodyInert(sheet);
              document.body.append(sheet);
              return DyPromise.new((res) => {
-diff --git a/elements/carousel.js b/elements/carousel.js
---- a/elements/carousel.js
-+++ b/elements/carousel.js
-@@ -59,6 +59,9 @@ const style = css({
-       height: 2em;
-       margin-top: 0.75em;
-     }
-+    &:not(:has(> li:nth-child(2)))::scroll-marker-group {
-+      display: none;
-+    }
-     @supports selector(::scroll-marker) {
-       scrollbar-width: none;
-     }
-diff --git a/elements/date-picker.js b/elements/date-picker.js
---- a/elements/date-picker.js
-+++ b/elements/date-picker.js
-@@ -64,7 +64,7 @@
- const style = css `
-   :host(:where(:not([hidden]))) {
-     font-size: 0.875em;
--    inline-size: 15em;
-+    inline-size: 100%;
-     block-size: 2.5rem;
-     position: relative;
-     display: inline-flex;
-diff --git a/elements/input.js b/elements/input.js
---- a/elements/input.js
-+++ b/elements/input.js
-@@ -74,7 +74,7 @@
- const style = css `
-   :host(:where(:not([hidden]))) {
-     font-size: 0.875em;
--    inline-size: 15em;
-+    inline-size: 100%;
-     position: relative;
-     display: inline-flex;
-     align-items: stretch;
-diff --git a/elements/select.js b/elements/select.js
---- a/elements/select.js
-+++ b/elements/select.js
-@@ -42,7 +42,7 @@
- const style = css `
-   :host(:where(:not([hidden]))) {
-     font-size: 0.875em;
--    inline-size: 15em;
-+    inline-size: 100%;
-     block-size: 2.5rem;
-     position: relative;
-     display: inline-flex;
+-                sheet.addEventListener('close', () => res());
++                sheet.addEventListener('close', () => {
++                    restoreInert?.();
++                    res();
++                }, { once: true });
+             }, { sheet }).finally(async () => {
+                 sheet.closing = true;
+                 await sheet.#finishClose();
+-                restoreInert();
+                 sheet.remove();
+             });
+         }
 diff --git a/elements/slider.js b/elements/slider.js
+index db95c062e79bd59d1e8e3e3c09a924f07b64e587..cef96c6dd1f6d26d24f46eca9e0e40a952a226bf 100644
 --- a/elements/slider.js
 +++ b/elements/slider.js
-@@ -47,7 +47,7 @@
+@@ -47,7 +47,7 @@ const elementTheme = createDecoratorTheme({ position: '', positionPoint: '' });
  const style = css `
    :host(:where(:not([hidden]))) {
      font-size: 0.875em;
@@ -97,7 +252,7 @@ diff --git a/elements/slider.js b/elements/slider.js
      --size: 1em;
      --c: calc(var(--size) / 2 + 6px);
      display: inline-flex;
-@@ -64,6 +64,7 @@
+@@ -64,6 +64,7 @@ const style = css `
      padding-block-start: 1em;
    }
    :host([orientation='vertical']) {
