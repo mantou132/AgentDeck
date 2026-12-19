@@ -28,9 +28,13 @@ export class AgentDeckSubagentPageElement extends GemElement {
 
   #pageRef = createRef<TapPageElement>();
   #messagesContentRef = createRef<HTMLElement>();
+  #entered = false;
 
   @effect((i) => [i.subagentId, i.#pageRef.value, i.#messagesContentRef.value])
-  #followMessages = () => followBottom(this.#pageRef.value?.scrollElement, this.#messagesContentRef.value)?.disconnect;
+  #followMessages = () =>
+    followBottom(this.#pageRef.value?.scrollElement, this.#messagesContentRef.value, {
+      allowSmooth: () => this.#entered,
+    })?.disconnect;
 
   #previewAttachment = ({ detail: attachment }: CustomEvent<Attachment>) =>
     openAttachment(attachment, getSession(this.sessionId)?.cwd ?? '');
@@ -44,7 +48,13 @@ export class AgentDeckSubagentPageElement extends GemElement {
     const active = isSubagentActive(subagent);
     const ownPermission = permission?.childSessionId === this.subagentId ? permission : undefined;
     return html`
-      <tap-page ${this.#pageRef} class="bg-bg text-text">
+      <tap-page
+        ${this.#pageRef}
+        class="bg-bg text-text"
+        @full-show=${() => {
+          this.#entered = true;
+        }}
+      >
         <header
           slot="header"
           class="session-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"

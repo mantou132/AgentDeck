@@ -178,6 +178,7 @@ export class AgentDeckSessionPageElement extends GemElement {
   #followMessages = () => {
     this.#following = followBottom(this.#pageRef.value?.scrollElement, this.#messagesContentRef.value, {
       onAwayChange: (showJumpToLatest) => this.#state({ showJumpToLatest }),
+      allowSmooth: () => this.#state.entered,
     });
     return this.#following?.disconnect;
   };

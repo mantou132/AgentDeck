@@ -1,6 +1,7 @@
 type FollowBottomOptions = {
   onAwayChange?: (away: boolean) => void;
   isActive?: () => boolean;
+  allowSmooth?: () => boolean;
 };
 
 // Covers Retina subpixel rounding, iOS bottom rubber-band bounce, and clamping when content shrinks.
@@ -17,7 +18,7 @@ const SMOOTH_SPEED = 14;
 export const followBottom = (
   viewport: HTMLElement | null | undefined,
   content: HTMLElement | undefined,
-  { onAwayChange, isActive = () => true }: FollowBottomOptions = {},
+  { onAwayChange, isActive = () => true, allowSmooth = () => true }: FollowBottomOptions = {},
 ) => {
   if (!viewport || !content) return;
 
@@ -34,7 +35,7 @@ export const followBottom = (
   // Only smooth-scroll within one viewport height; longer distances jump directly to avoid sweeping past
   // intermediate lazy cards (maps, screens) and rasterizing offscreen charts along the way.
   const shouldSmooth = (distance: number) =>
-    distance > BOTTOM_TOLERANCE && viewport.clientHeight > 0 && distance <= viewport.clientHeight;
+    allowSmooth() && distance > BOTTOM_TOLERANCE && viewport.clientHeight > 0 && distance <= viewport.clientHeight;
 
   const cancelFrame = () => {
     jump = false;
