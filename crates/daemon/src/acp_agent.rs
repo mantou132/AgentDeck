@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::peer::RpcErrorCode;
 
 mod catalog;
+mod error_classifier;
 mod login;
 mod meta;
 pub(crate) mod process;
@@ -38,6 +39,9 @@ mod types;
 mod lifecycle_tests;
 
 pub use catalog::{allowed_agents, custom_agent_list, init_allowed_agents};
+#[cfg(test)]
+pub(crate) use error_classifier::anyhow_error_code;
+pub(crate) use error_classifier::{classify_acp_error, classify_anyhow_error};
 pub(crate) use login::{AgentLoginPlan, prepare_agent_login, run_agent_login};
 pub use login::{login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
@@ -1311,30 +1315,7 @@ fn to_json(value: impl Serialize) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_quota_error, runtime::system_prompt_meta, update_to_json};
-
-    #[test]
-    fn quota_business_errors_are_detected_by_wording() {
-        for message in [
-            "Quota exceeded: 429 额度已用尽，请访问以下链接购买加量包",
-            // The agent's JSON payload follows the message in the display form.
-            "Internal error: {\n  \"statusCode\": 429,\n  \"category\": \"quota\"\n}",
-            "Rate limit reached for requests",
-            "429 Too Many Requests",
-            "Your credit balance is too low to access the API",
-            "请求过于频繁，请稍后重试（配额已用尽）",
-        ] {
-            assert!(is_quota_error(message), "{message}");
-        }
-        for message in [
-            "Internal error",
-            "Session 01a262429f27 not found",
-            "context length limit exceeded",
-            "4290 tokens remain",
-        ] {
-            assert!(!is_quota_error(message), "{message}");
-        }
-    }
+    use super::{runtime::system_prompt_meta, update_to_json};
 
     #[test]
     fn rpc_error_codes_serialize_as_snake_case() {

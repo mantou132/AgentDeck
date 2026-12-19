@@ -480,7 +480,7 @@ impl SessionActor {
                 Input::Child(ChildUpdate { session_id, update }) => {
                     self.on_update(update, Some(session_id));
                 }
-                Input::Stop(response) => self.end_turn(response),
+                Input::Stop(response) => self.end_turn(response).await,
                 Input::ControlDone(res) => {
                     if let Some(Ok(control)) = res {
                         match control {
@@ -1088,7 +1088,7 @@ impl SessionActor {
         }
     }
 
-    fn end_turn(&mut self, response: Result<PromptResponse, agent_client_protocol::Error>) {
+    async fn end_turn(&mut self, response: Result<PromptResponse, agent_client_protocol::Error>) {
         let mut turn = self.turn.take().expect("stop of a running turn");
         self.clear_pending_inputs();
         if turn.timed_out {
@@ -1148,7 +1148,7 @@ impl SessionActor {
                     }
                     return;
                 }
-                let code = acp_error_code(&err);
+                let code = classify_acp_error(&self.agent, &err).await;
                 let auth_methods = self.auth_methods_for_code(code);
                 let message = err.to_string();
                 self.touch_updated_at();

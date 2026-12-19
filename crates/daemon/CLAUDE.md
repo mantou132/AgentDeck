@@ -17,7 +17,7 @@
 - `src/startup_hints.rs`：启动提示（开放 `desktop` 时检查 `browser4agent`）。
 - `src/remote_auth.rs`（`remote_auth/{browser,handoff,runner}.rs`）：统一远端授权底座与 `RemoteAuthManager`（`auth_start` / `auth_cancel` / `auth_state`），覆盖 ACP Agent 登录与外部 CLI 授权（`BROWSER`/`open`/`xdg-open` shim、localhost 回调 / 外链 / Device Code 路由，以及授权成功后的 daemon 侧自动续跑）。
 - `src/acp_agent/`：
-  - `acp_agent.rs`（`types.rs`）/ `runtime.rs`：ACP 客户端入口、对外协议类型与共享子进程生命周期（`AcpRuntime`）。
+  - `acp_agent.rs`（`types.rs`、`error_classifier.rs`）/ `runtime.rs`：ACP 客户端入口、对外协议类型、基于决策模型的业务错误分类（本地快路径 + 远端 Clef 决策接口 + 超时降级）与共享子进程生命周期（`AcpRuntime`）。
   - `login.rs`（`login/{command,remote}.rs`）：CLI `login`/`logout`/`open` 与 ACP 远端登录计划/执行（接入 `remote_auth::RemoteAuthManager`，成功后重启 `AcpRuntime`）。
   - `session.rs`（`session/event_log.rs`）/ `meta.rs`：会话 actor（`(epoch, seq)` 有界事件日志、流式 chunk 合并、多端订阅、后台回合与未作答请求）与主机级元数据 `session_meta.json`（reset 保留）。
   - `catalog.rs` / `provision.rs`（`provision/{binary,npx}.rs`）/ `process.rs`：Agent 注册表（后台刷新不阻塞启动）、环境组装、预编译下载与跨平台进程树终止（Unix 进程组 `SIGKILL`、Windows Job Object）。托管二进制发现新版时先启动已装版本、后台下载，完成后按空闲回收规则停止旧 runtime 供下次切换并清理旧版本；清理跳过仍被 runtime 使用、manifest 指向和正在后台下载的目录（`free` 与 `opencode` 共用安装目录，更新 `opencode` 时两者同时标记回收）。npx 型 agent 用 `npx-manifest.json` 记录上次缓存的精确 package 列表并以 `--prefer-offline` 启动，registry 升级时后台预热新版到独立的 npx 缓存目录，完成后更新 manifest 并触发空闲回收（仅长驻 runtime 触发后台更新）；自定义 agent 的 `command` 不受影响。
