@@ -164,7 +164,8 @@ export const groupTimelineMessages = (
     // Some agents ask without tagging the tool call (dsh's legacy ask tool), so the question keeps the place it
     // arrived at instead of following the whole turn to the end.
     for (const elicitation of anchored.get(msg.id) ?? []) {
-      unplaced.delete(elicitation);
+      // Already placed after its tool call above when the question arrived on that same message.
+      if (!unplaced.delete(elicitation)) continue;
       result.push({ type: 'elicitation', elicitation });
       currentGroup = null;
     }

@@ -92,6 +92,15 @@ test('a question follows the tool call that asked it and splits its process grou
   assert.equal(items[4].elicitation, other);
 });
 
+test('a question anchored to the tool that asked it is shown once', () => {
+  const { app } = documentFixture();
+  const tool = (id) => ({ id, type: 'tool', data: { toolCallId: id, title: id, status: 'completed' } });
+  const messages = [{ id: 'user', role: 'user', text: '?' }, tool('ask')];
+  const asked = { request: askRequest(), anchorId: 'ask' };
+  const items = app.groupTimelineMessages(messages, true, [asked]);
+  assert.deepEqual(plain(items.map((item) => item.type)), ['message', 'group', 'elicitation']);
+});
+
 test('a question without a tagged tool call stays where it arrived', () => {
   const { app } = documentFixture();
   const tool = (id) => ({ id, type: 'tool', data: { toolCallId: id, title: id, status: 'completed' } });
