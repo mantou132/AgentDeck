@@ -22,7 +22,7 @@ import { hasPendingElicitation } from 'src/session/elicitation';
 import type { DeckSession } from 'src/session/types';
 import { setSkillEnabled } from 'src/state/app';
 import { startAgentLogin } from 'src/state/auth';
-import { isSplitView, layoutStore } from 'src/state/layout';
+import { layoutStore } from 'src/state/layout';
 import { suppressSessionPush } from 'src/state/push';
 import {
   cancelTurn,
@@ -178,7 +178,7 @@ export class AgentDeckSessionPageElement extends GemElement {
   #followMessages = () => {
     this.#following = followBottom(this.#pageRef.value?.scrollElement, this.#messagesContentRef.value, {
       onAwayChange: (showJumpToLatest) => this.#state({ showJumpToLatest }),
-      allowSmooth: () => this.#state.entered || isSplitView(),
+      allowSmooth: () => this.#state.entered,
     });
     return this.#following?.disconnect;
   };

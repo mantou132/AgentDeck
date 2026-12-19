@@ -7,7 +7,6 @@ import { followBottom } from 'src/lib/follow-bottom';
 import { hapticWarning } from 'src/lib/haptics';
 import { openAttachment } from 'src/navigation';
 import { style } from 'src/pages/session';
-import { isSplitView } from 'src/state/layout';
 import { cancelSubagent, getSession } from 'src/state/sessions';
 import { agentdeckStore, getMessages, getRuntime, messagesStore, sessionsStore } from 'src/state/store';
 import { resolvePermission } from 'src/state/user-input';
@@ -34,7 +33,7 @@ export class AgentDeckSubagentPageElement extends GemElement {
   @effect((i) => [i.subagentId, i.#pageRef.value, i.#messagesContentRef.value])
   #followMessages = () =>
     followBottom(this.#pageRef.value?.scrollElement, this.#messagesContentRef.value, {
-      allowSmooth: () => this.#entered || isSplitView(),
+      allowSmooth: () => this.#entered,
     })?.disconnect;
 
   #previewAttachment = ({ detail: attachment }: CustomEvent<Attachment>) =>
