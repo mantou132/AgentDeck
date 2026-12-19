@@ -1,4 +1,3 @@
-import type { Emitter } from '@mantou/gem/lib/decorators';
 import { Sheet } from '@mantou/tap-ui/elements/sheet';
 import { blockContainer } from '@mantou/tap-ui/lib/styles';
 import { i18n } from 'src/i18n';
@@ -37,7 +36,7 @@ const style = css`
 @connectStore(sessionsStore)
 export class DeckSendToElement extends GemElement {
   @property sessionId = '';
-  @emitter pick: Emitter<SendTarget>;
+  @property onPick?: (target: SendTarget) => void;
 
   /** Sessions from the current session's group first, then the others in list order. */
   get #otherSessions() {
@@ -55,8 +54,8 @@ export class DeckSendToElement extends GemElement {
     return html`
       <tap-cell-group
         .items=${[
-          { label: i18n.get('sendTo.current'), onClick: () => this.pick('current') },
-          { label: i18n.get('sendTo.new'), onClick: () => this.pick('new') },
+          { label: i18n.get('sendTo.current'), onClick: () => this.onPick?.('current') },
+          { label: i18n.get('sendTo.new'), onClick: () => this.onPick?.('new') },
         ]}
       ></tap-cell-group>
       <tap-cell-group
@@ -66,28 +65,28 @@ export class DeckSendToElement extends GemElement {
             <div class="line">${session.title || i18n.get('session.untitled')}</div>
             <div class="line path">${displayPath(session.cwd)}</div>
           `,
-          onClick: () => this.pick({ sessionId: session.sessionId }),
+          onClick: () => this.onPick?.({ sessionId: session.sessionId }),
         }))}
       ></tap-cell-group>
     `;
   };
 }
 
-/** Resolves with the picked target, or `null` when the Sheet is dismissed. */
-export const pickSendTarget = (sessionId: string) =>
-  new Promise<SendTarget | null>((resolve) => {
-    const result = Sheet.open({
-      maskClosable: true,
-      header: i18n.get('sendTo.heading'),
-      // Pulling up scales only the Stack beside the split view sidebar; fit the content instead
-      snap: !isSplitView(),
-      body: html`<deck-send-to
-        .sessionId=${sessionId}
-        @pick=${({ detail }: CustomEvent<SendTarget>) => {
-          resolve(detail);
-          result.sheet.close(null);
-        }}
-      ></deck-send-to>`,
-    });
-    result.finally(() => resolve(null));
+/** Opens the target picker sheet and invokes `onPick` synchronously inside the tap gesture after closing. */
+export const pickSendTarget = (sessionId: string, onPick: (target: SendTarget) => void) => {
+  const result = Sheet.open({
+    maskClosable: true,
+    // Keep the page focusable so `onPick` can focus the composer inside the iOS tap gesture
+    disableInert: true,
+    header: i18n.get('sendTo.heading'),
+    // Pulling up scales only the Stack beside the split view sidebar; fit the content instead
+    snap: !isSplitView(),
+    body: html`<deck-send-to
+      .sessionId=${sessionId}
+      .onPick=${(target: SendTarget) => {
+        result.sheet.close(null);
+        onPick(target);
+      }}
+    ></deck-send-to>`,
   });
+};
