@@ -395,10 +395,8 @@ pub(super) struct ChildUpdate {
 
 /// Error code for ACP errors that the client handles specially.
 pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcErrorCode> {
-    // Quota and rate-limit failures are agent business errors: the ACP code is
-    // generic and the agent puts its own payload in the message. Match that
-    // wording for now.
-    // TODO: classify agent business errors with a decision model.
+    // Local fallback rules for ACP errors (used directly on the fast path and
+    // when the remote decision model in `error_classifier` is unavailable).
     if is_quota_error(&err.to_string()) {
         return Some(RpcErrorCode::QuotaExceeded);
     }
@@ -442,6 +440,7 @@ pub(super) fn is_quota_error(message: &str) -> bool {
 }
 
 /// Error code extracted from an `anyhow::Error` chain.
+#[cfg(test)]
 pub(crate) fn anyhow_error_code(err: &anyhow::Error) -> Option<RpcErrorCode> {
     err.chain()
         .filter_map(|cause| cause.downcast_ref::<agent_client_protocol::Error>())

@@ -1020,6 +1020,7 @@ fn required_f64(params: &Value, field: &str, method: &str) -> Result<f64, String
 
 /// An agent failure for the app. ACP `AuthRequired` gets the `auth_required`
 /// code, so the app can tell the user to sign in to the agent on this computer.
+#[cfg(test)]
 pub(crate) fn agent_error(err: anyhow::Error) -> RpcError {
     RpcError {
         code: acp_agent::anyhow_error_code(&err),
@@ -1035,7 +1036,12 @@ async fn agent_error_for(
     agent: &str,
     err: anyhow::Error,
 ) -> RpcError {
-    let mut rpc_err = agent_error(err);
+    let code = acp_agent::classify_anyhow_error(agent, &err).await;
+    let mut rpc_err = RpcError {
+        code,
+        message: err.to_string(),
+        data: None,
+    };
     if rpc_err.code == Some(RpcErrorCode::AuthRequired) {
         let auth_methods = sessions.auth_methods(agent).await;
         if !auth_methods.is_empty() {

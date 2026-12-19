@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::peer::RpcErrorCode;
 
 mod catalog;
+mod error_classifier;
 mod login;
 mod meta;
 pub(crate) mod process;
@@ -38,6 +39,7 @@ mod types;
 mod lifecycle_tests;
 
 pub use catalog::{allowed_agents, custom_agent_list, init_allowed_agents};
+pub(crate) use error_classifier::{classify_acp_error, classify_anyhow_error};
 pub(crate) use login::{AgentLoginPlan, prepare_agent_login, run_agent_login};
 pub use login::{login_agent, logout_agent, open_agent};
 pub(crate) use meta::SessionMetaStore;
