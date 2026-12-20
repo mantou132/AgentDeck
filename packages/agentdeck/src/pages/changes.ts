@@ -99,13 +99,13 @@ export class DeckChangesPageElement extends GemElement {
             @click=${() => this.#state({ revision: this.#state.revision + 1 })}
           ></tap-use>
         </tap-navbar>
-        <div slot="header" class="flex flex-wrap items-center justify-between gap-2 border-b border-border-strong bg-bg-light/75 px-4 py-2.5 backdrop-blur-lg">
-          <div class="flex min-w-0 items-center gap-2">
+        <div slot="header" class="flex h-10 items-center justify-between gap-2 border-b border-border-strong bg-bg-light/75 px-4 backdrop-blur-lg">
+          <div class="flex min-w-0 flex-1 items-center gap-2">
             <span class="truncate font-mono text-xs font-medium text-text">${repoName}</span>
             <button
               v-if=${!!branch}
               type="button"
-              class="inline-flex max-w-[50%] shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong active:scale-[0.95]"
+              class="inline-flex max-w-[45%] shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary-strong active:scale-[0.95]"
               title=${i18n.get('changes.history')}
               @click=${() => openGitLog(this.cwd)}
             >
@@ -119,7 +119,7 @@ export class DeckChangesPageElement extends GemElement {
               ${commit?.shortId}
             </span>
           </div>
-          <div v-if=${!loading && !error} class="flex items-center gap-2 text-xs">
+          <div v-if=${!loading && !error} class="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
             <span class="text-describe">
               ${files.length === 1 ? i18n.get('changes.fileChanged') : i18n.get('changes.filesChanged', String(files.length))}
             </span>

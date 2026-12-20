@@ -60,7 +60,7 @@ export class DeckGitLogPageElement extends GemElement {
             @click=${() => this.#state({ revision: this.#state.revision + 1 })}
           ></tap-use>
         </tap-navbar>
-        <div slot="header" class="flex min-w-0 items-center gap-2 border-b border-border-strong bg-bg-light/75 px-4 py-2.5 backdrop-blur-lg">
+        <div slot="header" class="flex h-10 min-w-0 items-center gap-2 border-b border-border-strong bg-bg-light/75 px-4 backdrop-blur-lg">
           <span class="truncate font-mono text-xs font-medium text-text">${repoName}</span>
           <span
             v-if=${!!branch}

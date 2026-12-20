@@ -51,7 +51,10 @@ const style = css`
   }
   tap-use {
     flex-shrink: 0;
-    width: 1.5rem;
+    box-sizing: border-box;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0.375rem;
     color: ${agentDeckTheme.primaryColor};
   }
   .text {
@@ -110,6 +113,7 @@ export class DeckAppElement extends GemElement {
   // Shows the app's own name; the directory name stands in when the host can't be read.
   @effect((i) => [i.path])
   #readManifest = async () => {
+    this.#state({ iconFailed: false });
     if (!this.#usable) return;
     try {
       this.#state({ manifest: await readAppManifest(this.#entry) });
@@ -213,10 +217,10 @@ export class DeckAppElement extends GemElement {
         @click=${() => openPreview(this.#entry, { headerless: true })}
       >
         <img
-          v-if=${this.#usable && !iconFailed}
+          v-if=${isMobileApp && this.#usable && !iconFailed}
           class="icon"
           alt=""
-          src=${isMobileApp ? toPreviewUrl(`${this.#dir}/icon.svg`) : ''}
+          src=${isMobileApp && this.#usable ? toPreviewUrl(`${this.#dir}/icon.svg`) : ''}
           @error=${() => this.#state({ iconFailed: true })}
         />
         <tap-use v-else .element=${icons.code}></tap-use>
