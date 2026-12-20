@@ -23,6 +23,18 @@ index fec435356d522b2d066dbc23e634e11b7f74a461..7af0d510451b455b717bee0754269e72
                  maskClosable: options.maskClosable !== false,
              });
              return DyPromise.new((resolve) => {
+diff --git a/elements/card.js b/elements/card.js
+index 0d06032..168381a 100644
+--- a/elements/card.js
++++ b/elements/card.js
+@@ -412,7 +412,6 @@ let TapCardElement = (() => {
+             ${this.#cardRef}
+             part=${TapCardElement.card}
+             class="card"
+-            pull-activate=${0.1}
+             disable-scroll-mask
+             ?disable-gesture=${!this.expand}
+             @pull=${this.#onBodyPull}
 diff --git a/elements/carousel.js b/elements/carousel.js
 index 2a5ce624be571cd5435314679df56c8f52dda02e..081863c676ddde7fc0e572b1b84b09ca0e23e90c 100644
 --- a/elements/carousel.js
@@ -98,6 +110,164 @@ index 78a9d5b96d54fd27b886d190aeb24bad48a87278..ff3b4ee3bcb2cbf678b307ae6fa2539f
      position: relative;
      display: inline-flex;
      align-items: stretch;
+diff --git a/elements/page.js b/elements/page.js
+index e2c9c67..cf466c9 100644
+--- a/elements/page.js
++++ b/elements/page.js
+@@ -37,7 +37,6 @@ import { createRef, createState, css, html } from '@mantou/gem/lib/element';
+ import { createStore } from '@mantou/gem/lib/store';
+ import { addListener, classMap, styleMap } from '@mantou/gem/lib/utils';
+ import { icons } from '../lib/icons';
+-import { clamp } from '../lib/number';
+ import { theme } from '../lib/theme';
+ import { TapVisibleBaseElement } from './base/visible';
+ import { Stack } from './stack';
+@@ -49,12 +48,12 @@ export const pageStore = createStore({
+     shouldFullscreen: false,
+ });
+ /**Pull distance that triggers refresh */
+-const PULL_THRESHOLD = 72;
++const PULL_THRESHOLD = 60;
+ /**Held height while refreshing */
+ const PULL_HOLD = 44;
+-const PULL_MAX = 96;
+-/**Like native, a slight drag at the top doesn't start pulling */
+-const PULL_ACTIVATE = 24;
++const PULL_MAX = 140;
++const PULL_SETTLE_DURATION = 400;
++const PULL_SETTLE_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
+ const style = css `
+   :host(:where(:not([hidden]))) {
+     position: absolute;
+@@ -154,8 +155,8 @@ const style = css `
+   /* Pull moves the slotted content itself, so the main layout stays untouched */
+   /* Only while pulled, otherwise it would override the transitions of the content */
+   .pulled ::slotted(*) {
+-    translate: 0 var(--pull);
+-    transition: translate 200ms ${theme.timingFunction};
++    translate: 0 var(--pull, 0px);
++    transition: translate ${PULL_SETTLE_DURATION}ms ${PULL_SETTLE_EASING};
+   }
+   /* The gap above the content, clips the indicator so it never shows through the header */
+   .refresh {
+@@ -164,7 +165,7 @@ const style = css `
+     inset-inline: 0;
+     height: var(--pull, 0px);
+     overflow: hidden;
+-    transition: height 200ms ${theme.timingFunction};
++    transition: height ${PULL_SETTLE_DURATION}ms ${PULL_SETTLE_EASING};
+   }
+   /* Centered once the gap fits */
+   .refresh-icon {
+@@ -175,7 +176,9 @@ const style = css `
+     height: 1.25em;
+     color: ${theme.describeColor};
+     translate: -50% min(calc(var(--pull, 0px) - 1.25em), calc(var(--pull, 0px) / 2 - 0.625em));
+-    transition: translate 200ms ${theme.timingFunction};
++    transition:
++      translate ${PULL_SETTLE_DURATION}ms ${PULL_SETTLE_EASING},
++      opacity 300ms ${PULL_SETTLE_EASING};
+   }
+   .dragging ::slotted(*),
+   .dragging :is(.refresh, .refresh-icon) {
+@@ -294,7 +298,7 @@ let TapPageElement = (() => {
+             _dim_decorators = [state];
+             _fullscreen_decorators = [state];
+             _private_spinIcon_decorators = [effect((i) => [i.#state.refreshing])];
+-            _private_settle_decorators = [effect((i) => [i.#state.pull])];
++            _private_settle_decorators = [effect((i) => [i.#state.pull, i.#state.dragging])];
+             _private_watchPull_decorators = [effect((i) => [i.refreshable])];
+             _private_watchHeader_decorators = [effect((i) => [i.floatheader, i.#state.scrolled])];
+             _private_watchExpandable_decorators = [effect(() => [pageStore.shouldDim])];
+@@ -414,19 +415,15 @@ let TapPageElement = (() => {
+             this.dispatchEvent(new CustomEvent(type, { detail: evt.detail, bubbles: true, composed: true }));
+         };
+         #damp = (dy) => {
+-            const max = Math.max(PULL_MAX, this.#pullThreshold * 1.33);
+-            return clamp(0, (dy - PULL_ACTIVATE) * 0.45, max);
++            if (dy <= 0)
++                return 0;
++            const max = Math.max(PULL_MAX, this.#pullThreshold * 2);
++            return (max * dy) / (dy + max / 0.85);
+         };
+         #doneRefresh = () => {
+             if (!this.#state.refreshing)
+                 return;
+             this.#state({ refreshing: false, pull: 0 });
+         };
+-        #startRefresh = () => {
+-            if (this.#state.refreshing)
+-                return;
+-            this.#state({ refreshing: true, pull: PULL_HOLD });
+-            this.refresh(this.#doneRefresh);
+-        };
+         #spinIcon = __runInitializers(this, _private_spinIcon_initializers, () => {
+             if (!this.#state.refreshing)
+@@ -451,19 +448,25 @@ let TapPageElement = (() => {
+         #onPull = (__runInitializers(this, _private_spinIcon_extraInitializers), (evt) => {
+             this.#closeSwipeout();
+             const pull = this.#damp(evt.detail.distance);
+             this.#state({ pull, dragging: true, rotate: this.#pullRotate(pull) });
+         });
+         #onPullEnd = (evt) => {
+-            this.#state({ pull: 0, dragging: false });
+-            if (this.#damp(evt.detail.distance) >= this.#pullThreshold)
+-                this.#startRefresh();
++            const shouldRefresh = !this.#state.refreshing && this.#damp(evt.detail.distance) >= this.#pullThreshold;
++            if (shouldRefresh) {
++                this.#state({ pull: PULL_HOLD, dragging: false, refreshing: true });
++                this.refresh(this.#doneRefresh);
++                return;
++            }
++            this.#state({ pull: 0, dragging: false });
+         };
+         /** Stays pulled until the content settles back */
+         #settle = __runInitializers(this, _private_settle_initializers, () => {
+-            if (this.#state.pull) {
++            if (this.#state.pull || this.#state.dragging) {
+                 this.#state({ pulled: true });
+                 return;
+             }
+-            const timer = setTimeout(() => this.#state({ pulled: false }), 200);
++            if (!this.#state.pulled)
++                return;
++            const timer = setTimeout(() => this.#state({ pulled: false }), PULL_SETTLE_DURATION + 20);
+             return () => clearTimeout(timer);
+         });
+@@ -536,6 +558,9 @@ let TapPageElement = (() => {
+         }));
+         #content = (__runInitializers(this, _private_watchLoading_extraInitializers), __runInitializers(this, _private_content_initializers, () => {
+             const { pull, dragging, refreshing, rotate, headerHeight, footerHeight, animateInsets, pulled } = this.#state;
++            const progress = Math.min(1, pull / this.#pullThreshold);
++            const reveal = Math.max(0, (progress - 0.35) / 0.65);
++            const showRefreshIcon = refreshing || (dragging && pull > 0);
+             return html `
+       <div ${this.#headerRef} class="header" part=${TapPageElement.header}>
+         <slot ${this.#headerSlotRef} name=${TapPageElement.header}></slot>
+@@ -550,13 +572,12 @@ let TapPageElement = (() => {
+         class=${classMap({ main: true, dragging, pulled, 'animate-insets': animateInsets })}
+         part=${TapPageElement.main}
+         style=${styleMap({
+-                '--pull': pull ? `${pull}px` : undefined,
++                '--pull': `${pull}px`,
+                 '--header-height': `${headerHeight}px`,
+                 '--footer-height': `${footerHeight}px`,
+             })}
+         disable-scroll-mask
+         .resizeBox=${'border-box'}
+-        pull-activate=${PULL_ACTIVATE}
+         ?disable-gesture=${!this.refreshable || refreshing || pageStore.shouldDim}
+         @pull=${this.#onPull}
+         @pull-end=${this.#onPullEnd}
+@@ -569,7 +593,7 @@ let TapPageElement = (() => {
+             part=${TapPageElement.refresh}
+             style=${styleMap({
+                 transform: !refreshing && `rotate(${rotate}deg)`,
+-                opacity: refreshing ? 1 : Math.min(1, pull / this.#pullThreshold),
++                opacity: refreshing ? 1 : showRefreshIcon ? reveal * reveal : 0,
+             })}
+             .element=${icons.refresh}
+           ></tap-use>
 diff --git a/elements/photo-browser.d.ts b/elements/photo-browser.d.ts
 index ed2147efa774bf1f1e54fb1be274c56c38e59c02..a265e07702ee7ead532bbccdb0fe1239470eea55 100644
 --- a/elements/photo-browser.d.ts
@@ -150,6 +320,178 @@ index e2b278caef264405e28bd32c1d48549840ac883e..7e85fa1e0a1705d0d0a4f13f267b85af
                  browser.remove();
              });
          }
+diff --git a/elements/pull-container.d.ts b/elements/pull-container.d.ts
+index 122222d..accf62c 100644
+--- a/elements/pull-container.d.ts
++++ b/elements/pull-container.d.ts
+@@ -15,7 +15,6 @@ export declare class TapPullContainerElement extends TapScrollBaseElement {
+     disableScroll: boolean;
+     /** Include a swipe in `pull-end` / `push-end`; disabled by default. */
+     detectSwipe: boolean;
+-    pullActivate: number;
+     pull: Emitter<PullEventDetail>;
+     pullEnd: Emitter<PullEndEventDetail>;
+     push: Emitter<PushEventDetail>;
+diff --git a/elements/pull-container.js b/elements/pull-container.js
+index 2cf55b2..d6e5445 100644
+--- a/elements/pull-container.js
++++ b/elements/pull-container.js
+@@ -32,12 +32,12 @@ var __runInitializers = (this && this.__runInitializers) || function (thisArg, i
+     }
+     return useValue ? value : void 0;
+ };
+-import { getSwipe, lockAxis } from '@mantou/gem/elements/base/gesture';
+-import { adoptedStyle, boolattribute, customElement, emitter, mounted, numattribute } from '@mantou/gem/lib/decorators';
++import { AXIS_LOCK_BIAS, getSwipe } from '@mantou/gem/elements/base/gesture';
++import { adoptedStyle, boolattribute, customElement, emitter, mounted } from '@mantou/gem/lib/decorators';
+ import { css } from '@mantou/gem/lib/element';
+ import { addListener } from '@mantou/gem/lib/utils';
+ import { TapScrollBaseElement } from './base/scroll';
+-const PULL_ACTIVATE = 10;
++const AXIS_LOCK_SLOP = 4;
+ const SCROLL_DEVIATION = 0.5;
+ const style = css `
+   :host(:where(:not([hidden]))) {
+@@ -60,9 +60,6 @@ let TapPullContainerElement = (() => {
+     let _detectSwipe_decorators;
+     let _detectSwipe_initializers = [];
+     let _detectSwipe_extraInitializers = [];
+-    let _pullActivate_decorators;
+-    let _pullActivate_initializers = [];
+-    let _pullActivate_extraInitializers = [];
+     let _pull_decorators;
+     let _pull_initializers = [];
+     let _pull_extraInitializers = [];
+@@ -85,7 +82,6 @@ let TapPullContainerElement = (() => {
+             _disableGesture_decorators = [boolattribute];
+             _disableScroll_decorators = [boolattribute];
+             _detectSwipe_decorators = [boolattribute];
+-            _pullActivate_decorators = [numattribute];
+             _pull_decorators = [emitter];
+             _pullEnd_decorators = [emitter];
+             _push_decorators = [emitter];
+@@ -94,7 +90,6 @@ let TapPullContainerElement = (() => {
+             __esDecorate(null, null, _disableGesture_decorators, { kind: "field", name: "disableGesture", static: false, private: false, access: { has: obj => "disableGesture" in obj, get: obj => obj.disableGesture, set: (obj, value) => { obj.disableGesture = value; } }, metadata: _metadata }, _disableGesture_initializers, _disableGesture_extraInitializers);
+             __esDecorate(null, null, _disableScroll_decorators, { kind: "field", name: "disableScroll", static: false, private: false, access: { has: obj => "disableScroll" in obj, get: obj => obj.disableScroll, set: (obj, value) => { obj.disableScroll = value; } }, metadata: _metadata }, _disableScroll_initializers, _disableScroll_extraInitializers);
+             __esDecorate(null, null, _detectSwipe_decorators, { kind: "field", name: "detectSwipe", static: false, private: false, access: { has: obj => "detectSwipe" in obj, get: obj => obj.detectSwipe, set: (obj, value) => { obj.detectSwipe = value; } }, metadata: _metadata }, _detectSwipe_initializers, _detectSwipe_extraInitializers);
+-            __esDecorate(null, null, _pullActivate_decorators, { kind: "field", name: "pullActivate", static: false, private: false, access: { has: obj => "pullActivate" in obj, get: obj => obj.pullActivate, set: (obj, value) => { obj.pullActivate = value; } }, metadata: _metadata }, _pullActivate_initializers, _pullActivate_extraInitializers);
+             __esDecorate(null, null, _pull_decorators, { kind: "field", name: "pull", static: false, private: false, access: { has: obj => "pull" in obj, get: obj => obj.pull, set: (obj, value) => { obj.pull = value; } }, metadata: _metadata }, _pull_initializers, _pull_extraInitializers);
+             __esDecorate(null, null, _pullEnd_decorators, { kind: "field", name: "pullEnd", static: false, private: false, access: { has: obj => "pullEnd" in obj, get: obj => obj.pullEnd, set: (obj, value) => { obj.pullEnd = value; } }, metadata: _metadata }, _pullEnd_initializers, _pullEnd_extraInitializers);
+             __esDecorate(null, null, _push_decorators, { kind: "field", name: "push", static: false, private: false, access: { has: obj => "push" in obj, get: obj => obj.push, set: (obj, value) => { obj.push = value; } }, metadata: _metadata }, _push_initializers, _push_extraInitializers);
+@@ -109,8 +104,7 @@ let TapPullContainerElement = (() => {
+         disableScroll = (__runInitializers(this, _disableGesture_extraInitializers), __runInitializers(this, _disableScroll_initializers, void 0));
+         /** Include a swipe in `pull-end` / `push-end`; disabled by default. */
+         detectSwipe = (__runInitializers(this, _disableScroll_extraInitializers), __runInitializers(this, _detectSwipe_initializers, void 0));
+-        pullActivate = (__runInitializers(this, _detectSwipe_extraInitializers), __runInitializers(this, _pullActivate_initializers, void 0));
+-        pull = (__runInitializers(this, _pullActivate_extraInitializers), __runInitializers(this, _pull_initializers, void 0));
++        pull = (__runInitializers(this, _detectSwipe_extraInitializers), __runInitializers(this, _pull_initializers, void 0));
+         pullEnd = (__runInitializers(this, _pull_extraInitializers), __runInitializers(this, _pullEnd_initializers, void 0));
+         push = (__runInitializers(this, _pullEnd_extraInitializers), __runInitializers(this, _push_initializers, void 0));
+         pushEnd = (__runInitializers(this, _push_extraInitializers), __runInitializers(this, _pushEnd_initializers, void 0));
+@@ -125,9 +119,6 @@ let TapPullContainerElement = (() => {
+         #scrollContainers = [];
+         #swipeStart;
+         #swipeMoves = [];
+-        get #pullActivate() {
+-            return this.pullActivate || PULL_ACTIVATE;
+-        }
+         #reset = () => {
+             if (this.#pointerId !== undefined && this.hasPointerCapture(this.#pointerId)) {
+                 try {
+@@ -225,7 +216,6 @@ let TapPullContainerElement = (() => {
+             const dy = evt.clientY - this.#startY;
+             const dx = evt.clientX - this.#startX;
+             const pulling = dy > 0;
+-            const distance = Math.abs(dy);
+             if (dy !== 0 && (pulling ? this.#hasScrolled() : this.#canScrollDown())) {
+                 this.#startY = evt.clientY;
+                 this.#startX = evt.clientX;
+@@ -233,20 +223,19 @@ let TapPullContainerElement = (() => {
+                 return;
+             }
+             if (!this.#axisLocked) {
+-                const axis = lockAxis(dx, dy);
+-                if (!axis)
++                if (Math.max(Math.abs(dx), Math.abs(dy)) < AXIS_LOCK_SLOP)
+                     return;
+                 // A horizontal drag belongs to nested gestures (e.g. swipeout) for the rest of this touch
+-                if (axis === 'x') {
++                if (Math.abs(dx) > Math.abs(dy) * AXIS_LOCK_BIAS) {
+                     this.#reset();
+                     return;
+                 }
+                 this.#axisLocked = true;
+             }
+-            if (distance < this.#pullActivate)
+-                return;
+             this.#pulling = pulling;
+             this.#pushing = !pulling;
++            this.#startY += Math.sign(dy) * AXIS_LOCK_SLOP;
++            this.#startX = evt.clientX;
+             this.#swipeMoves.length = 0;
+             this.#swipeMoves.push(evt);
+             try {
+@@ -257,38 +246,40 @@ let TapPullContainerElement = (() => {
+             }
+             if (evt.cancelable)
+                 evt.preventDefault();
++            const distance = Math.max(0, pulling ? evt.clientY - this.#startY : this.#startY - evt.clientY);
+             this.#distance = distance;
+             if (pulling) {
+                 this.pull({ distance });
+             }
+             else {
+                 this.push({ distance });
+             }
+         };
+         #onTouchMove = (evt) => {
+-            if (!this.#tracking || evt.touches.length !== 1 || this.disableScroll)
++            if (!this.#tracking || evt.touches.length !== 1)
+                 return;
++            if (this.#pulling || this.#pushing) {
++                if (evt.cancelable)
++                    evt.preventDefault();
++                return;
++            }
+             const touch = evt.touches[0];
+             const dy = touch.clientY - this.#startY;
+             const dx = touch.clientX - this.#startX;
+-            if (this.#pulling || (!this.#hasScrolled() && dy > 0 && Math.abs(dx) <= dy)) {
++            if (this.disableScroll) {
++                if (Math.abs(dx) <= Math.abs(dy) && evt.cancelable)
++                    evt.preventDefault();
++                return;
++            }
++            if (!this.#hasScrolled() && dy > 0 && Math.abs(dx) <= dy) {
+                 if (evt.cancelable)
+                     evt.preventDefault();
+             }
+-            if (this.#pushing || (!this.#canScrollDown() && dy < 0 && Math.abs(dx) <= -dy)) {
++            if (!this.#canScrollDown() && dy < 0 && Math.abs(dx) <= -dy) {
+                 if (evt.cancelable)
+                     evt.preventDefault();
+             }
+         };
+-        #onTouch = (evt) => {
+-            if (!this.disableScroll || evt.touches.length !== 1)
+-                return;
+-            const touch = evt.touches[0];
+-            const dy = touch.clientY - this.#startY;
+-            const dx = touch.clientX - this.#startX;
+-            if (Math.abs(dx) <= Math.abs(dy) && evt.cancelable)
+-                evt.preventDefault();
+-        };
+         #onPointerUp = (evt) => {
+             if (!this.#tracking || (this.#pointerId !== undefined && evt.pointerId !== this.#pointerId))
+                 return;
+@@ -309,7 +300,6 @@ let TapPullContainerElement = (() => {
+                 addListener(this, 'pointerdown', this.#onPointerDown, { capture: true }),
+                 addListener(this, 'pointermove', this.#onPointerMove, { passive: false, capture: true }),
+                 addListener(this, 'touchmove', this.#onTouchMove, { passive: false, capture: true }),
+-                addListener(this, 'touchmove', this.#onTouch, { capture: true }),
+                 addListener(this, 'pointerup', this.#onPointerUp, { capture: true }),
+                 addListener(this, 'pointercancel', this.#onPointerUp, { capture: true }),
+             ];
 diff --git a/elements/select.js b/elements/select.js
 index b0389853c59fa1664528359e6ee7a594ee303b5b..c390a429a9278815dd9733f404069078cbf7e968 100644
 --- a/elements/select.js

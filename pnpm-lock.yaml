@@ -12,7 +12,7 @@ patchedDependencies:
     hash: 8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213
     path: patches/@gem-bind__marked@0.0.8.patch
   '@mantou/tap-ui@0.2.4':
-    hash: 8907e0f499675dd67187fec64a8cce85e3a58457f09d00f3ec298f87c0a79e8b
+    hash: 6759e5618f7b4c51ca2cf31c5d987c109e7b46111589136a98462640eb603e40
     path: patches/@mantou__tap-ui@0.2.4.patch
   tailwindcss:
     hash: 3ca51868dda3a67e24cb085a2743934040e76ca2caa3ee5eb7b0095bf136f882
@@ -72,7 +72,7 @@ importers:
         version: link:../gem-genui
       '@mantou/tap-ui':
         specifier: ^0.2.4
-        version: 0.2.4(patch_hash=8907e0f499675dd67187fec64a8cce85e3a58457f09d00f3ec298f87c0a79e8b)(@mantou/gem@2.3.4)
+        version: 0.2.4(patch_hash=6759e5618f7b4c51ca2cf31c5d987c109e7b46111589136a98462640eb603e40)(@mantou/gem@2.3.4)
       '@mantou/tauri-plugin-fcm':
         specifier: ^0.2.0
         version: 0.2.0
@@ -212,7 +212,7 @@ importers:
         version: 2.3.4
       '@mantou/tap-ui':
         specifier: ^0.2.4
-        version: 0.2.4(patch_hash=8907e0f499675dd67187fec64a8cce85e3a58457f09d00f3ec298f87c0a79e8b)(@mantou/gem@2.3.4)
+        version: 0.2.4(patch_hash=6759e5618f7b4c51ca2cf31c5d987c109e7b46111589136a98462640eb603e40)(@mantou/gem@2.3.4)
       gem-analyzer:
         specifier: ^2.3.4
         version: 2.3.4
@@ -5879,7 +5879,7 @@ snapshots:
       - vite
       - webpack
 
-  '@mantou/tap-ui@0.2.4(patch_hash=8907e0f499675dd67187fec64a8cce85e3a58457f09d00f3ec298f87c0a79e8b)(@mantou/gem@2.3.4)':
+  '@mantou/tap-ui@0.2.4(patch_hash=6759e5618f7b4c51ca2cf31c5d987c109e7b46111589136a98462640eb603e40)(@mantou/gem@2.3.4)':
     dependencies:
       '@mantou/gem': 2.3.4
 
@@ -7649,7 +7649,7 @@ snapshots:
   duoyun-ui@2.3.4(@mantou/gem@2.3.4):
     dependencies:
       '@mantou/gem': 2.3.4
-      '@mantou/tap-ui': 0.2.4(patch_hash=8907e0f499675dd67187fec64a8cce85e3a58457f09d00f3ec298f87c0a79e8b)(@mantou/gem@2.3.4)
+      '@mantou/tap-ui': 0.2.4(patch_hash=6759e5618f7b4c51ca2cf31c5d987c109e7b46111589136a98462640eb603e40)(@mantou/gem@2.3.4)
       deep-query-selector: 1.0.2
 
   earcut@3.2.5: {}

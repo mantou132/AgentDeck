@@ -5,7 +5,7 @@ import { appendDraftAttachments, draftKey, setDraftQuote } from 'src/composer/dr
 import { assetUrl, PLAYGROUND_RELAY_ID } from 'src/config';
 import { openConnectionPicker } from 'src/elements/connection-picker';
 import { getConnectionLabel, i18n } from 'src/i18n';
-import { hapticWarning } from 'src/lib/haptics';
+import { hapticImpact } from 'src/lib/haptics';
 import { openSettings, selectSession } from 'src/navigation';
 import { hasPendingElicitation } from 'src/session/elicitation';
 import { startAgentLogin } from 'src/state/auth';
@@ -113,7 +113,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
   };
 
   #onRefresh = async (event: CustomEvent<() => void>) => {
-    hapticWarning();
+    hapticImpact('medium');
     try {
       await Promise.all([refreshSessions(), sleep(500)]);
     } finally {
