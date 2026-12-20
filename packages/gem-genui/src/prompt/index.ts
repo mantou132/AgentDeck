@@ -96,8 +96,8 @@ export function generateGenUIPrompt(options: PromptOptions = {}): string {
     '- State comes directly from controls (`name="key"` with initial `value="..."` or `checked`) or `<gen-var name="key" value="...">`.',
     '- Derived values: `<gen-var name="total" expr="seats * 12"></gen-var>` (place before elements that use it so streaming never flickers).',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal mustache currency example shown to the LLM
-    '- Reactive text & attributes: use `{{ expr }}` anywhere in text or attributes (e.g. `value="${{ total }}/mo"`, `disabled="{{ seats <= 1 }}"`).',
-    '- Conditional visibility: `show="expr"` or `hide="expr"`.',
+    '- Reactive text & string attributes: use `{{ expr }}` in text or string attributes (e.g. `value="${{ total }}/mo"`, `tone="{{ delta >= 0 ? \'positive\' : \'negative\' }}"`).',
+    '- Reactive boolean & numeric attributes (including visibility): use `:attr="expr"` without `{{ }}` (e.g. `:disabled="seats <= 1"`, `:hidden="seats == 0"`, `:value="total"`).',
     '- Inline state updates on click or control `change`: `set="seats = min(50, seats + 1)"` (semicolon-separated for multiple) or `reset`.',
     '- Copy text to clipboard on click: `copy="{{ command }}"`.',
   );

@@ -37,8 +37,8 @@ The user usually reads your replies on a phone (~350px reply width, ~320px insid
 
 - **State**: comes directly from controls (`name="key"` with initial `value="..."` or `checked`) or `<gen-var name="step" value="1"></gen-var>`.
 - **Derived values**: `<gen-var name="total" expr="seats * 12"></gen-var>` — put it before the elements that read it so streaming never flickers.
-- **Interpolation**: write `{{ expr }}` in any text or attribute (`value="${{ total }}/mo"`, `tone="{{ delta >= 0 ? 'positive' : 'negative' }}"`, `disabled="{{ seats <= 1 }}"`).
-- **Visibility**: `show="expr"` or `hide="expr"`.
+- **Interpolation**: write `{{ expr }}` in text or string attributes (`value="${{ total }}/mo"`, `tone="{{ delta >= 0 ? 'positive' : 'negative' }}"`).
+- **Bound attributes & visibility**: write `:attr="expr"` (no `{{ }}`) for boolean/numeric attributes and visibility (`:disabled="seats <= 1"`, `:hidden="seats == 0"`, `:value="total"`).
 - **Actions**:
   - `set="seats = min(50, seats + 1)"` on a button (on click) or control (on `change`, e.g. a preset `<gen-select>`), using `;` for multiple assignments, or `reset`
   - `copy="{{ command }}"` copies the interpolated text to the clipboard

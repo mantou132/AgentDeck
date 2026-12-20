@@ -67,8 +67,9 @@ export function sanitizeFragment(fragment: DocumentFragment | Element): void {
     }
     for (const attr of [...el.attributes]) {
       const name = attr.name.toLowerCase();
+      const targetName = name.startsWith(':') ? name.slice(1) : name;
       const val = attr.value.trim();
-      if (name.startsWith('on')) {
+      if (targetName.startsWith('on')) {
         el.removeAttribute(attr.name);
       } else if ((URL_ATTRS.has(name) || (tag === 'form' && name === 'action')) && isUnsafeUrl(val)) {
         el.removeAttribute(attr.name);
@@ -100,7 +101,7 @@ function syncAttributes(target: Element, source: Element, preserveLiveValue: boo
   }
   for (const attr of [...target.attributes]) {
     if (nextNames.has(attr.name)) continue;
-    if (attr.name === 'hidden' && (target.hasAttribute('show') || target.hasAttribute('hide'))) continue;
+    if (target.hasAttribute(`:${attr.name}`)) continue;
     if (preserveLiveValue && (attr.name === 'value' || attr.name === 'checked')) continue;
     target.removeAttribute(attr.name);
   }
