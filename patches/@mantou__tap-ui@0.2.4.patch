@@ -64,7 +64,7 @@ index 31f96af51c305959783aacb5523bf48e3e36f5e8..95806315c6dfc1a132108e8053019da6
  export interface DialogOpenOptions<T> {
      prepareClose?: (ele: T) => void | Promise<void>;
 diff --git a/elements/dialog.js b/elements/dialog.js
-index c9bc1a5335eed36836d8b1857981a680bf049c46..684ed8c72b69e9f1b643ffcc6a09188ceb31cfe9 100644
+index c9bc1a5335eed36836d8b1857981a680bf049c46..d600630a2bda8a1e516fc648a9bb994f556761ab 100644
 --- a/elements/dialog.js
 +++ b/elements/dialog.js
 @@ -320,7 +320,7 @@ let TapDialogElement = (() => {
@@ -76,24 +76,12 @@ index c9bc1a5335eed36836d8b1857981a680bf049c46..684ed8c72b69e9f1b643ffcc6a09188c
              document.body.append(dialog);
              // bubble close event close dialog
              return DyPromise.new((res, rej) => {
-@@ -329,18 +329,19 @@ let TapDialogElement = (() => {
-                     return ele instanceof HTMLSlotElement ? ele.assignedElements()[0] : ele;
-                 };
-                 dialog.addEventListener('close', async () => {
-+                    restoreInert?.();
-                     const ele = getBodyEle();
-                     await options.prepareClose?.(ele);
-                     ignoredPromiseReasonSet.add(ele || document.body);
-                     rej(ele);
-                 });
-                 dialog.addEventListener('ok', async () => {
-+                    restoreInert?.();
-                     const ele = getBodyEle();
-                     await options.prepareOk?.(ele);
+@@ -340,7 +340,7 @@ let TapDialogElement = (() => {
                      res(ele);
                  });
              }, { modal: dialog }).finally(async () => {
 -                restoreInert();
++                restoreInert?.();
                  await dialog.#closeAnimate();
                  dialog.remove();
              });
