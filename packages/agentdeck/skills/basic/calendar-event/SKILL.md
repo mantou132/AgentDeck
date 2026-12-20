@@ -1,7 +1,7 @@
 ---
 
 name: calendar-event
-description: Offer a calendar event (flight, appointment, deadline, reminder, recurring habit / 日程 / 提醒) the user can add to their phone calendar, instead of .ics files or local calendar tools.
+description: Offer a phone calendar event card whenever your reply produces a date/time worth remembering (flight, appointment, meeting, deadline, reminder, recurring habit / 日程 / 日历 / 会议 / 提醒), instead of .ics files or local calendar tools.
 ---
 
 # AgentDeck calendar events

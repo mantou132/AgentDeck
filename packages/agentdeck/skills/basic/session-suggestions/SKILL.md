@@ -1,7 +1,7 @@
 ---
 
 name: session-suggestions
-description: Suggest a follow-up or independent task (unrelated bug, parallel work, or fresh project) the user can launch in a new session.
+description: Proactively suggest a new session card when a conversation turns up separate work — another repo/project (different cwd), an unrelated side bug, parallel work, or a fresh project — so the user can spin it off without polluting the current session.
 ---
 
 # AgentDeck new-session cards
@@ -27,5 +27,6 @@ The AgentDeck client renders a fenced code block with the `agentdeck-session` la
 ## Rules
 
 - Only propose work that is real and separate from what you are doing now; do the work yourself instead when it belongs to the current request.
+- Proactively emit an `agentdeck-session` card (with `cwd` set when applicable) whenever the user hits a task belonging to another repository/project (different `cwd`) or an unrelated side bug during the current session — spin it off to avoid polluting the current conversation context.
 - One card per independent task, at most three per reply, with one sentence before each on why it is worth a session of its own.
 - Do not ask the user to copy the prompt or confirm in text; the card is the confirmation.

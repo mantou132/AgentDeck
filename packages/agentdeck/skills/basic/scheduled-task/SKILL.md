@@ -1,7 +1,7 @@
 ---
 
 name: scheduled-task
-description: Create or update a recurring or delayed scheduled task on this machine (every morning, weekdays, every few hours) instead of cron, launchd, systemd timers, Task Scheduler, or built-in schedulers.
+description: Create or update a recurring or delayed scheduled task on this machine (every morning, weekdays, every few hours / 定时任务 / 每天 / 定期) instead of cron, launchd, systemd timers, Task Scheduler, or built-in schedulers.
 ---
 
 # AgentDeck scheduled tasks
