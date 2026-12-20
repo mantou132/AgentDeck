@@ -409,60 +409,8 @@ trait ScreenDriver: Send {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn wake_display_briefly() {
-    // Declares user activity to wake a sleeping macOS display (restoring
-    // CoreDisplay VSync for Chrome's compositor while staying locked); the
-    // process self-exits after 5 seconds and is reaped in the background.
-    if let Ok(mut child) = Command::new("/usr/bin/caffeinate")
-        .args(["-u", "-t", "5"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
-        tokio::spawn(async move {
-            let _ = child.wait().await;
-        });
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn wake_display_briefly() {}
-
-/// Holds a cross-platform display-awake assertion for the duration of a live
-/// browser stream (and wakes an already-asleep macOS display on start).
-struct DisplayAwakeGuard {
-    _stop: Option<std::sync::mpsc::Sender<()>>,
-}
-
-impl DisplayAwakeGuard {
-    fn acquire() -> Self {
-        wake_display_briefly();
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
-        let spawned = std::thread::Builder::new()
-            .name("screen-display-awake".into())
-            .spawn(move || {
-                let _inhibitor = keepawake::Builder::default()
-                    .display(true)
-                    .reason("AgentDeck live screen")
-                    .app_name("AgentDeck")
-                    .app_reverse_domain("com.agentdeck.daemon")
-                    .create()
-                    .ok();
-                let _ = rx.recv();
-            });
-        Self {
-            _stop: spawned.ok().map(|_| tx),
-        }
-    }
-}
-
 async fn capture_raw(target: &str) -> Result<Captured, String> {
     let parsed = ScreenTarget::parse(target)?;
-    if matches!(parsed, ScreenTarget::Browser(_)) {
-        wake_display_briefly();
-    }
     let mut driver = parsed.connect().await?;
     let captured = tokio::time::timeout(CAPTURE_TIMEOUT, driver.capture())
         .await
@@ -884,8 +832,6 @@ impl ScreenStreamManager {
             ack_notify,
             _guard,
         } = self.register(peer_id, target);
-        let _display_guard =
-            matches!(parsed_target, ScreenTarget::Browser(_)).then(DisplayAwakeGuard::acquire);
         let mut driver = tokio::select! {
             _ = loop_token.cancelled() => return Ok(json!({ "stopped": true })),
             res = parsed_target.connect_stream(max_width, max_height) => res?,
