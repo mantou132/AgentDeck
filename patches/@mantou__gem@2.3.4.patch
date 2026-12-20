@@ -1,0 +1,27 @@
+diff --git a/elements/base/gesture.js b/elements/base/gesture.js
+index 8cb8537597127700655b5eb998e6bcab5ec0a76b..fa9ac260a631c73feca69830d3c06edd29b373e3 100644
+--- a/elements/base/gesture.js
++++ b/elements/base/gesture.js
+@@ -365,6 +365,10 @@ let GemGestureElement = (() => {
+                 this.movesMap.delete(pointerId);
+         };
+         #preventDefault = (evt) => evt.preventDefault();
++        #onLeave = (evt) => {
++            if (!this.hasPointerCapture(evt.pointerId))
++                this.#onEnd(evt);
++        };
+         #onTouchMove = (evt) => {
+             if (this.#gestureTriggered)
+                 evt.preventDefault();
+@@ -373,9 +377,10 @@ let GemGestureElement = (() => {
+             this.addEventListener('pointerdown', this.#onStart);
+             this.addEventListener('pointermove', this.#onMoveSet);
+             this.addEventListener('pointerup', this.#onEnd);
+-            this.addEventListener('pointerleave', this.#onEnd); // 有时候 up 没有触发？
++            this.addEventListener('pointerleave', this.#onLeave);
+             // 为什么空白区域会自动触发 `pointercancel`?
+             this.addEventListener('pointercancel', this.#onEnd);
++            this.addEventListener('lostpointercapture', this.#onEnd);
+             this.addEventListener('dragstart', this.#preventDefault);
+             this.addEventListener('touchmove', this.#onTouchMove, { passive: false });
+         });
