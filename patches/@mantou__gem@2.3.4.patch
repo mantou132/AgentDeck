@@ -1,0 +1,56 @@
+diff --git a/elements/base/gesture.js b/elements/base/gesture.js
+index 8cb8537597127700655b5eb998e6bcab5ec0a76b..18077edf57da82e4d79764c5fcd97706cd251428 100644
+--- a/elements/base/gesture.js
++++ b/elements/base/gesture.js
+@@ -254,7 +254,12 @@ let GemGestureElement = (() => {
+             this.#multiTouch = this.#startEventMap.size > 0;
+             this.grabbing = true;
+             evt.stopPropagation();
+-            this.setPointerCapture(evt.pointerId);
++            try {
++                this.setPointerCapture(evt.pointerId);
++            }
++            catch {
++                // ignore
++            }
+             this.movesMap.set(evt.pointerId, []);
+             this.#startEventMap.set(evt.pointerId, evt);
+             if (evt.isPrimary) {
+@@ -352,6 +357,14 @@ let GemGestureElement = (() => {
+             // end 处理器需要先拿到本次甩动速度，才能决定回弹或继续滑动。
+             if (swipe)
+                 this.swipe(swipe);
++            if (this.hasPointerCapture(pointerId)) {
++                try {
++                    this.releasePointerCapture(pointerId);
++                }
++                catch {
++                    // ignore
++                }
++            }
+             this.#startEventMap.delete(pointerId);
+             const ended = this.#startEventMap.size === 0;
+             if (ended) {
+@@ -365,6 +378,10 @@ let GemGestureElement = (() => {
+                 this.movesMap.delete(pointerId);
+         };
+         #preventDefault = (evt) => evt.preventDefault();
++        #onLeave = (evt) => {
++            if (!this.hasPointerCapture(evt.pointerId))
++                this.#onEnd(evt);
++        };
+         #onTouchMove = (evt) => {
+             if (this.#gestureTriggered)
+                 evt.preventDefault();
+@@ -373,9 +390,10 @@ let GemGestureElement = (() => {
+             this.addEventListener('pointerdown', this.#onStart);
+             this.addEventListener('pointermove', this.#onMoveSet);
+             this.addEventListener('pointerup', this.#onEnd);
+-            this.addEventListener('pointerleave', this.#onEnd); // 有时候 up 没有触发？
++            this.addEventListener('pointerleave', this.#onLeave);
+             // 为什么空白区域会自动触发 `pointercancel`?
+             this.addEventListener('pointercancel', this.#onEnd);
++            this.addEventListener('lostpointercapture', this.#onEnd);
+             this.addEventListener('dragstart', this.#preventDefault);
+             this.addEventListener('touchmove', this.#onTouchMove, { passive: false });
+         });

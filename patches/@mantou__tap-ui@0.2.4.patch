@@ -24,7 +24,7 @@ index fec435356d522b2d066dbc23e634e11b7f74a461..7af0d510451b455b717bee0754269e72
              });
              return DyPromise.new((resolve) => {
 diff --git a/elements/card.js b/elements/card.js
-index 0d06032..168381a 100644
+index 0d060328ff7b442be257f63f4a2b76f4020b5574..168381aea02c62c1172c217f694d235f80da492e 100644
 --- a/elements/card.js
 +++ b/elements/card.js
 @@ -412,7 +412,6 @@ let TapCardElement = (() => {
@@ -111,7 +111,7 @@ index 78a9d5b96d54fd27b886d190aeb24bad48a87278..ff3b4ee3bcb2cbf678b307ae6fa2539f
      display: inline-flex;
      align-items: stretch;
 diff --git a/elements/page.js b/elements/page.js
-index e2c9c67..cf466c9 100644
+index e2c9c676edde118dbc3e737b9f2dba089635647d..877bb22e58db7d32d81af35abde5487493bfb38b 100644
 --- a/elements/page.js
 +++ b/elements/page.js
 @@ -37,7 +37,6 @@ import { createRef, createState, css, html } from '@mantou/gem/lib/element';
@@ -139,7 +139,7 @@ index e2c9c67..cf466c9 100644
  const style = css `
    :host(:where(:not([hidden]))) {
      position: absolute;
-@@ -154,8 +155,8 @@ const style = css `
+@@ -154,8 +153,8 @@ const style = css `
    /* Pull moves the slotted content itself, so the main layout stays untouched */
    /* Only while pulled, otherwise it would override the transitions of the content */
    .pulled ::slotted(*) {
@@ -150,7 +150,7 @@ index e2c9c67..cf466c9 100644
    }
    /* The gap above the content, clips the indicator so it never shows through the header */
    .refresh {
-@@ -164,7 +165,7 @@ const style = css `
+@@ -164,7 +163,7 @@ const style = css `
      inset-inline: 0;
      height: var(--pull, 0px);
      overflow: hidden;
@@ -159,7 +159,7 @@ index e2c9c67..cf466c9 100644
    }
    /* Centered once the gap fits */
    .refresh-icon {
-@@ -175,7 +176,9 @@ const style = css `
+@@ -175,7 +174,9 @@ const style = css `
      height: 1.25em;
      color: ${theme.describeColor};
      translate: -50% min(calc(var(--pull, 0px) - 1.25em), calc(var(--pull, 0px) / 2 - 0.625em));
@@ -170,7 +170,7 @@ index e2c9c67..cf466c9 100644
    }
    .dragging ::slotted(*),
    .dragging :is(.refresh, .refresh-icon) {
-@@ -294,7 +298,7 @@ let TapPageElement = (() => {
+@@ -294,7 +295,7 @@ let TapPageElement = (() => {
              _dim_decorators = [state];
              _fullscreen_decorators = [state];
              _private_spinIcon_decorators = [effect((i) => [i.#state.refreshing])];
@@ -179,7 +179,7 @@ index e2c9c67..cf466c9 100644
              _private_watchPull_decorators = [effect((i) => [i.refreshable])];
              _private_watchHeader_decorators = [effect((i) => [i.floatheader, i.#state.scrolled])];
              _private_watchExpandable_decorators = [effect(() => [pageStore.shouldDim])];
-@@ -414,19 +415,15 @@ let TapPageElement = (() => {
+@@ -414,20 +415,16 @@ let TapPageElement = (() => {
              this.dispatchEvent(new CustomEvent(type, { detail: evt.detail, bubbles: true, composed: true }));
          };
          #damp = (dy) => {
@@ -203,23 +203,20 @@ index e2c9c67..cf466c9 100644
 -        };
          #spinIcon = __runInitializers(this, _private_spinIcon_initializers, () => {
              if (!this.#state.refreshing)
-@@ -451,19 +448,25 @@ let TapPageElement = (() => {
-         #onPull = (__runInitializers(this, _private_spinIcon_extraInitializers), (evt) => {
-             this.#closeSwipeout();
-             const pull = this.#damp(evt.detail.distance);
+                 return;
+@@ -454,17 +451,23 @@ let TapPageElement = (() => {
              this.#state({ pull, dragging: true, rotate: this.#pullRotate(pull) });
          });
          #onPullEnd = (evt) => {
--            this.#state({ pull: 0, dragging: false });
--            if (this.#damp(evt.detail.distance) >= this.#pullThreshold)
--                this.#startRefresh();
 +            const shouldRefresh = !this.#state.refreshing && this.#damp(evt.detail.distance) >= this.#pullThreshold;
 +            if (shouldRefresh) {
 +                this.#state({ pull: PULL_HOLD, dragging: false, refreshing: true });
 +                this.refresh(this.#doneRefresh);
 +                return;
 +            }
-+            this.#state({ pull: 0, dragging: false });
+             this.#state({ pull: 0, dragging: false });
+-            if (this.#damp(evt.detail.distance) >= this.#pullThreshold)
+-                this.#startRefresh();
          };
          /** Stays pulled until the content settles back */
          #settle = __runInitializers(this, _private_settle_initializers, () => {
@@ -234,7 +231,8 @@ index e2c9c67..cf466c9 100644
 +            const timer = setTimeout(() => this.#state({ pulled: false }), PULL_SETTLE_DURATION + 20);
              return () => clearTimeout(timer);
          });
-@@ -536,6 +558,9 @@ let TapPageElement = (() => {
+         #watchPull = (__runInitializers(this, _private_settle_extraInitializers), __runInitializers(this, _private_watchPull_initializers, () => {
+@@ -536,6 +539,9 @@ let TapPageElement = (() => {
          }));
          #content = (__runInitializers(this, _private_watchLoading_extraInitializers), __runInitializers(this, _private_content_initializers, () => {
              const { pull, dragging, refreshing, rotate, headerHeight, footerHeight, animateInsets, pulled } = this.#state;
@@ -244,7 +242,7 @@ index e2c9c67..cf466c9 100644
              return html `
        <div ${this.#headerRef} class="header" part=${TapPageElement.header}>
          <slot ${this.#headerSlotRef} name=${TapPageElement.header}></slot>
-@@ -550,13 +572,12 @@ let TapPageElement = (() => {
+@@ -550,13 +556,12 @@ let TapPageElement = (() => {
          class=${classMap({ main: true, dragging, pulled, 'animate-insets': animateInsets })}
          part=${TapPageElement.main}
          style=${styleMap({
@@ -259,7 +257,7 @@ index e2c9c67..cf466c9 100644
          ?disable-gesture=${!this.refreshable || refreshing || pageStore.shouldDim}
          @pull=${this.#onPull}
          @pull-end=${this.#onPullEnd}
-@@ -569,7 +593,7 @@ let TapPageElement = (() => {
+@@ -569,7 +574,7 @@ let TapPageElement = (() => {
              part=${TapPageElement.refresh}
              style=${styleMap({
                  transform: !refreshing && `rotate(${rotate}deg)`,
@@ -321,7 +319,7 @@ index e2b278caef264405e28bd32c1d48549840ac883e..7e85fa1e0a1705d0d0a4f13f267b85af
              });
          }
 diff --git a/elements/pull-container.d.ts b/elements/pull-container.d.ts
-index 122222d..accf62c 100644
+index 122222d8ecee82b6a86417c7015bb67e1d0a13fa..accf62ce9136f22ad41e7efed883b35b3eb2cfe6 100644
 --- a/elements/pull-container.d.ts
 +++ b/elements/pull-container.d.ts
 @@ -15,7 +15,6 @@ export declare class TapPullContainerElement extends TapScrollBaseElement {
@@ -333,7 +331,7 @@ index 122222d..accf62c 100644
      pullEnd: Emitter<PullEndEventDetail>;
      push: Emitter<PushEventDetail>;
 diff --git a/elements/pull-container.js b/elements/pull-container.js
-index 2cf55b2..d6e5445 100644
+index 2cf55b2debdb06066d727ca8cba24c4be700b6ab..b523fe8e526b8820f23af2f6db094a4eaf95e9c4 100644
 --- a/elements/pull-container.js
 +++ b/elements/pull-container.js
 @@ -32,12 +32,12 @@ var __runInitializers = (this && this.__runInitializers) || function (thisArg, i
@@ -431,7 +429,7 @@ index 2cf55b2..d6e5445 100644
              this.#swipeMoves.length = 0;
              this.#swipeMoves.push(evt);
              try {
-@@ -257,38 +246,40 @@ let TapPullContainerElement = (() => {
+@@ -257,6 +246,7 @@ let TapPullContainerElement = (() => {
              }
              if (evt.cancelable)
                  evt.preventDefault();
@@ -439,9 +437,7 @@ index 2cf55b2..d6e5445 100644
              this.#distance = distance;
              if (pulling) {
                  this.pull({ distance });
-             }
-             else {
-                 this.push({ distance });
+@@ -266,29 +256,30 @@ let TapPullContainerElement = (() => {
              }
          };
          #onTouchMove = (evt) => {
@@ -590,3 +586,104 @@ index db95c062e79bd59d1e8e3e3c09a924f07b64e587..cef96c6dd1f6d26d24f46eca9e0e40a9
      writing-mode: vertical-lr;
      transform: rotate(180deg);
    }
+diff --git a/elements/stack.js b/elements/stack.js
+index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3aee7607005 100644
+--- a/elements/stack.js
++++ b/elements/stack.js
+@@ -192,6 +192,8 @@ let TapStackElement = (() => {
+         #closeSpeed = 0;
+         /**Swipe distance on the root page, which stays in place */
+         #rootPan = 0;
++        #animFrame = 0;
++        #animResolve;
+         #pageHeights = new WeakMap();
+         /**Only the root page is left */
+         get #atRoot() {
+@@ -240,22 +242,37 @@ let TapStackElement = (() => {
+             const progress = clamp(0, offset / (width || 1), 1);
+             this.#applyHeight(Math.round(hTop + (hBelow - hTop) * progress));
+         };
++        #cancelAnimate = () => {
++            if (this.#animFrame) {
++                cancelAnimationFrame(this.#animFrame);
++                this.#animFrame = 0;
++            }
++            const resolve = this.#animResolve;
++            this.#animResolve = undefined;
++            resolve?.();
++        };
+         #animateOffset = (from, to, { duration = STACK_DURATION } = {}) => {
++            this.#cancelAnimate();
+             this.#store({ offset: from });
+             this.#syncHeight(from);
+             const start = performance.now();
+             return new Promise((resolve) => {
++                this.#animResolve = resolve;
+                 const tick = (now) => {
+                     const t = Math.min(1, (now - start) / duration);
+                     const offset = from + (to - from) * easeOutCubic(t);
+                     this.#store({ offset });
+                     this.#syncHeight(offset);
+-                    if (t < 1)
+-                        requestAnimationFrame(tick);
+-                    else
++                    if (t < 1) {
++                        this.#animFrame = requestAnimationFrame(tick);
++                    }
++                    else {
++                        this.#animFrame = 0;
++                        this.#animResolve = undefined;
+                         resolve();
++                    }
+                 };
+-                requestAnimationFrame(tick);
++                this.#animFrame = requestAnimationFrame(tick);
+             });
+         };
+         #enter = async (page) => {
+@@ -287,6 +304,7 @@ let TapStackElement = (() => {
+         #replace = async (page, keep) => {
+             if (this.#store.pages.at(-1) === page)
+                 return;
++            this.#cancelAnimate();
+             this.#busy = false;
+             const animated = page.animated ?? false;
+             if (!animated) {
+@@ -328,12 +346,13 @@ let TapStackElement = (() => {
+         #onPagePan = (page, evt) => {
+             if (page !== this.#store.pages.at(-1) || page.gesture === false || this.#busy)
+                 return;
++            this.#cancelAnimate();
+             if (this.#atRoot) {
+                 this.#rootPan = Math.max(0, this.#rootPan + evt.detail.x);
+                 return;
+             }
+             const offset = Math.max(0, this.#store.offset + evt.detail.x);
+-            if (offset === 0)
++            if (offset === 0 && this.#store.offset === 0)
+                 return;
+             this.#store({ offset });
+             this.#syncHeight(offset);
+@@ -370,7 +389,8 @@ let TapStackElement = (() => {
+                     history.back();
+                 return;
+             }
+-            await this.#animateOffset(offset, 0, { duration: this.#duration(offset, width) });
++            if (offset > 0)
++                await this.#animateOffset(offset, 0, { duration: this.#duration(offset, width) });
+         };
+         #initUpdateStore = __runInitializers(this, _private_initUpdateStore_initializers, () => {
+             const children = [...this.children];
+@@ -386,7 +406,11 @@ let TapStackElement = (() => {
+         #init = (__runInitializers(this, _private_initUpdateStore_extraInitializers), __runInitializers(this, _private_init_initializers, () => {
+             TapStackElement.instance ??= this;
+             this.#syncHeight(0);
+-            return connect(this.#store, this.update);
++            const disconnect = connect(this.#store, this.update);
++            return () => {
++                disconnect();
++                this.#cancelAnimate();
++            };
+         }));
+         // 渲染后非栈顶页面的 `data-inactive` 已经切换
+         #notifyActivity = (__runInitializers(this, _private_init_extraInitializers), __runInitializers(this, _private_notifyActivity_initializers, () => activityStore()));
