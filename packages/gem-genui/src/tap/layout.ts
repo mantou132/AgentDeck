@@ -10,6 +10,26 @@ import {
   template,
 } from '@mantou/gem';
 
+const slottedCommonStyle = css`
+  ::slotted(small) {
+    font-size: var(--text-xs, 0.8em);
+    line-height: 1.45;
+    color: var(--color-describe, rgba(127, 127, 127, 0.85));
+  }
+  ::slotted(tap-tag) {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  ::slotted(tap-checkbox),
+  ::slotted(tap-radio) {
+    line-height: 1.4;
+  }
+  ::slotted(p),
+  ::slotted(tap-divider) {
+    margin: 0;
+  }
+`;
+
 const cardStyle = css`
   :host(:where(:not([hidden]))) {
     display: block;
@@ -26,9 +46,17 @@ const cardStyle = css`
   .inner > ::slotted(*) {
     min-width: 0;
   }
+  .inner > ::slotted(gen-card),
+  .inner > ::slotted(gen-list),
+  .inner > ::slotted(tap-cell-group) {
+    margin: 0;
+  }
   /* Controls inside a light card surface step down to page background for clear field contrast. */
   .inner > ::slotted(tap-input),
-  .inner > ::slotted(gen-select) {
+  .inner > ::slotted(gen-select),
+  .inner > ::slotted(gen-list),
+  .inner > ::slotted(gen-radio-group),
+  .inner > ::slotted(gen-checkbox-group) {
     --color-bg-light: var(--color-bg, #fff);
   }
   .inner > ::slotted(tap-rate) {
@@ -38,6 +66,7 @@ const cardStyle = css`
 
 /** Bordered surface container with built-in vertical spacing. */
 @customElement('gen-card')
+@adoptedStyle(slottedCommonStyle)
 @adoptedStyle(cardStyle)
 @shadow()
 export class GenCardElement extends GemElement {
@@ -56,10 +85,16 @@ const stackStyle = css`
   ::slotted(*) {
     min-width: 0;
   }
+  ::slotted(gen-card),
+  ::slotted(gen-list),
+  ::slotted(tap-cell-group) {
+    margin: 0;
+  }
 `;
 
 /** Vertical stack layout with consistent gap. */
 @customElement('gen-stack')
+@adoptedStyle(slottedCommonStyle)
 @adoptedStyle(stackStyle)
 @shadow()
 export class GenStackElement extends GemElement {
@@ -91,10 +126,20 @@ const rowStyle = css`
   :host([align='center']) {
     justify-content: center;
   }
+  ::slotted(*) {
+    min-width: 0;
+  }
+  ::slotted(tap-badge),
+  ::slotted(tap-button),
+  ::slotted(tap-switch),
+  ::slotted(tap-stepper) {
+    flex-shrink: 0;
+  }
 `;
 
 /** Horizontal flex row container. Use `nowrap` or `<gen-spacer>` for key-value lines. */
 @customElement('gen-row')
+@adoptedStyle(slottedCommonStyle)
 @adoptedStyle(rowStyle)
 @shadow()
 export class GenRowElement extends GemElement {
@@ -121,10 +166,15 @@ const gridStyle = css`
   ::slotted(*) {
     min-width: 0;
   }
+  ::slotted(gen-card),
+  ::slotted(gen-list) {
+    margin: 0;
+  }
 `;
 
 /** Responsive phone-first grid (defaults to 2 columns on ~320px cards). */
 @customElement('gen-grid')
+@adoptedStyle(slottedCommonStyle)
 @adoptedStyle(gridStyle)
 @shadow()
 export class GenGridElement extends GemElement {
@@ -172,6 +222,7 @@ const statStyle = css`
   .label {
     color: var(--color-describe, #767a91);
     font-size: var(--text-xs, 0.8em);
+    line-height: 1.3;
   }
 `;
 
@@ -206,15 +257,15 @@ const listStyle = css`
     gap: 0.5rem 0.75rem;
     min-height: 3rem;
     padding: 0.6rem 1rem;
-    box-sizing: border-box;
-  }
-  ::slotted(*:not(:first-child)) {
+    margin-top: calc(-1 * var(--default-border-width, 1px));
     border-top: var(--default-border-width, 1px) solid var(--color-border, rgba(127, 127, 127, 0.2));
+    box-sizing: border-box;
   }
 `;
 
 /** Bordered vertical list where each direct child renders as a divided row. */
 @customElement('gen-list')
+@adoptedStyle(slottedCommonStyle)
 @adoptedStyle(listStyle)
 @shadow()
 export class GenListElement extends GemElement {

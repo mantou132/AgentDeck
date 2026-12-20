@@ -72,6 +72,55 @@ const blockStyle = css`
   }
 `;
 
+const choiceGroupStyle = css`
+  .heading {
+    margin-bottom: 0.4rem;
+    font-size: var(--text-xs, 0.8em);
+    line-height: 1.4;
+    color: var(--color-describe, rgba(127, 127, 127, 0.85));
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='vertical'] {
+    display: block;
+    margin-block-start: 0;
+  }
+  /* Match gen-list chrome and outrank tap-ui's :state(tap-list) grouped-list radius & item rules. */
+  :is(tap-radio-group, tap-checkbox-group)[orientation='vertical']:state(tap-list) > div[class] {
+    display: block;
+    overflow: hidden;
+    border: var(--default-border-width, 1px) solid var(--color-border, rgba(127, 127, 127, 0.2));
+    border-radius: var(--radius-xl, 12px);
+    background: var(--color-bg-light, rgba(127, 127, 127, 0.06));
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='vertical']:state(tap-list) :is(tap-radio, tap-checkbox)[class] {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.6rem 1rem;
+    box-sizing: border-box;
+    font-size: 1em;
+    line-height: 1.4;
+    color: var(--color-highlight, inherit);
+    margin-top: calc(-1 * var(--default-border-width, 1px));
+    border-top: var(--default-border-width, 1px) solid var(--color-border, rgba(127, 127, 127, 0.2));
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='vertical']:state(tap-list)
+    :is(tap-radio, tap-checkbox)[class]:active {
+    background: var(--color-bg-hover, rgba(127, 127, 127, 0.08));
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='vertical']:state(tap-list)
+    :is(tap-radio, tap-checkbox)[class]::after {
+    display: none;
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='horizontal'] {
+    gap: 0.5rem 1.25rem;
+  }
+  :is(tap-radio-group, tap-checkbox-group)[orientation='horizontal'] :is(tap-radio, tap-checkbox) {
+    line-height: 1.45;
+  }
+`;
+
 function observeOptions(host: Element, onUpdate: (options: ParsedOption[]) => void): () => void {
   let lastSig = '[]';
   const sync = () => {
@@ -156,13 +205,13 @@ export class GenSelectElement extends GemElement {
 /** HTML-friendly wrapper around `<tap-radio-group>` accepting `<option>` children. */
 @customElement('gen-radio-group')
 @adoptedStyle(blockStyle)
+@adoptedStyle(choiceGroupStyle)
 @shadow()
 export class GenRadioGroupElement extends GemElement {
   @attribute value: string;
   @attribute heading: string;
   @attribute orientation: 'vertical' | 'horizontal' | '';
   @boolattribute disabled: boolean;
-  @boolattribute tapList: boolean;
   @globalemitter change: Emitter<string>;
 
   #state = createState({ options: [] as ParsedOption[] });
@@ -178,11 +227,11 @@ export class GenRadioGroupElement extends GemElement {
   @template()
   #render = () => html`
     <div class="hidden-slot"><slot></slot></div>
+    <div class="heading" v-if=${Boolean(this.heading)}>${this.heading}</div>
     <tap-radio-group
-      heading=${this.heading}
       orientation=${this.orientation === 'horizontal' ? 'horizontal' : 'vertical'}
       ?disabled=${this.disabled}
-      ?tap-list=${this.tapList}
+      .tapList=${this.orientation !== 'horizontal'}
       .options=${this.#state.options}
       .value=${this.value}
       @change=${this.#onChange}
@@ -193,12 +242,12 @@ export class GenRadioGroupElement extends GemElement {
 /** HTML-friendly wrapper around `<tap-checkbox-group>` accepting `<option>` children. */
 @customElement('gen-checkbox-group')
 @adoptedStyle(blockStyle)
+@adoptedStyle(choiceGroupStyle)
 @shadow()
 export class GenCheckboxGroupElement extends GemElement {
   @attribute heading: string;
   @attribute orientation: 'vertical' | 'horizontal' | '';
   @boolattribute disabled: boolean;
-  @boolattribute tapList: boolean;
   @property value?: string[];
   @globalemitter change: Emitter<string[]>;
 
@@ -215,11 +264,11 @@ export class GenCheckboxGroupElement extends GemElement {
   @template()
   #render = () => html`
     <div class="hidden-slot"><slot></slot></div>
+    <div class="heading" v-if=${Boolean(this.heading)}>${this.heading}</div>
     <tap-checkbox-group
-      heading=${this.heading}
       orientation=${this.orientation === 'horizontal' ? 'horizontal' : 'vertical'}
       ?disabled=${this.disabled}
-      ?tap-list=${this.tapList}
+      .tapList=${this.orientation !== 'horizontal'}
       .options=${this.#state.options}
       .value=${this.value ?? []}
       @change=${this.#onChange}

@@ -131,10 +131,6 @@ export const GENERATED_ELEMENTS: readonly PromptElement[] = [
         name: 'disabled',
         type: 'boolean',
       },
-      {
-        name: 'tap-list',
-        type: 'boolean',
-      },
     ],
     events: ['change'],
   },
@@ -152,10 +148,6 @@ export const GENERATED_ELEMENTS: readonly PromptElement[] = [
       },
       {
         name: 'disabled',
-        type: 'boolean',
-      },
-      {
-        name: 'tap-list',
         type: 'boolean',
       },
     ],

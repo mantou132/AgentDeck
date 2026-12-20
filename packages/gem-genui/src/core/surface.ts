@@ -43,6 +43,7 @@ const surfaceStyle = css`
   :host {
     display: block;
     font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    line-height: 1.45;
     color: var(--color-text, inherit);
     overflow-wrap: break-word;
     -webkit-tap-highlight-color: transparent;
@@ -61,6 +62,27 @@ const surfaceStyle = css`
   .canvas [hidden],
   ::slotted([hidden]) {
     display: none !important;
+  }
+  .canvas tap-tag,
+  ::slotted(tap-tag) {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .canvas tap-checkbox,
+  .canvas tap-radio,
+  ::slotted(tap-checkbox),
+  ::slotted(tap-radio) {
+    line-height: 1.4;
+  }
+  .canvas small,
+  ::slotted(small) {
+    font-size: var(--text-xs, 0.8em);
+    line-height: 1.45;
+    color: var(--color-describe, rgba(127, 127, 127, 0.85));
+  }
+  .canvas p,
+  ::slotted(p) {
+    margin: 0;
   }
 `;
 
