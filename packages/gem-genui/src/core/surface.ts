@@ -15,12 +15,29 @@ import {
   template,
 } from '@mantou/gem';
 import { hasInterpolation, type Scope } from './expr.js';
-import { patchChildren, sanitizeFragment, stripIncompleteTail } from './patch.js';
+import { isUnsafeUrl, patchChildren, sanitizeFragment, stripIncompleteTail } from './patch.js';
 import { type GenActionDetail, type GenChangeDetail, GenRuntime, parseLiteralValue } from './runtime.js';
 
 const BOOLEAN_ATTRS = new Set(['disabled', 'checked', 'hidden', 'readonly', 'required', 'open', 'small', 'round']);
-// Attributes evaluated on demand (click/visibility/declaration) rather than eagerly interpolated into DOM attributes.
-const ACTION_OR_DIRECTIVE_ATTRS = new Set(['show', 'hide', 'set', 'send', 'copy', 'action', 'payload', 'expr', 'name']);
+// Attributes evaluated on demand (click/declaration) rather than eagerly interpolated into DOM attributes.
+const ACTION_OR_DIRECTIVE_ATTRS = new Set(['set', 'send', 'copy', 'action', 'payload', 'expr', 'name']);
+const URL_BOUND_ATTRS = new Set(['href', 'src', 'formaction', 'xlink:href']);
+
+function applyBoundAttr(el: Element, attrName: string, val: unknown): void {
+  if (attrName.startsWith('on')) return;
+  if (typeof val === 'boolean' || BOOLEAN_ATTRS.has(attrName)) {
+    el.toggleAttribute(attrName, Boolean(val));
+  } else if (val == null) {
+    el.removeAttribute(attrName);
+  } else {
+    const str = String(val);
+    if (URL_BOUND_ATTRS.has(attrName) && isUnsafeUrl(str)) {
+      el.removeAttribute(attrName);
+      return;
+    }
+    if (el.getAttribute(attrName) !== str) el.setAttribute(attrName, str);
+  }
+}
 
 const surfaceStyle = css`
   :host {
@@ -254,7 +271,7 @@ export class GenSurfaceElement extends GemElement {
       if (el.tagName.toLowerCase() === 'gen-var') continue;
       let map = this.#attrTemplates.get(el);
       for (const attr of el.attributes) {
-        if (ACTION_OR_DIRECTIVE_ATTRS.has(attr.name)) continue;
+        if (attr.name.startsWith(':') || ACTION_OR_DIRECTIVE_ATTRS.has(attr.name)) continue;
         if (hasInterpolation(attr.value)) {
           if (!map) {
             map = new Map();
@@ -290,20 +307,13 @@ export class GenSurfaceElement extends GemElement {
       node = walker.nextNode();
     }
 
-    // 3. Conditional visibility (`show` / `hide`) and interpolated attributes (`attr="...{{ expr }}..."`)
+    // 3. Bound attributes (`:attr="expr"`) and interpolated attributes (`attr="...{{ expr }}..."`)
     for (const el of container.querySelectorAll('*')) {
-      const showExpr = el.getAttribute('show');
-      if (showExpr !== null) {
+      if (el.tagName.toLowerCase() === 'gen-var') continue;
+      for (const attr of [...el.attributes]) {
+        if (!attr.name.startsWith(':') || attr.name.length <= 1) continue;
         try {
-          el.toggleAttribute('hidden', !this.#runtime.eval(showExpr));
-        } catch {
-          // Ignore while streaming before referenced state arrives.
-        }
-      }
-      const hideExpr = el.getAttribute('hide');
-      if (hideExpr !== null) {
-        try {
-          el.toggleAttribute('hidden', Boolean(this.#runtime.eval(hideExpr)));
+          applyBoundAttr(el, attr.name.slice(1), this.#runtime.eval(attr.value));
         } catch {
           // Ignore while streaming before referenced state arrives.
         }
@@ -312,15 +322,7 @@ export class GenSurfaceElement extends GemElement {
       if (!attrMap) continue;
       for (const [attrName, tpl] of attrMap) {
         try {
-          const val = this.#runtime.evalTemplateValue(tpl);
-          if (BOOLEAN_ATTRS.has(attrName)) {
-            el.toggleAttribute(attrName, Boolean(val));
-          } else if (val == null || val === false) {
-            el.removeAttribute(attrName);
-          } else {
-            const str = String(val);
-            if (el.getAttribute(attrName) !== str) el.setAttribute(attrName, str);
-          }
+          applyBoundAttr(el, attrName, this.#runtime.evalTemplateValue(tpl));
         } catch {
           // Ignore while streaming before referenced state arrives.
         }

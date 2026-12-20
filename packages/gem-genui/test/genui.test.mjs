@@ -123,6 +123,10 @@ test('generateGenUIPrompt: formats gem-analyzer generated contracts and custom E
   assert.match(prompt, /<gen-var>/);
   assert.match(prompt, /<tap-slider>/);
   assert.match(prompt, /\{\{ expr \}\}/);
+  assert.match(prompt, /:disabled=/);
+  assert.match(prompt, /:hidden=/);
+  assert.doesNotMatch(prompt, /show="expr"/);
+  assert.doesNotMatch(prompt, /hide="expr"/);
 
   const custom = promptMod.fromElementDetails([
     {
@@ -174,4 +178,291 @@ test('GenRuntime: hydrate restores persisted state without being overwritten by 
 
   assert.deepEqual(JSON.parse(JSON.stringify(rt.state)), { seats: 12, yearly: true });
   assert.equal(rt.scope.total, 120);
+});
+
+test('sanitizeFragment & patchChildren: strips :on* handlers and preserves :attr-managed live attributes', () => {
+  const { sanitizeFragment, patchChildren } = patchMod;
+
+  class MiniEl {
+    nodeType = 1;
+    #attrs = new Map();
+    children = [];
+    childNodes = [];
+    parentNode = null;
+    constructor(tagName, attrs = {}) {
+      this.tagName = tagName.toUpperCase();
+      for (const [k, v] of Object.entries(attrs)) this.#attrs.set(k, v);
+    }
+    get attributes() {
+      return [...this.#attrs.entries()].map(([name, value]) => ({ name, value }));
+    }
+    getAttribute(k) {
+      return this.#attrs.has(k) ? this.#attrs.get(k) : null;
+    }
+    hasAttribute(k) {
+      return this.#attrs.has(k);
+    }
+    setAttribute(k, v) {
+      this.#attrs.set(k, String(v));
+    }
+    removeAttribute(k) {
+      this.#attrs.delete(k);
+    }
+    appendChild(child) {
+      child.parentNode = this;
+      this.childNodes.push(child);
+      if (child.nodeType === 1) this.children.push(child);
+      return child;
+    }
+    insertBefore(child, ref) {
+      child.parentNode = this;
+      const idx = ref ? this.childNodes.indexOf(ref) : -1;
+      if (idx >= 0) this.childNodes.splice(idx, 0, child);
+      else this.childNodes.push(child);
+      if (child.nodeType === 1) this.children = this.childNodes.filter((n) => n.nodeType === 1);
+      return child;
+    }
+    cloneNode() {
+      const c = new MiniEl(this.tagName, Object.fromEntries(this.#attrs));
+      for (const ch of this.childNodes) c.appendChild(ch.cloneNode(true));
+      return c;
+    }
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.childNodes = this.parentNode.childNodes.filter((n) => n !== this);
+      this.parentNode.children = this.parentNode.children.filter((n) => n !== this);
+      this.parentNode = null;
+    }
+  }
+
+  const root = new MiniEl('div');
+  const btn = new MiniEl('tap-button', { ':onclick': 'alert(1)', ':disabled': 'n == 0', disabled: '' });
+  root.appendChild(btn);
+  sanitizeFragment(root);
+  assert.equal(btn.hasAttribute(':onclick'), false);
+  assert.equal(btn.hasAttribute(':disabled'), true);
+
+  const nextRoot = new MiniEl('div');
+  nextRoot.appendChild(new MiniEl('tap-button', { ':disabled': 'n == 0' }));
+  patchChildren(root, nextRoot);
+  // Live `disabled` managed by `:disabled` must not be stripped during streaming patch.
+  assert.equal(btn.hasAttribute('disabled'), true);
+});
+
+test('GenSurfaceElement: :disabled, :hidden, and :value work in Light DOM even after GemElement attribute upgrade', () => {
+  class FakeNode {
+    parentNode = null;
+    childNodes = [];
+    children = [];
+    #attrs = new Map();
+    constructor(tagName, attrs = {}) {
+      this.nodeType = 1;
+      this.tagName = tagName.toUpperCase();
+      for (const [k, v] of Object.entries(attrs)) this.#attrs.set(k, v);
+    }
+    get attributes() {
+      return [...this.#attrs.entries()].map(([name, value]) => ({ name, value }));
+    }
+    getAttribute(k) {
+      return this.#attrs.has(k) ? this.#attrs.get(k) : null;
+    }
+    hasAttribute(k) {
+      return this.#attrs.has(k);
+    }
+    setAttribute(k, v) {
+      this.#attrs.set(k, String(v));
+      if (this.tagName === 'TAP-BUTTON' && k === 'disabled') {
+        this.disabled = true;
+        this.#attrs.set('disabled', '');
+      }
+      if (this.tagName === 'TAP-ROLLING-NUMBER' && k === 'value') {
+        const num = Number(v);
+        if (Number.isNaN(num)) this.#attrs.delete('value');
+        else this.value = num;
+      }
+    }
+    removeAttribute(k) {
+      this.#attrs.delete(k);
+      if (this.tagName === 'TAP-BUTTON' && k === 'disabled') this.disabled = false;
+    }
+    toggleAttribute(k, force) {
+      const next = force === undefined ? !this.hasAttribute(k) : Boolean(force);
+      if (next) this.setAttribute(k, '');
+      else this.removeAttribute(k);
+      return next;
+    }
+    appendChild(child) {
+      child.parentNode = this;
+      this.childNodes.push(child);
+      if (child.nodeType === 1) this.children.push(child);
+      return child;
+    }
+    contains(target) {
+      let cur = target;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const el of node.children) {
+          const tag = el.tagName.toLowerCase();
+          if (
+            selector === '*' ||
+            (selector === 'gen-var[name]' && tag === 'gen-var' && el.hasAttribute('name')) ||
+            (selector === '[name]:not(gen-var)' && tag !== 'gen-var' && el.hasAttribute('name'))
+          ) {
+            out.push(el);
+          }
+          walk(el);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  class FakeText {
+    nodeType = 3;
+    parentNode = null;
+    constructor(val) {
+      this.nodeValue = val;
+    }
+  }
+
+  const mountedHooks = [];
+  const noopDec = () => () => {};
+  const fakeGem = {
+    GemElement: class extends FakeNode {
+      constructor() {
+        super('gen-surface');
+      }
+    },
+    adoptedStyle: noopDec,
+    attribute: () => () => undefined,
+    boolattribute: () => () => false,
+    createRef: () => ({ value: undefined }),
+    css: () => ({}),
+    customElement: noopDec,
+    effect: noopDec,
+    globalemitter: () => () => () => {},
+    html: () => ({}),
+    mounted: () => () => (fn) => {
+      mountedHooks.push(fn);
+      return fn;
+    },
+    shadow: noopDec,
+    template: noopDec,
+  };
+
+  const source = readFileSync(new URL('../src/core/surface.ts', import.meta.url), 'utf8');
+  const { code } = transformSync(source, {
+    jsc: {
+      parser: { syntax: 'typescript', decorators: true },
+      transform: { decoratorVersion: '2022-03' },
+      target: 'es2022',
+    },
+    module: { type: 'commonjs' },
+  });
+  const surfaceExports = {};
+  const deps = {
+    '@mantou/gem': fakeGem,
+    './expr.js': exprMod,
+    './patch.js': patchMod,
+    './runtime.js': runtimeMod,
+  };
+  vm.runInNewContext(code, {
+    exports: surfaceExports,
+    require: (id) => deps[id],
+    Element: FakeNode,
+    Document: class {},
+    ShadowRoot: class {},
+    CustomEvent: class {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+    NodeFilter: { SHOW_TEXT: 4 },
+    document: {
+      activeElement: null,
+      createTreeWalker(root) {
+        const texts = [];
+        const walk = (n) => {
+          for (const ch of n.childNodes) {
+            if (ch.nodeType === 3) texts.push(ch);
+            else walk(ch);
+          }
+        };
+        walk(root);
+        let i = 0;
+        return { nextNode: () => texts[i++] ?? null };
+      },
+    },
+    WeakMap,
+    Map,
+    Set,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    Math,
+    JSON,
+    Error,
+  });
+
+  const surface = new surfaceExports.GenSurfaceElement();
+  const actions = [];
+  surface.genAction = (detail) => actions.push(detail);
+  surface.genChange = () => {};
+  surface.genReady = () => {};
+
+  const e1 = new FakeNode('tap-checkbox', { name: 'e1', checked: '' });
+  const e2 = new FakeNode('tap-checkbox', { name: 'e2', checked: '' });
+  const e3 = new FakeNode('tap-checkbox', { name: 'e3' });
+  const vN = new FakeNode('gen-var', { name: 'n', expr: '(e1 ? 1 : 0) + (e2 ? 1 : 0) + (e3 ? 1 : 0)' });
+  const vPicked = new FakeNode('gen-var', { name: 'picked', expr: 'e1 ? "Job1" : "Job2"' });
+  const num = new FakeNode('tap-rolling-number', { ':value': 'n' });
+  const hint = new FakeNode('span', { ':hidden': 'n > 0' });
+  const btn = new FakeNode('tap-button', {
+    type: 'solid',
+    ':disabled': 'n == 0',
+    send: 'Apply {{ picked }} ({{ n }})',
+  });
+  const btnText = new FakeText('Submit {{ n }}');
+  btn.appendChild(btnText);
+
+  for (const child of [e1, e2, e3, vN, vPicked, num, hint, btn]) surface.appendChild(child);
+
+  // Trigger real @mounted #watchLightDom Light DOM sync.
+  for (const run of mountedHooks) run();
+
+  // Initial state: n == 2 -> button enabled, hint hidden, rolling-number value == "2".
+  assert.equal(btn.hasAttribute('disabled'), false);
+  assert.equal(btn.disabled, false);
+  assert.equal(hint.hasAttribute('hidden'), true);
+  assert.equal(num.getAttribute('value'), '2');
+  assert.equal(btnText.nodeValue, 'Submit 2');
+
+  // Uncheck both -> n == 0 -> button disabled, hint visible, value == "0".
+  surface.hydrate({ e1: false, e2: false, e3: false });
+  assert.equal(btn.hasAttribute('disabled'), true);
+  assert.equal(btn.disabled, true);
+  assert.equal(hint.hasAttribute('hidden'), false);
+  assert.equal(num.getAttribute('value'), '0');
+  assert.equal(btnText.nodeValue, 'Submit 0');
+
+  // Check e1 again -> n == 1 -> button re-enabled, hint hidden, value == "1".
+  surface.hydrate({ e1: true, e2: false, e3: false });
+  assert.equal(btn.hasAttribute('disabled'), false);
+  assert.equal(btn.disabled, false);
+  assert.equal(hint.hasAttribute('hidden'), true);
+  assert.equal(num.getAttribute('value'), '1');
+  assert.equal(btnText.nodeValue, 'Submit 1');
 });
