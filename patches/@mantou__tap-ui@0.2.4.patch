@@ -587,7 +587,7 @@ index db95c062e79bd59d1e8e3e3c09a924f07b64e587..cef96c6dd1f6d26d24f46eca9e0e40a9
      transform: rotate(180deg);
    }
 diff --git a/elements/stack.js b/elements/stack.js
-index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3aee7607005 100644
+index 578e6d9681b32000c6974d11024df4a07c23d210..32e83a4c4c726b5e02f192b1d2d24862227bb33b 100644
 --- a/elements/stack.js
 +++ b/elements/stack.js
 @@ -192,6 +192,8 @@ let TapStackElement = (() => {
@@ -610,7 +610,7 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
 +            }
 +            const resolve = this.#animResolve;
 +            this.#animResolve = undefined;
-+            resolve?.();
++            resolve?.(false);
 +        };
          #animateOffset = (from, to, { duration = STACK_DURATION } = {}) => {
 +            this.#cancelAnimate();
@@ -627,13 +627,14 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
 -                    if (t < 1)
 -                        requestAnimationFrame(tick);
 -                    else
+-                        resolve();
 +                    if (t < 1) {
 +                        this.#animFrame = requestAnimationFrame(tick);
 +                    }
 +                    else {
 +                        this.#animFrame = 0;
 +                        this.#animResolve = undefined;
-                         resolve();
++                        resolve(true);
 +                    }
                  };
 -                requestAnimationFrame(tick);
@@ -641,7 +642,17 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
              });
          };
          #enter = async (page) => {
-@@ -287,6 +304,7 @@ let TapStackElement = (() => {
+@@ -267,7 +284,8 @@ let TapStackElement = (() => {
+                 return;
+             this.#busy = true;
+             const from = this.#store.offset || el.offsetWidth;
+-            await this.#animateOffset(from, 0);
++            if (!(await this.#animateOffset(from, 0)))
++                return;
+             this.#busy = false;
+         };
+         #push = (page) => {
+@@ -287,6 +305,7 @@ let TapStackElement = (() => {
          #replace = async (page, keep) => {
              if (this.#store.pages.at(-1) === page)
                  return;
@@ -649,7 +660,17 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
              this.#busy = false;
              const animated = page.animated ?? false;
              if (!animated) {
-@@ -328,12 +346,13 @@ let TapStackElement = (() => {
+@@ -318,7 +337,8 @@ let TapStackElement = (() => {
+                 if (keep < pages.length - 1) {
+                     this.#store({ pages: [...pages.slice(0, keep), top] });
+                 }
+-                await this.#animateOffset(0, el.offsetWidth);
++                if (!(await this.#animateOffset(0, el.offsetWidth)))
++                    return;
+             }
+             this.#store({ pages: this.#store.pages.slice(0, keep), offset: 0 });
+             if (!el)
+@@ -328,12 +348,13 @@ let TapStackElement = (() => {
          #onPagePan = (page, evt) => {
              if (page !== this.#store.pages.at(-1) || page.gesture === false || this.#busy)
                  return;
@@ -664,7 +685,20 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
                  return;
              this.#store({ offset });
              this.#syncHeight(offset);
-@@ -370,7 +389,8 @@ let TapStackElement = (() => {
+@@ -361,16 +382,19 @@ let TapStackElement = (() => {
+             }
+             if (offset > width * 0.33 || speed) {
+                 this.#busy = true;
+-                await this.#animateOffset(offset, width, {
++                if (!(await this.#animateOffset(offset, width, {
+                     duration: this.#duration(width - offset, width, speed),
+-                });
++                }))) {
++                    return;
++                }
+                 this.#store({ pages: this.#store.pages.slice(0, -1), offset: 0 });
+                 this.#busy = false;
+                 if (!this.disableHistory && page.history !== false && history.store.$hasCloseHandle)
                      history.back();
                  return;
              }
@@ -674,7 +708,7 @@ index 578e6d9681b32000c6974d11024df4a07c23d210..f6e6db2e17fb58854378235c633de3ae
          };
          #initUpdateStore = __runInitializers(this, _private_initUpdateStore_initializers, () => {
              const children = [...this.children];
-@@ -386,7 +406,11 @@ let TapStackElement = (() => {
+@@ -386,7 +410,11 @@ let TapStackElement = (() => {
          #init = (__runInitializers(this, _private_initUpdateStore_extraInitializers), __runInitializers(this, _private_init_initializers, () => {
              TapStackElement.instance ??= this;
              this.#syncHeight(0);

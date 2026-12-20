@@ -12,10 +12,10 @@ patchedDependencies:
     hash: 8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213
     path: patches/@gem-bind__marked@0.0.8.patch
   '@mantou/gem@2.3.4':
-    hash: da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e
+    hash: a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077
     path: patches/@mantou__gem@2.3.4.patch
   '@mantou/tap-ui@0.2.4':
-    hash: 5539928ba03ca26223bb680b6cffddfdbef4337ec5a2ade318916fc63a2fde9a
+    hash: d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e
     path: patches/@mantou__tap-ui@0.2.4.patch
   tailwindcss:
     hash: 3ca51868dda3a67e24cb085a2743934040e76ca2caa3ee5eb7b0095bf136f882
@@ -54,28 +54,28 @@ importers:
     dependencies:
       '@gem-bind/diff2html':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/echarts':
         specifier: ^0.0.3
-        version: 0.0.3(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.3(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/latex':
         specifier: ^0.0.4
-        version: 0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/marked':
         specifier: ^0.0.8
-        version: 0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/mermaid':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@mantou/gem':
         specifier: ^2.3.4
-        version: 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+        version: 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@mantou/gem-genui':
         specifier: workspace:*
         version: link:../gem-genui
       '@mantou/tap-ui':
         specifier: ^0.2.4
-        version: 0.2.4(patch_hash=5539928ba03ca26223bb680b6cffddfdbef4337ec5a2ade318916fc63a2fde9a)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+        version: 0.2.4(patch_hash=d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       '@mantou/tauri-plugin-fcm':
         specifier: ^0.2.0
         version: 0.2.0
@@ -108,7 +108,7 @@ importers:
         version: 8.0.4
       duoyun-ui:
         specifier: ^2.3.4
-        version: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+        version: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       maplibre-gl:
         specifier: ^6.12.0
         version: 6.22.0
@@ -154,25 +154,25 @@ importers:
         version: 4.3.5(patch_hash=3ca51868dda3a67e24cb085a2743934040e76ca2caa3ee5eb7b0095bf136f882)
       unplugin-gem:
         specifier: ^0.3.2
-        version: 0.3.2(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35))
+        version: 0.3.2(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35))
 
   packages/extension:
     dependencies:
       '@gem-bind/diff2html':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/latex':
         specifier: ^0.0.4
-        version: 0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/marked':
         specifier: ^0.0.8
-        version: 0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@gem-bind/mermaid':
         specifier: ^0.0.7
-        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))
+        version: 0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))
       '@mantou/gem':
         specifier: ^2.3.4
-        version: 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+        version: 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers':
         specifier: ^0.5.23
         version: 0.5.24
@@ -184,7 +184,7 @@ importers:
         version: 8.0.4
       duoyun-ui:
         specifier: ^2.3.4
-        version: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+        version: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       relay-client-ts:
         specifier: ^0.1.13
         version: 0.1.14
@@ -206,16 +206,16 @@ importers:
         version: 4.3.5(patch_hash=3ca51868dda3a67e24cb085a2743934040e76ca2caa3ee5eb7b0095bf136f882)
       unplugin-gem:
         specifier: ^0.3.2
-        version: 0.3.2(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35))
+        version: 0.3.2(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35))
 
   packages/gem-genui:
     devDependencies:
       '@mantou/gem':
         specifier: ^2.3.4
-        version: 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+        version: 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@mantou/tap-ui':
         specifier: ^0.2.4
-        version: 0.2.4(patch_hash=5539928ba03ca26223bb680b6cffddfdbef4337ec5a2ade318916fc63a2fde9a)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+        version: 0.2.4(patch_hash=d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       gem-analyzer:
         specifier: ^2.3.4
         version: 2.3.4
@@ -224,7 +224,7 @@ importers:
     dependencies:
       '@mantou/gem':
         specifier: ^2.3.4
-        version: 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+        version: 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@mantou/gemkit':
         specifier: ^0.2.3
         version: 0.2.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
@@ -5677,40 +5677,40 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@gem-bind/diff2html@0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))':
+  '@gem-bind/diff2html@0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers': 0.5.24
       diff2html: 3.8.16
-      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       highlight.js: 11.13.0
 
-  '@gem-bind/echarts@0.0.3(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))':
+  '@gem-bind/echarts@0.0.3(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers': 0.5.24
-      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       echarts: 6.1.0
 
-  '@gem-bind/latex@0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))':
+  '@gem-bind/latex@0.0.4(patch_hash=91d5dca5e0cb54b9ba2f226a4ddda2c8dc4fc743a696ee48a491725b5f27e39b)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers': 0.5.24
-      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       katex: 0.16.47
 
-  '@gem-bind/marked@0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))':
+  '@gem-bind/marked@0.0.8(patch_hash=8b7533a6d0104622ec642865328d19fdcf5936fd38551444f2c43298884cc213)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers': 0.5.24
-      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       marked: 15.0.12
 
-  '@gem-bind/mermaid@0.0.7(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)))':
+  '@gem-bind/mermaid@0.0.7(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@swc/helpers': 0.5.24
-      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      duoyun-ui: 2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       mermaid: 11.17.2
 
   '@hono/node-server@1.19.20(hono@4.13.27)':
@@ -5857,20 +5857,20 @@ snapshots:
 
   '@mantou/gem-ssr@0.1.4':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
 
-  '@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)': {}
+  '@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)': {}
 
   '@mantou/gemkit@0.2.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))':
     dependencies:
       '@hono/node-server': 1.19.20(hono@4.13.27)
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@mantou/gem-ssr': 0.1.4
       '@rsbuild/core': 2.3.10
       commander: 14.0.3
       eta: 4.6.1
       hono: 4.13.27
-      unplugin-gem: 0.3.2(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
+      unplugin-gem: 0.3.2(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'
@@ -5882,9 +5882,9 @@ snapshots:
       - vite
       - webpack
 
-  '@mantou/tap-ui@0.2.4(patch_hash=5539928ba03ca26223bb680b6cffddfdbef4337ec5a2ade318916fc63a2fde9a)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))':
+  '@mantou/tap-ui@0.2.4(patch_hash=d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))':
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
 
   '@mantou/tauri-plugin-fcm@0.2.0':
     dependencies:
@@ -7649,10 +7649,10 @@ snapshots:
       es-errors: 1.3.0
       gopd: 1.2.0
 
-  duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)):
+  duoyun-ui@2.3.4(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)):
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
-      '@mantou/tap-ui': 0.2.4(patch_hash=5539928ba03ca26223bb680b6cffddfdbef4337ec5a2ade318916fc63a2fde9a)(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
+      '@mantou/tap-ui': 0.2.4(patch_hash=d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e)(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))
       deep-query-selector: 1.0.2
 
   earcut@3.2.5: {}
@@ -7998,7 +7998,7 @@ snapshots:
 
   gem-analyzer@2.3.4:
     dependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       tsrs: 0.18.0-ts7.1.0-dev.20260929
 
   get-caller-file@2.0.5: {}
@@ -10169,14 +10169,14 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  unplugin-gem@0.3.2(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35)):
+  unplugin-gem@0.3.2(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35)):
     dependencies:
       '@swc/core': 1.16.31(@swc/helpers@0.5.24)
       '@swc/helpers': 0.5.24
       swc-plugin-gem: 0.2.0-beta
       unplugin: 3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35))
     optionalDependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@rspack/core': 2.3.7(@swc/helpers@0.5.24)
       webpack: 5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))(postcss@8.5.35)
     transitivePeerDependencies:
@@ -10185,14 +10185,14 @@ snapshots:
       - bun-types-no-globals
       - unloader
 
-  unplugin-gem@0.3.2(@mantou/gem@2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))):
+  unplugin-gem@0.3.2(@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077))(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))):
     dependencies:
       '@swc/core': 1.16.31(@swc/helpers@0.5.24)
       '@swc/helpers': 0.5.24
       swc-plugin-gem: 0.2.0-beta
       unplugin: 3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
     optionalDependencies:
-      '@mantou/gem': 2.3.4(patch_hash=da3b5a788eabdd60873f282216e400f76d71044518942e7ca84e6407f436d09e)
+      '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@rspack/core': 2.3.7(@swc/helpers@0.5.24)
       webpack: 5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24))
     transitivePeerDependencies:
