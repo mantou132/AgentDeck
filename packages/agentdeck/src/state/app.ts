@@ -77,10 +77,13 @@ const savePairingHistory = (pairingHistory: PairingRecord[]) => {
   agentdeckStore({ pairingHistory });
 };
 
-type HostInfo = Pick<PairingRecord, 'hostname' | 'home' | 'customAgents' | 'allowedAgents' | 'restrictedFeatures'>;
+type HostInfo = Pick<
+  PairingRecord,
+  'hostname' | 'home' | 'memoryPath' | 'customAgents' | 'allowedAgents' | 'restrictedFeatures'
+>;
 
 /** Moves the connected pairing to the front; keeps the known hostname when an old daemon omits it. */
-const recordPairing = ({ hostname, home, customAgents, allowedAgents, restrictedFeatures }: HostInfo) => {
+const recordPairing = ({ hostname, home, memoryPath, customAgents, allowedAgents, restrictedFeatures }: HostInfo) => {
   const { relayId, relayUrl, agent } = agentdeckStore.settings;
   const previous = agentdeckStore.pairingHistory.find((item) => item.relayId === relayId);
   const rest = agentdeckStore.pairingHistory.filter((item) => item !== previous);
@@ -90,6 +93,7 @@ const recordPairing = ({ hostname, home, customAgents, allowedAgents, restricted
       relayUrl,
       hostname: hostname || previous?.hostname,
       home,
+      memoryPath,
       customAgents,
       allowedAgents,
       restrictedFeatures,
@@ -122,6 +126,7 @@ const handleTransportMessage = (message: TransportMessage) => {
         hostVersion,
         hostname,
         home,
+        memoryPath,
         customAgents,
         allowedAgents,
         restrictedFeatures,
@@ -134,7 +139,7 @@ const handleTransportMessage = (message: TransportMessage) => {
       });
       if (connection === 'connected') {
         agentdeckStore({ hostVersion: hostVersion || '' });
-        recordPairing({ hostname, home, customAgents, allowedAgents, restrictedFeatures });
+        recordPairing({ hostname, home, memoryPath, customAgents, allowedAgents, restrictedFeatures });
         flushPendingUnreads();
         if (allowedAgents?.length && !allowedAgents.includes(agentdeckStore.settings.agent)) {
           saveSettings({ ...agentdeckStore.settings, agent: allowedAgents[0] });

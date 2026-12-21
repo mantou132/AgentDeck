@@ -249,6 +249,7 @@ type PeerAttachResult = {
   version?: string;
   hostname?: string;
   home?: string;
+  memoryPath?: string;
   customAgents: AgentInfo[];
   /** Agent IDs allowed on the host (`agentdeckd --agents`); unset allows all. */
   allowedAgents?: string[];

@@ -66,6 +66,9 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, bool, Value) {
         "skillsMissing": skills_missing,
         "restrictedFeatures": restricted_features,
     });
+    if let Ok(paths) = crate::app_data::AppPaths::discover() {
+        info["memoryPath"] = json!(paths.memory_file().to_string_lossy().into_owned());
+    }
     if let Some(allowed_agents) = acp_agent::allowed_agents() {
         info["allowedAgents"] = json!(allowed_agents);
     }

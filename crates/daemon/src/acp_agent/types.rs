@@ -392,4 +392,3 @@ pub(super) struct ChildUpdate {
     pub(super) session_id: String,
     pub(super) update: SessionUpdate,
 }
-

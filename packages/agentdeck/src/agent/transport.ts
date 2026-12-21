@@ -50,6 +50,7 @@ export type TransportMessage =
       hostVersion?: string;
       hostname?: string;
       home?: string;
+      memoryPath?: string;
       customAgents?: AgentInfo[];
       allowedAgents?: string[];
       restrictedFeatures?: string[];
@@ -161,6 +162,7 @@ class HostSessionManager {
   #hostVersion: string | undefined;
   #hostname: string | undefined;
   #home: string | undefined;
+  #memoryPath: string | undefined;
   #customAgents: AgentInfo[] | undefined;
   #allowedAgents: string[] | undefined;
   #restrictedFeatures: string[] | undefined;
@@ -189,6 +191,10 @@ class HostSessionManager {
 
   get home() {
     return this.#home;
+  }
+
+  get memoryPath() {
+    return this.#memoryPath;
   }
 
   get restrictedFeatures() {
@@ -278,6 +284,7 @@ class HostSessionManager {
         this.#hostVersion = result.version;
         this.#hostname = result.hostname;
         this.#home = result.home;
+        this.#memoryPath = result.memoryPath;
         this.#customAgents = result.customAgents;
         this.#allowedAgents = Array.isArray(result.allowedAgents) ? result.allowedAgents : undefined;
         this.#restrictedFeatures = result.restrictedFeatures;
@@ -436,6 +443,7 @@ class AgentTransport {
       hostVersion: host?.hostVersion,
       hostname: host?.hostname,
       home: host?.home,
+      memoryPath: host?.memoryPath,
       customAgents: host?.customAgents,
       allowedAgents: host?.allowedAgents,
       restrictedFeatures: host?.restrictedFeatures,

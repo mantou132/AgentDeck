@@ -154,6 +154,7 @@ export type PairingRecord = {
   relayUrl?: string;
   hostname?: string;
   home?: string;
+  memoryPath?: string;
   /** From `custom_agents.json` on the host. */
   customAgents?: AgentInfo[];
   /** Agent IDs allowed on the host (`agentdeckd --agents`). */

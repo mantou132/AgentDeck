@@ -85,6 +85,11 @@ impl AppPaths {
         self.root.join("session_meta.json")
     }
 
+    /// Global shared memory file across agents and sessions; kept by reset.
+    pub fn memory_file(&self) -> PathBuf {
+        self.root.join("memory.md")
+    }
+
     pub(crate) fn agents_dir(&self) -> PathBuf {
         self.root.join("agents")
     }
@@ -202,6 +207,7 @@ mod tests {
             "daemon.json",
             "daemon.lock",
             "session_meta.json",
+            "memory.md",
             "agents/codex/managed-binary.json",
             "agents/codex/versions/1.0/agent",
         ];

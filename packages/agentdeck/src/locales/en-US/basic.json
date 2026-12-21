@@ -180,6 +180,8 @@
   "settings.changelog": "Release notes",
   "settings.changelogLatest": "Latest release",
   "settings.moreSettings": "More settings",
+  "settings.memory": "Shared memory",
+  "settings.memoryDesc": "Long-term preferences and host conventions shared across agents and sessions.",
   "settings.language": "Language",
   "settings.languageSystem": "System default",
   "settings.languageDesc": "Changes the display language as well as voice recognition and speech.",
