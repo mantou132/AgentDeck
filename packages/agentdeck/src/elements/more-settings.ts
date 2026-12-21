@@ -50,7 +50,7 @@ export class DeckMoreSettingsElement extends GemElement {
 
   @template()
   #render = () => {
-    const memoryPath = agentdeckStore.connection === 'connected' ? hostMemoryPath() : undefined;
+    const memoryPath = hostMemoryPath();
     return html`
       <tap-page>
         <tap-navbar slot="header" title=${i18n.get('settings.moreSettings')}></tap-navbar>
