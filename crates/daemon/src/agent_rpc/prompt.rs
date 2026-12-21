@@ -21,20 +21,95 @@ const WINDOWS_HOST_SYSTEM_PROMPT: &str =
      install`, `winget install --scope user --silent --disable-interactivity`, user-level package \
      managers (`uv`, `npm -g`, `cargo`, `go`), or a portable zip on user `PATH`.";
 
+const MEMORY_MAX_LINES: usize = 100;
+const MEMORY_MAX_BYTES: usize = 4 * 1024;
+
+fn truncate_memory(content: &str) -> (String, bool) {
+    let trimmed = content.trim();
+    let mut lines = trimmed.lines();
+    let mut out = String::new();
+    let mut truncated = false;
+    for (idx, line) in lines.by_ref().enumerate() {
+        if idx >= MEMORY_MAX_LINES {
+            truncated = true;
+            break;
+        }
+        let needed = line.len() + usize::from(!out.is_empty());
+        if out.len() + needed > MEMORY_MAX_BYTES {
+            let remaining =
+                MEMORY_MAX_BYTES.saturating_sub(out.len() + usize::from(!out.is_empty()));
+            if remaining > 0 {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                let mut end = remaining.min(line.len());
+                while end > 0 && !line.is_char_boundary(end) {
+                    end -= 1;
+                }
+                out.push_str(&line[..end]);
+            }
+            truncated = true;
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    (out, truncated)
+}
+
+fn shared_memory_prompt(path: &Path) -> String {
+    let header = format!(
+        "Shared host memory (`{}`): persistent across agents and sessions. Only store long-term, \
+         cross-project user preferences, host environment conventions, and facts the user asks to \
+         remember. Never store project-specific details, temporary task state, or secrets. Keep \
+         it concise (<= {MEMORY_MAX_LINES} lines / 4 KB) by merging or removing outdated entries \
+         rather than appending logs.",
+        path.display()
+    );
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return header;
+    };
+    let (content, truncated) = truncate_memory(&raw);
+    if content.is_empty() {
+        return header;
+    }
+    if truncated {
+        format!(
+            "{header}\n<shared-memory>\n{content}\n...(truncated; consolidate and trim to stay \
+             within {MEMORY_MAX_LINES} lines / 4 KB)\n</shared-memory>"
+        )
+    } else {
+        format!("{header}\n<shared-memory>\n{content}\n</shared-memory>")
+    }
+}
+
+fn append_section(prompt: Option<String>, section: String) -> Option<String> {
+    Some(match prompt {
+        Some(existing) => format!("{existing}\n\n{section}"),
+        None => section,
+    })
+}
+
 fn append_host_prompt(prompt: Option<String>, is_windows: bool) -> Option<String> {
     if !is_windows {
         return prompt;
     }
-    Some(match prompt {
-        Some(existing) => format!("{existing}\n\n{WINDOWS_HOST_SYSTEM_PROMPT}"),
-        None => WINDOWS_HOST_SYSTEM_PROMPT.to_string(),
-    })
+    append_section(prompt, WINDOWS_HOST_SYSTEM_PROMPT.to_string())
+}
+
+fn append_memory_prompt(prompt: Option<String>) -> Option<String> {
+    let Ok(paths) = crate::app_data::AppPaths::discover() else {
+        return prompt;
+    };
+    append_section(prompt, shared_memory_prompt(&paths.memory_file()))
 }
 
 /// The system prompt of sessions shown in the mobile app.
 pub(crate) fn remote_app_system_prompt() -> String {
-    append_host_prompt(Some(REMOTE_APP_SYSTEM_PROMPT.to_string()), cfg!(windows))
-        .expect("remote app prompt is non-empty")
+    let prompt = append_host_prompt(Some(REMOTE_APP_SYSTEM_PROMPT.to_string()), cfg!(windows));
+    append_memory_prompt(prompt).expect("remote app prompt is non-empty")
 }
 
 pub(super) async fn message_panel_system_prompt(params: &Value) -> Result<Option<String>, String> {
@@ -67,7 +142,10 @@ pub(super) async fn message_panel_system_prompt(params: &Value) -> Result<Option
             }
         }
     };
-    Ok(append_host_prompt(panel, cfg!(windows)))
+    Ok(append_memory_prompt(append_host_prompt(
+        panel,
+        cfg!(windows),
+    )))
 }
 
 const EXTENSION_SYSTEM_PROMPT: &str = "You are running in AgentDeck's browser extension panel \
@@ -284,5 +362,42 @@ mod tests {
         let combined = append_host_prompt(Some("panel".to_string()), true).unwrap();
         assert!(combined.starts_with("panel\n\n"));
         assert!(combined.contains("UAC"));
+    }
+
+    #[test]
+    fn shared_memory_prompt_inlines_and_truncates() {
+        let dir = std::env::temp_dir().join(format!(
+            "agentdeck-memory-test-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("memory.md");
+
+        let missing = shared_memory_prompt(&path);
+        assert!(missing.contains(&path.display().to_string()));
+        assert!(!missing.contains("<shared-memory>"));
+
+        std::fs::write(&path, "- Prefer concise Chinese replies.\n").unwrap();
+        let normal = shared_memory_prompt(&path);
+        assert!(
+            normal.contains("<shared-memory>\n- Prefer concise Chinese replies.\n</shared-memory>")
+        );
+        assert!(!normal.contains("truncated"));
+
+        let many_lines = (0..120)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, many_lines).unwrap();
+        let truncated = shared_memory_prompt(&path);
+        assert!(truncated.contains("line 0"));
+        assert!(truncated.contains("line 99"));
+        assert!(!truncated.contains("line 100"));
+        assert!(truncated.contains("truncated"));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

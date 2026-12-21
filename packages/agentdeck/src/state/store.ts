@@ -129,6 +129,9 @@ export const showErrorToast = (message: string) => {
 /** Home directory of the current host, remembered from its last handshake. */
 export const hostHome = () => getPairing(agentdeckStore.settings.relayId)?.home;
 
+/** Global shared memory file path of the current host, remembered from its last handshake. */
+export const hostMemoryPath = () => getPairing(agentdeckStore.settings.relayId)?.memoryPath;
+
 /** `free`, the host's custom agents remembered from its last handshake, then the other built-in agents (filtered by `--agents` when set). */
 export const hostAgents = (relayId = agentdeckStore.settings.relayId) => {
   const pairing = getPairing(relayId);

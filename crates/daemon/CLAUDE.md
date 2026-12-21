@@ -37,7 +37,7 @@
 - **文件附件**：上传文件落盘至系统临时目录 `agentdeck-attachments/` 并以 `file://` ResourceLink 交给 Agent，**不用 ACP blob resource**（`claude-agent-acp` 会丢弃）。
 - **内置 `free` 与进程级 skill**：`free` 复用托管 `opencode`，用 `OPENCODE_*` 变量隔离，**不用 XDG 变量**（会污染 Agent 执行的子命令）。不声明 `additionalDirectories` 或声明了也不当作 skill 源的 Agent 分两类：`opencode`/`free`、`codebuddy-code`、`github-copilot-cli`、`grok-build` 走进程级参数/环境变量挂载，按客户端已启用 skill 过滤，在 `peer_attach`/`skills_install` 变更时通过空闲回收机制停止旧 runtime（对已订阅的空闲会话广播 `agent_session_recycled`，由客户端下次操作时无感重载）；`dsh` 经 `DSH_BUNDLED_SKILL_DIR` 指向动态同步的 `mounted/`，免重启生效。
 - **会话指令与 Agent 兼容**：
-  - 面板上下文等指令一律经 `_meta.systemPrompt.append` 与 `_meta.antigravity.systemPrompt.append` 下发（不用 MCP instructions；OpenCode/`free` 会忽略）。
+  - 面板上下文、全局共享记忆（`memory.md`，上限 100 行 / 4 KB，reset 保留）等指令一律经 `_meta.systemPrompt.append` 与 `_meta.antigravity.systemPrompt.append` 下发（不用 MCP instructions；OpenCode/`free` 会忽略）。
   - `_meta.claudeCode` 开启 `promptSuggestions` 并以 `skillOverrides` 关闭 Claude 自带 `dataviz`（与 chart 冲突），Codex 用 `CODEX_CONFIG` 关闭 `visualize`。
   - 子代理按 ACP `unstable_subagents` 归属根会话；`initialize` 附 `_meta["opencode/child-session-updates"]: true` 兼容 OpenCode。
   - 等待权限/问题时暂停空闲计时；定时任务超时拒绝权限时必须选 `reject_once` / `reject_always`（直接取消会让 `claude-agent-acp` 报错）。

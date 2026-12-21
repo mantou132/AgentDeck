@@ -61,6 +61,10 @@ pub fn peer_attach(params: &Value) -> (SkillSelection, bool, Value) {
         "hostname": gethostname::gethostname().to_string_lossy(),
         // Clients shorten paths under it to `~`.
         "home": dirs::home_dir().map(|home| home.to_string_lossy().into_owned()),
+        // Global shared memory file path on this host.
+        "memoryPath": crate::app_data::AppPaths::discover()
+            .ok()
+            .map(|paths| paths.memory_file().to_string_lossy().into_owned()),
         // Clients list them below `free` in their agent picker.
         "customAgents": acp_agent::custom_agent_list(),
         "skillsMissing": skills_missing,
