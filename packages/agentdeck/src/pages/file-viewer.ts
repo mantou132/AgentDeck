@@ -1,6 +1,7 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
+import { RpcError } from 'src/agent/rpc';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getCodeLang, getMediaKind, getMimeType, isSmallTextFile, type MediaKind } from 'src/lib/file-preview';
@@ -53,6 +54,7 @@ export class DeckFileViewerPageElement extends GemElement {
     imageUrl: '',
     loading: true,
     error: '',
+    notFound: false,
     revision: 0,
     source: false,
     entered: false,
@@ -77,12 +79,17 @@ export class DeckFileViewerPageElement extends GemElement {
       imageUrl: '',
       loading: true,
       error: '',
+      notFound: false,
       source: Boolean(this.line),
     });
     const onError = (error: unknown) => {
       if (!active) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.#state({ loading: false, error: message });
+      this.#state({
+        loading: false,
+        error: message,
+        notFound: error instanceof RpcError && error.code === 'not_found',
+      });
     };
     if (mediaKind) {
       const isRetry = this.#state.revision > 0;
@@ -163,7 +170,7 @@ export class DeckFileViewerPageElement extends GemElement {
 
   @template()
   #render = () => {
-    const { file, media, loading, error, source, entered } = this.#state;
+    const { file, media, loading, error, notFound, source, entered } = this.#state;
     const path = file?.path || media?.path || this.path;
     const name = getBaseName(path);
     const markdown = file?.type === 'text' && /\.(md|markdown)$/i.test(path);
@@ -200,7 +207,7 @@ export class DeckFileViewerPageElement extends GemElement {
           <!-- Highlighting and markdown wait for the Stack enter animation -->
           <deck-loading v-if=${loading || !entered} label=${i18n.get('file.loading')}></deck-loading>
           <div
-            v-else-if=${Boolean(error && this.emptyHint && /no such file|cannot find the file|not found/i.test(error))}
+            v-else-if=${Boolean(notFound && this.emptyHint)}
             class="grid flex-1 place-items-center p-6 text-center text-sm text-describe"
           >
             ${this.emptyHint}

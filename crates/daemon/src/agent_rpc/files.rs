@@ -166,27 +166,33 @@ fn file_mtime_ms(metadata: &std::fs::Metadata) -> Option<u64> {
     u64::try_from(duration.as_millis()).ok()
 }
 
+use crate::peer::{RpcError, RpcErrorCode};
+
 fn resolve_file(
     path: &str,
     cwd: Option<&Path>,
     len_limit: bool,
-) -> Result<(PathBuf, u64, Option<u64>), String> {
+) -> Result<(PathBuf, u64, Option<u64>), RpcError> {
     let base_dir = resolve_base_dir(path, cwd)?;
     let resolved = resolve_directory_path(path.trim(), &base_dir);
-    let metadata = std::fs::metadata(&resolved)
-        .map_err(|err| format!("Failed to read {}: {err}", resolved.display()))?;
+    let metadata = std::fs::metadata(&resolved).map_err(|err| RpcError {
+        message: format!("Failed to read {}: {err}", resolved.display()),
+        code: (err.kind() == std::io::ErrorKind::NotFound).then_some(RpcErrorCode::NotFound),
+        data: None,
+    })?;
     if metadata.is_dir() {
-        return Err(format!("{} is a directory", resolved.display()));
+        return Err(format!("{} is a directory", resolved.display()).into());
     }
     if !metadata.is_file() {
-        return Err(format!("{} is not a regular file", resolved.display()));
+        return Err(format!("{} is not a regular file", resolved.display()).into());
     }
     if len_limit && metadata.len() > FILE_READ_MAX_BYTES {
         return Err(format!(
             "{} is too large ({} bytes, limit is {FILE_READ_MAX_BYTES})",
             resolved.display(),
             metadata.len()
-        ));
+        )
+        .into());
     }
     Ok((resolved, metadata.len(), file_mtime_ms(&metadata)))
 }
@@ -199,7 +205,7 @@ pub(super) fn read_raw_file(
     path: &str,
     cwd: Option<&Path>,
     range: Option<(u64, u64)>,
-) -> Result<(Value, Option<Vec<u8>>), String> {
+) -> Result<(Value, Option<Vec<u8>>), RpcError> {
     let (resolved, size, mtime) = resolve_file(path, cwd, range.is_none())?;
     let read_err = |err: std::io::Error| format!("Failed to read {}: {err}", resolved.display());
     let bytes = match range {
@@ -207,7 +213,8 @@ pub(super) fn read_raw_file(
         Some((_, length)) if length > FILE_READ_MAX_BYTES => {
             return Err(format!(
                 "Range of {length} bytes is too large (limit is {FILE_READ_MAX_BYTES})"
-            ));
+            )
+            .into());
         }
         Some((offset, length)) => {
             let mut file = std::fs::File::open(&resolved).map_err(read_err)?;
@@ -230,7 +237,7 @@ pub(super) fn read_raw_file(
 pub(super) fn read_remote_file(
     path: &str,
     cwd: Option<&Path>,
-) -> Result<(Value, Option<Vec<u8>>), String> {
+) -> Result<(Value, Option<Vec<u8>>), RpcError> {
     let (resolved, _, _) = resolve_file(path, cwd, true)?;
     let bytes = std::fs::read(&resolved)
         .map_err(|err| format!("Failed to read {}: {err}", resolved.display()))?;
@@ -244,7 +251,7 @@ pub(super) fn read_remote_file(
         // Text files are rejected if they contain a NUL byte within the first
         // 8 KB, a cheap heuristic against serving binary blobs as text.
         None if bytes.contains(&0) => {
-            Err(format!("Unsupported binary file: {}", resolved.display()))
+            Err(format!("Unsupported binary file: {}", resolved.display()).into())
         }
         None => Ok((
             json!({
@@ -399,13 +406,14 @@ mod tests {
         assert_eq!(image["type"], "image");
         assert_eq!(image["mimeType"], "image/png");
         assert_eq!(image_bytes.unwrap()[..4], [0x89, b'P', b'N', b'G']);
-        assert!(err.contains("Unsupported binary file"));
+        assert!(err.message.contains("Unsupported binary file"));
         assert_eq!(raw["type"], "binary");
         assert!(raw.get("data").is_none());
         assert_eq!(raw_bytes.unwrap(), [0x00, 0x01, 0x02]);
         assert_eq!(slice["size"], 3);
         assert_eq!(slice_bytes.unwrap(), [0x01, 0x02]);
-        assert!(missing.contains("Failed to read"));
+        assert!(missing.message.contains("Failed to read"));
+        assert_eq!(missing.code, Some(RpcErrorCode::NotFound));
     }
 
     #[test]

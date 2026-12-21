@@ -26,41 +26,7 @@ const WINDOWS_HOST_SYSTEM_PROMPT: &str =
 const MEMORY_MAX_LINES: usize = 100;
 const MEMORY_MAX_BYTES: usize = 4 * 1024;
 
-fn truncate_memory(content: &str) -> (String, bool) {
-    let trimmed = content.trim();
-    let mut lines = trimmed.lines();
-    let mut out = String::new();
-    let mut truncated = false;
-    for (idx, line) in lines.by_ref().enumerate() {
-        if idx >= MEMORY_MAX_LINES {
-            truncated = true;
-            break;
-        }
-        let sep = usize::from(!out.is_empty());
-        if out.len() + sep + line.len() > MEMORY_MAX_BYTES {
-            let remaining = MEMORY_MAX_BYTES.saturating_sub(out.len() + sep);
-            let mut end = remaining.min(line.len());
-            while end > 0 && !line.is_char_boundary(end) {
-                end -= 1;
-            }
-            if end > 0 {
-                if sep > 0 {
-                    out.push('\n');
-                }
-                out.push_str(&line[..end]);
-            }
-            truncated = true;
-            break;
-        }
-        if sep > 0 {
-            out.push('\n');
-        }
-        out.push_str(line);
-    }
-    (out, truncated)
-}
-
-fn read_memory_capped(path: &Path) -> Option<(String, bool)> {
+fn read_memory(path: &Path) -> Option<(String, bool)> {
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == ErrorKind::NotFound => return None,
@@ -72,24 +38,31 @@ fn read_memory_capped(path: &Path) -> Option<(String, bool)> {
     let mut buf = Vec::new();
     if let Err(err) = file
         .by_ref()
-        .take((MEMORY_MAX_BYTES + 1024) as u64)
+        .take((MEMORY_MAX_BYTES + 1) as u64)
         .read_to_end(&mut buf)
     {
         tracing::warn!("failed to read shared memory {}: {err}", path.display());
         return None;
     }
-    let read_truncated = buf.len() > MEMORY_MAX_BYTES;
-    let raw = String::from_utf8_lossy(&buf);
-    let (content, line_or_byte_truncated) = truncate_memory(&raw);
-    if content.is_empty() {
+    let truncated_bytes = buf.len() > MEMORY_MAX_BYTES;
+    buf.truncate(MEMORY_MAX_BYTES);
+    let text = String::from_utf8_lossy(&buf);
+    let lines: Vec<&str> = text.trim().lines().collect();
+    if lines.is_empty() {
         return None;
     }
-    let safe_content = content.replace("</shared-memory>", "<\\/shared-memory>");
-    Some((safe_content, read_truncated || line_or_byte_truncated))
+    let truncated = truncated_bytes || lines.len() > MEMORY_MAX_LINES;
+    let content = lines
+        .into_iter()
+        .take(MEMORY_MAX_LINES)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("</shared-memory>", "<\\/shared-memory>");
+    Some((content, truncated))
 }
 
 fn shared_memory_prompt(path: &Path, writable: bool) -> Option<String> {
-    let memory = read_memory_capped(path);
+    let memory = read_memory(path);
     if !writable {
         let (content, _) = memory?;
         return Some(format!(
@@ -458,13 +431,11 @@ mod tests {
         assert!(!truncated.contains("line 100"));
         assert!(truncated.contains("truncated"));
 
-        // Multi-byte UTF-8 boundary: 2 bytes left, next line starts with 3-byte
-        // Chinese char.
-        let near_limit = format!("{}\n中文测试", "a".repeat(MEMORY_MAX_BYTES - 2));
-        let (out, is_trunc) = truncate_memory(&near_limit);
+        let over_bytes = format!("{}\n中文测试", "a".repeat(MEMORY_MAX_BYTES));
+        std::fs::write(&path, over_bytes).unwrap();
+        let (out, is_trunc) = read_memory(&path).unwrap();
         assert!(is_trunc);
-        assert!(!out.ends_with('\n'));
-        assert_eq!(out.len(), MEMORY_MAX_BYTES - 2);
+        assert_eq!(out.len(), MEMORY_MAX_BYTES);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

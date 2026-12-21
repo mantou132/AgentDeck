@@ -4,4 +4,4 @@
  * Stable error codes the app switches on. Adding a code is backwards
  * compatible; renaming or removing one is not.
  */
-export type RpcErrorCode = "auth_required" | "session_not_found" | "quota_exceeded";
+export type RpcErrorCode = "auth_required" | "session_not_found" | "quota_exceeded" | "not_found";
