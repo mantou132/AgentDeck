@@ -15,10 +15,14 @@ use crate::{
     screen_capture, ui,
 };
 
-const RELEASE_BASE_URL: &str =
+const RELEASE_LATEST_URL: &str = "https://github.com/mantou132/browser4agent/releases/latest";
+const RELEASE_DOWNLOAD_BASE_URL: &str =
+    "https://github.com/mantou132/browser4agent/releases/download";
+const RELEASE_LATEST_DOWNLOAD_BASE_URL: &str =
     "https://github.com/mantou132/browser4agent/releases/latest/download";
 const BROWSER4AGENT_SITE_URL: &str = "https://browser4agent.xianqiao.wang";
 
+const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -61,9 +65,91 @@ async fn resolve_binary(paths: &AppPaths, passthrough: bool) -> Result<PathBuf> 
         return Ok(existing);
     }
     if managed.is_file() {
+        if !passthrough {
+            update_managed_if_needed(paths, &managed).await;
+        }
         return Ok(managed);
     }
-    download_latest(paths, passthrough).await
+    download_release(paths, passthrough, None).await
+}
+
+async fn update_managed_if_needed(paths: &AppPaths, managed: &Path) {
+    let latest_tag = match fetch_latest_tag().await {
+        Ok(tag) => tag,
+        Err(err) => {
+            ui::note(format!(
+                "Could not check for browser4agent updates ({err}); using installed copy."
+            ));
+            return;
+        }
+    };
+    let latest_version = latest_tag.strip_prefix('v').unwrap_or(&latest_tag);
+    let current = installed_version(managed);
+    if current.as_deref() == Some(latest_version) {
+        ui::note(format!("browser4agent is up to date ({latest_tag})."));
+        return;
+    }
+
+    match current {
+        Some(current) => ui::note(format!(
+            "Updating browser4agent ({current} -> {latest_tag})..."
+        )),
+        None => ui::note(format!("Updating browser4agent to {latest_tag}...")),
+    }
+    if let Err(err) = download_release(paths, false, Some(&latest_tag)).await {
+        ui::note(format!(
+            "Failed to update browser4agent ({err}); using installed copy."
+        ));
+    }
+}
+
+async fn fetch_latest_tag() -> Result<String> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(VERSION_CHECK_TIMEOUT)
+        .timeout(VERSION_CHECK_TIMEOUT)
+        .user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .context("failed to create HTTP client")?;
+
+    let response = client
+        .head(RELEASE_LATEST_URL)
+        .send()
+        .await
+        .with_context(|| format!("failed to check {RELEASE_LATEST_URL}"))?;
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .context("latest release response missing redirect location")?;
+    parse_release_tag(location)
+        .map(str::to_string)
+        .with_context(|| format!("unexpected release redirect location: {location}"))
+}
+
+fn parse_release_tag(location: &str) -> Option<&str> {
+    let without_query = location.split(['?', '#']).next()?;
+    let tag = without_query.trim_end_matches('/').rsplit_once("/tag/")?.1;
+    (!tag.is_empty()).then_some(tag)
+}
+
+fn installed_version(binary: &Path) -> Option<String> {
+    let output = Command::new(binary).arg("--version").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_version_output(&stdout)
+}
+
+fn parse_version_output(output: &str) -> Option<String> {
+    let token = output.split_whitespace().last()?;
+    let version = token.strip_prefix('v').unwrap_or(token);
+    if version.starts_with(|c: char| c.is_ascii_digit()) {
+        Some(version.to_string())
+    } else {
+        None
+    }
 }
 
 pub(crate) fn open_in_browser(url: &str) {
@@ -106,9 +192,16 @@ fn find_in_path(exclude: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file() && candidate != exclude)
 }
 
-async fn download_latest(paths: &AppPaths, passthrough: bool) -> Result<PathBuf> {
+async fn download_release(
+    paths: &AppPaths,
+    passthrough: bool,
+    tag: Option<&str>,
+) -> Result<PathBuf> {
     let asset = release_asset(env::consts::OS, env::consts::ARCH)?;
-    let archive_url = format!("{RELEASE_BASE_URL}/{asset}");
+    let archive_url = match tag {
+        Some(tag) => format!("{RELEASE_DOWNLOAD_BASE_URL}/{tag}/{asset}"),
+        None => format!("{RELEASE_LATEST_DOWNLOAD_BASE_URL}/{asset}"),
+    };
 
     if passthrough {
         eprintln!("Downloading {asset}...");
@@ -147,6 +240,8 @@ async fn download_latest(paths: &AppPaths, passthrough: bool) -> Result<PathBuf>
     replace_binary(&staging, &dest)?;
     if passthrough {
         eprintln!("Installed browser4agent to {}", dest.display());
+    } else if tag.is_some() {
+        ui::success(format!("Updated browser4agent at {}", dest.display()));
     } else {
         ui::success(format!("Installed browser4agent to {}", dest.display()));
     }
@@ -266,6 +361,43 @@ mod tests {
             "browser4agent-aarch64-pc-windows-msvc.zip"
         );
         assert!(release_asset("freebsd", "x86_64").is_err());
+    }
+
+    #[test]
+    fn parse_release_tag_extracts_tag_from_redirect_location() {
+        assert_eq!(
+            parse_release_tag("https://github.com/mantou132/browser4agent/releases/tag/v0.8.0"),
+            Some("v0.8.0")
+        );
+        assert_eq!(
+            parse_release_tag("https://github.com/mantou132/browser4agent/releases/tag/v0.8.0/"),
+            Some("v0.8.0")
+        );
+        assert_eq!(
+            parse_release_tag(
+                "https://github.com/mantou132/browser4agent/releases/tag/v0.8.0?ref=latest"
+            ),
+            Some("v0.8.0")
+        );
+        assert_eq!(
+            parse_release_tag("https://github.com/mantou132/browser4agent/releases"),
+            None
+        );
+        assert_eq!(
+            parse_release_tag("https://github.com/mantou132/browser4agent/releases/tag/"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_version_output_reads_clap_version_line() {
+        assert_eq!(
+            parse_version_output("browser4agent 0.8.0\n"),
+            Some("0.8.0".to_string())
+        );
+        assert_eq!(parse_version_output("v0.8.0\n"), Some("0.8.0".to_string()));
+        assert_eq!(parse_version_output(""), None);
+        assert_eq!(parse_version_output("browser4agent unknown"), None);
     }
 
     #[test]
