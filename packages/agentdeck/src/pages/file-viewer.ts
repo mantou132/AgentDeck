@@ -45,6 +45,7 @@ export class DeckFileViewerPageElement extends GemElement {
   @property path = '';
   @property cwd = '';
   @property line?: number;
+  @property emptyHint = '';
 
   #state = createState({
     file: undefined as RemoteFile | undefined,
@@ -181,7 +182,7 @@ export class DeckFileViewerPageElement extends GemElement {
             @click=${() => this.#state({ source: !source })}
           >${i18n.get(source ? 'file.preview' : 'file.source')}</button>
           <tap-use
-            v-if=${!loading}
+            v-if=${!loading && !error}
             slot="right"
             role="button"
             title=${i18n.get('browser.share')}
@@ -198,6 +199,12 @@ export class DeckFileViewerPageElement extends GemElement {
         <main class="flex min-h-full flex-col">
           <!-- Highlighting and markdown wait for the Stack enter animation -->
           <deck-loading v-if=${loading || !entered} label=${i18n.get('file.loading')}></deck-loading>
+          <div
+            v-else-if=${Boolean(error && this.emptyHint && /no such file|cannot find the file|not found/i.test(error))}
+            class="grid flex-1 place-items-center p-6 text-center text-sm text-describe"
+          >
+            ${this.emptyHint}
+          </div>
           <deck-error
             v-else-if=${error}
             heading=${i18n.get('file.failed')}

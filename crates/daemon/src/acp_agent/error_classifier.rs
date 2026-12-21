@@ -259,9 +259,7 @@ fn redact_prefix(text: &str, prefix: &str) -> String {
         let after = &rest[idx + prefix.len()..];
         let token_len = after
             .bytes()
-            .take_while(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.')
-            })
+            .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.'))
             .count();
         if token_len >= 8 {
             out.push_str(prefix);
@@ -436,8 +434,8 @@ mod tests {
 
     #[test]
     fn sanitize_redacts_tokens_normalizes_ids_and_truncates() {
-        let input = "HTTP 401 req_9f8a2b1c session 550e8400-e29b-41d4-a716-446655440000 \
-                     at 1766159200123 id 01a262429f27 Bearer abcdef1234567890 key sk-proj1234567890";
+        let input = "HTTP 401 req_9f8a2b1c session 550e8400-e29b-41d4-a716-446655440000 at \
+                     1766159200123 id 01a262429f27 Bearer abcdef1234567890 key sk-proj1234567890";
         let sanitized = sanitize_error_message(input);
         assert_eq!(
             sanitized,
@@ -474,7 +472,10 @@ mod tests {
                     })
                     .to_string(),
                 ),
-                (StatusCode::BAD_GATEWAY, r#"{"error":"upstream"}"#.to_owned()),
+                (
+                    StatusCode::BAD_GATEWAY,
+                    r#"{"error":"upstream"}"#.to_owned(),
+                ),
             ] {
                 let (stream, _) = listener.accept().await.unwrap();
                 let io = TokioIo::new(stream);
@@ -502,13 +503,25 @@ mod tests {
         });
 
         let url = format!("http://{addr}/");
-        let ok = query_decider(&url, "clef-flash", "codex", "InternalError", "invalid token")
-            .await
-            .unwrap();
+        let ok = query_decider(
+            &url,
+            "clef-flash",
+            "codex",
+            "InternalError",
+            "invalid token",
+        )
+        .await
+        .unwrap();
         assert_eq!(ok, Some(RpcErrorCode::AuthRequired));
 
-        let err = query_decider(&url, "clef-flash", "codex", "InternalError", "upstream fail")
-            .await;
+        let err = query_decider(
+            &url,
+            "clef-flash",
+            "codex",
+            "InternalError",
+            "upstream fail",
+        )
+        .await;
         assert!(err.is_err());
 
         server.await.unwrap();

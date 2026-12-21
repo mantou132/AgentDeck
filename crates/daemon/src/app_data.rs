@@ -207,6 +207,7 @@ mod tests {
             "daemon.json",
             "daemon.lock",
             "session_meta.json",
+            "memory.md",
             "agents/codex/managed-binary.json",
             "agents/codex/versions/1.0/agent",
         ];

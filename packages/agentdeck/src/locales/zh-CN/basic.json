@@ -182,6 +182,7 @@
   "settings.moreSettings": "更多设置",
   "settings.memory": "共享记忆",
   "settings.memoryDesc": "跨 Agent 与跨会话共享的长期偏好和主机约定。",
+  "settings.memoryEmpty": "暂无共享记忆，在对话中让 Agent 记住偏好后会自动生成。",
   "settings.language": "语言",
   "settings.languageSystem": "跟随系统",
   "settings.languageDesc": "切换界面显示语言，语音识别与朗读也会沿用此设置。",

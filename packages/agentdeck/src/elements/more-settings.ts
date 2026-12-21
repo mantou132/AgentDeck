@@ -45,12 +45,12 @@ export class DeckMoreSettingsElement extends GemElement {
   #openMemory = () => {
     const path = hostMemoryPath();
     if (!path) return;
-    openFileViewer(path, hostHome() || '', undefined, Stack.getClosestStack(this));
+    openFileViewer(path, hostHome() || '', undefined, Stack.getClosestStack(this), i18n.get('settings.memoryEmpty'));
   };
 
   @template()
   #render = () => {
-    const memoryPath = hostMemoryPath();
+    const memoryPath = agentdeckStore.connection === 'connected' ? hostMemoryPath() : undefined;
     return html`
       <tap-page>
         <tap-navbar slot="header" title=${i18n.get('settings.moreSettings')}></tap-navbar>
