@@ -45,7 +45,7 @@ export class DeckMoreSettingsElement extends GemElement {
   #openMemory = () => {
     const path = hostMemoryPath();
     if (!path) return;
-    openFileViewer(path, hostHome() || '', undefined, Stack.getClosestStack(this), i18n.get('settings.memoryEmpty'));
+    openFileViewer(path, hostHome() || '', undefined, Stack.getClosestStack(this));
   };
 
   @template()

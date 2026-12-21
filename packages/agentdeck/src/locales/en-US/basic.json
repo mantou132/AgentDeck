@@ -182,7 +182,6 @@
   "settings.moreSettings": "More settings",
   "settings.memory": "Shared memory",
   "settings.memoryDesc": "Long-term preferences and host conventions shared across agents and sessions.",
-  "settings.memoryEmpty": "No shared memory yet. Ask an agent to remember a preference in any conversation.",
   "settings.language": "Language",
   "settings.languageSystem": "System default",
   "settings.languageDesc": "Changes the display language as well as voice recognition and speech.",

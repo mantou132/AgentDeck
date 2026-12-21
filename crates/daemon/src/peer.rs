@@ -50,8 +50,6 @@ pub enum RpcErrorCode {
     SessionNotFound,
     /// The agent's own quota or rate limit was hit.
     QuotaExceeded,
-    /// The requested resource (e.g. file) does not exist.
-    NotFound,
 }
 
 /// A failed request, sent as `{ id, error, code?, data? }`. Every client shows
@@ -207,15 +205,14 @@ impl Peer {
     /// Like [`Peer::handle`], but the handler may return raw bytes next to its
     /// result. The transport carries them without base64 and the receiver sees
     /// them as `result.data`, so the result itself must not contain `data`.
-    pub fn handle_with_bytes<F, Fut, E>(&self, method: &str, f: F)
+    pub fn handle_with_bytes<F, Fut>(&self, method: &str, f: F)
     where
         F: Fn(Value, CallCtx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Reply, E>> + Send + 'static,
-        E: Into<RpcError>,
+        Fut: Future<Output = Result<Reply, String>> + Send + 'static,
     {
         self.insert_handler(method, move |params, ctx| {
             let reply = f(params, ctx);
-            async move { reply.await.map_err(Into::into) }
+            async move { reply.await.map_err(RpcError::from) }
         });
     }
 

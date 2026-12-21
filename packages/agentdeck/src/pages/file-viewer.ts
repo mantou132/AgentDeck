@@ -1,7 +1,6 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
-import { RpcError } from 'src/agent/rpc';
 import { agentApi } from 'src/agent/transport';
 import { i18n } from 'src/i18n';
 import { getCodeLang, getMediaKind, getMimeType, isSmallTextFile, type MediaKind } from 'src/lib/file-preview';
@@ -46,7 +45,6 @@ export class DeckFileViewerPageElement extends GemElement {
   @property path = '';
   @property cwd = '';
   @property line?: number;
-  @property emptyHint = '';
 
   #state = createState({
     file: undefined as RemoteFile | undefined,
@@ -54,7 +52,6 @@ export class DeckFileViewerPageElement extends GemElement {
     imageUrl: '',
     loading: true,
     error: '',
-    notFound: false,
     revision: 0,
     source: false,
     entered: false,
@@ -79,17 +76,12 @@ export class DeckFileViewerPageElement extends GemElement {
       imageUrl: '',
       loading: true,
       error: '',
-      notFound: false,
       source: Boolean(this.line),
     });
     const onError = (error: unknown) => {
       if (!active) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.#state({
-        loading: false,
-        error: message,
-        notFound: error instanceof RpcError && error.code === 'not_found',
-      });
+      this.#state({ loading: false, error: message });
     };
     if (mediaKind) {
       const isRetry = this.#state.revision > 0;
@@ -170,7 +162,7 @@ export class DeckFileViewerPageElement extends GemElement {
 
   @template()
   #render = () => {
-    const { file, media, loading, error, notFound, source, entered } = this.#state;
+    const { file, media, loading, error, source, entered } = this.#state;
     const path = file?.path || media?.path || this.path;
     const name = getBaseName(path);
     const markdown = file?.type === 'text' && /\.(md|markdown)$/i.test(path);
@@ -189,7 +181,7 @@ export class DeckFileViewerPageElement extends GemElement {
             @click=${() => this.#state({ source: !source })}
           >${i18n.get(source ? 'file.preview' : 'file.source')}</button>
           <tap-use
-            v-if=${!loading && !error}
+            v-if=${!loading}
             slot="right"
             role="button"
             title=${i18n.get('browser.share')}
@@ -206,12 +198,6 @@ export class DeckFileViewerPageElement extends GemElement {
         <main class="flex min-h-full flex-col">
           <!-- Highlighting and markdown wait for the Stack enter animation -->
           <deck-loading v-if=${loading || !entered} label=${i18n.get('file.loading')}></deck-loading>
-          <div
-            v-else-if=${Boolean(notFound && this.emptyHint)}
-            class="grid flex-1 place-items-center p-6 text-center text-sm text-describe"
-          >
-            ${this.emptyHint}
-          </div>
           <deck-error
             v-else-if=${error}
             heading=${i18n.get('file.failed')}

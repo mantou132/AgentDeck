@@ -167,15 +167,9 @@ export const openFileBrowser = (
   });
 };
 
-export const openFileViewer = (
-  path: string,
-  cwd: string,
-  line?: number,
-  stack?: TapStackElement,
-  emptyHint?: string,
-) => {
+export const openFileViewer = (path: string, cwd: string, line?: number, stack?: TapStackElement) => {
   (stack || Stack).push({
-    content: html`<deck-file-viewer-page .path=${path} .cwd=${cwd} .line=${line} .emptyHint=${emptyHint || ''}></deck-file-viewer-page>`,
+    content: html`<deck-file-viewer-page .path=${path} .cwd=${cwd} .line=${line}></deck-file-viewer-page>`,
     gesture: true,
   });
 };
