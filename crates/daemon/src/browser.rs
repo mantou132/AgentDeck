@@ -16,7 +16,7 @@ use crate::{
 };
 
 const RELEASES_BASE_URL: &str = "https://github.com/mantou132/browser4agent/releases";
-const BROWSER4AGENT_SITE_URL: &str = "https://browser4agent.xianqiao.wang";
+const BROWSER4AGENT_INSTALL_URL: &str = "https://browser4agent.xianqiao.wang/install";
 
 const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,9 +42,9 @@ pub(crate) async fn run_command(paths: &AppPaths, args: &[String]) -> Result<i32
     } else {
         ui::note(format!(
             "Install the browser4agent extension to finish setup: {}",
-            ui::underline(BROWSER4AGENT_SITE_URL)
+            ui::underline(BROWSER4AGENT_INSTALL_URL)
         ));
-        open_in_browser(BROWSER4AGENT_SITE_URL);
+        open_in_browser(BROWSER4AGENT_INSTALL_URL);
     }
     Ok(0)
 }
