@@ -15,11 +15,7 @@ use crate::{
     screen_capture, ui,
 };
 
-const RELEASE_LATEST_URL: &str = "https://github.com/mantou132/browser4agent/releases/latest";
-const RELEASE_DOWNLOAD_BASE_URL: &str =
-    "https://github.com/mantou132/browser4agent/releases/download";
-const RELEASE_LATEST_DOWNLOAD_BASE_URL: &str =
-    "https://github.com/mantou132/browser4agent/releases/latest/download";
+const RELEASES_BASE_URL: &str = "https://github.com/mantou132/browser4agent/releases";
 const BROWSER4AGENT_SITE_URL: &str = "https://browser4agent.xianqiao.wang";
 
 const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -66,14 +62,23 @@ async fn resolve_binary(paths: &AppPaths, passthrough: bool) -> Result<PathBuf> 
     }
     if managed.is_file() {
         if !passthrough {
-            update_managed_if_needed(paths, &managed).await;
+            update_managed_if_needed(paths).await;
         }
         return Ok(managed);
     }
-    download_release(paths, passthrough, None).await
+    let tag = if passthrough {
+        None
+    } else {
+        fetch_latest_tag().await.ok()
+    };
+    download_release(paths, passthrough, tag.as_deref(), false).await
 }
 
-async fn update_managed_if_needed(paths: &AppPaths, managed: &Path) {
+fn http_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
+}
+
+async fn update_managed_if_needed(paths: &AppPaths) {
     let latest_tag = match fetch_latest_tag().await {
         Ok(tag) => tag,
         Err(err) => {
@@ -83,9 +88,8 @@ async fn update_managed_if_needed(paths: &AppPaths, managed: &Path) {
             return;
         }
     };
-    let latest_version = latest_tag.strip_prefix('v').unwrap_or(&latest_tag);
-    let current = installed_version(managed);
-    if current.as_deref() == Some(latest_version) {
+    let current = read_installed_tag(paths);
+    if current.as_deref() == Some(latest_tag.as_str()) {
         ui::note(format!("browser4agent is up to date ({latest_tag})."));
         return;
     }
@@ -96,7 +100,7 @@ async fn update_managed_if_needed(paths: &AppPaths, managed: &Path) {
         )),
         None => ui::note(format!("Updating browser4agent to {latest_tag}...")),
     }
-    if let Err(err) = download_release(paths, false, Some(&latest_tag)).await {
+    if let Err(err) = download_release(paths, false, Some(&latest_tag), true).await {
         ui::note(format!(
             "Failed to update browser4agent ({err}); using installed copy."
         ));
@@ -104,19 +108,22 @@ async fn update_managed_if_needed(paths: &AppPaths, managed: &Path) {
 }
 
 async fn fetch_latest_tag() -> Result<String> {
-    let client = reqwest::Client::builder()
+    let latest_url = format!("{RELEASES_BASE_URL}/latest");
+    let client = http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(VERSION_CHECK_TIMEOUT)
         .timeout(VERSION_CHECK_TIMEOUT)
-        .user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .context("failed to create HTTP client")?;
 
     let response = client
-        .head(RELEASE_LATEST_URL)
+        .head(&latest_url)
         .send()
         .await
-        .with_context(|| format!("failed to check {RELEASE_LATEST_URL}"))?;
+        .with_context(|| format!("failed to check {latest_url}"))?;
+    if !response.status().is_redirection() {
+        bail!("unexpected HTTP status {} from {latest_url}", response.status());
+    }
     let location = response
         .headers()
         .get(reqwest::header::LOCATION)
@@ -133,23 +140,10 @@ fn parse_release_tag(location: &str) -> Option<&str> {
     (!tag.is_empty()).then_some(tag)
 }
 
-fn installed_version(binary: &Path) -> Option<String> {
-    let output = Command::new(binary).arg("--version").output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_version_output(&stdout)
-}
-
-fn parse_version_output(output: &str) -> Option<String> {
-    let token = output.split_whitespace().last()?;
-    let version = token.strip_prefix('v').unwrap_or(token);
-    if version.starts_with(|c: char| c.is_ascii_digit()) {
-        Some(version.to_string())
-    } else {
-        None
-    }
+fn read_installed_tag(paths: &AppPaths) -> Option<String> {
+    let raw = fs::read_to_string(paths.browser_version_file()).ok()?;
+    let tag = raw.trim();
+    (!tag.is_empty()).then(|| tag.to_string())
 }
 
 pub(crate) fn open_in_browser(url: &str) {
@@ -196,11 +190,12 @@ async fn download_release(
     paths: &AppPaths,
     passthrough: bool,
     tag: Option<&str>,
+    is_update: bool,
 ) -> Result<PathBuf> {
     let asset = release_asset(env::consts::OS, env::consts::ARCH)?;
     let archive_url = match tag {
-        Some(tag) => format!("{RELEASE_DOWNLOAD_BASE_URL}/{tag}/{asset}"),
-        None => format!("{RELEASE_LATEST_DOWNLOAD_BASE_URL}/{asset}"),
+        Some(tag) => format!("{RELEASES_BASE_URL}/download/{tag}/{asset}"),
+        None => format!("{RELEASES_BASE_URL}/latest/download/{asset}"),
     };
 
     if passthrough {
@@ -209,11 +204,10 @@ async fn download_release(
         ui::note(format!("Downloading {asset}..."));
     }
 
-    let client = reqwest::Client::builder()
+    let client = http_client_builder()
         .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
         .read_timeout(DOWNLOAD_READ_TIMEOUT)
         .timeout(DOWNLOAD_TOTAL_TIMEOUT)
-        .user_agent(format!("agentdeckd/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .context("failed to create HTTP client")?;
 
@@ -238,9 +232,12 @@ async fn download_release(
     }
 
     replace_binary(&staging, &dest)?;
+    if let Some(tag) = tag {
+        let _ = app_data::write_file_atomic(&paths.browser_version_file(), format!("{tag}\n"));
+    }
     if passthrough {
         eprintln!("Installed browser4agent to {}", dest.display());
-    } else if tag.is_some() {
+    } else if is_update {
         ui::success(format!("Updated browser4agent at {}", dest.display()));
     } else {
         ui::success(format!("Installed browser4agent to {}", dest.display()));
@@ -387,17 +384,6 @@ mod tests {
             parse_release_tag("https://github.com/mantou132/browser4agent/releases/tag/"),
             None
         );
-    }
-
-    #[test]
-    fn parse_version_output_reads_clap_version_line() {
-        assert_eq!(
-            parse_version_output("browser4agent 0.8.0\n"),
-            Some("0.8.0".to_string())
-        );
-        assert_eq!(parse_version_output("v0.8.0\n"), Some("0.8.0".to_string()));
-        assert_eq!(parse_version_output(""), None);
-        assert_eq!(parse_version_output("browser4agent unknown"), None);
     }
 
     #[test]

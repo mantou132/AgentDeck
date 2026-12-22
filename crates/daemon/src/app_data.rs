@@ -107,6 +107,10 @@ impl AppPaths {
         self.browser_dir().join(BROWSER_BINARY_NAME)
     }
 
+    pub fn browser_version_file(&self) -> PathBuf {
+        self.browser_dir().join("version")
+    }
+
     /// Caller must hold the instance lock. Configuration and installed agents
     /// are preserved.
     pub fn clear_runtime_state(&self) -> Result<()> {
