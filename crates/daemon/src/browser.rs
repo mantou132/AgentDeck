@@ -12,11 +12,10 @@ use anyhow::{Context, Result, bail};
 use crate::{
     acp_agent,
     app_data::{self, AppPaths},
-    screen_capture, ui,
+    ui,
 };
 
 const RELEASES_BASE_URL: &str = "https://github.com/mantou132/browser4agent/releases";
-const BROWSER4AGENT_INSTALL_URL: &str = "https://browser4agent.xianqiao.wang/install";
 
 const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,17 +34,6 @@ pub(crate) async fn run_command(paths: &AppPaths, args: &[String]) -> Result<i32
 
     let binary = resolve_binary(paths, false).await?;
     run_setup(&binary)?;
-
-    anstream::println!();
-    if screen_capture::list_browser_tabs().await.is_some() {
-        ui::success("Browser extension is connected.");
-    } else {
-        ui::note(format!(
-            "Install the browser4agent extension to finish setup: {}",
-            ui::underline(BROWSER4AGENT_INSTALL_URL)
-        ));
-        open_in_browser(BROWSER4AGENT_INSTALL_URL);
-    }
     Ok(0)
 }
 
