@@ -13,7 +13,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect app changes since previous release tag
+        id: diff
+        run: |
+          if [[ "${{ github.ref }}" != refs/tags/v* ]]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_tag=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -z "$prev_tag" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$prev_tag" "$GITHUB_REF_NAME")
+          echo "Changed files since $prev_tag:"
+          echo "$changed"
+          echo "app=$(echo "$changed" | grep -qE '^(packages/agentdeck/|packages/gem-genui/|crates/agentdeck/|distribution/|Cargo\.toml$|Cargo\.lock$|package\.json$|pnpm-lock\.yaml$)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

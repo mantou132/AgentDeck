@@ -20,7 +20,39 @@ permissions:
   packages: write
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+      daemon: ${{ steps.diff.outputs.daemon }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect playground or daemon changes
+        id: diff
+        run: |
+          if [[ "${{ github.ref }}" != refs/tags/v* ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "daemon=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_tag=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -z "$prev_tag" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "daemon=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$prev_tag" "$GITHUB_REF_NAME")
+          daemon=$(echo "$changed" | grep -qE '^(crates/daemon/|Cargo\.toml$|Cargo\.lock$)' && echo true || echo false)
+          playground=$(echo "$changed" | grep -qE '^(docker/playground/|\.github/workflows/docker-playground\.yml$)' && echo true || echo false)
+          echo "daemon=$daemon" >> "$GITHUB_OUTPUT"
+          echo "run=$([ "$daemon" = true ] || [ "$playground" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   build-and-push:
+    needs: [changes]
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +68,7 @@ jobs:
         name: Resolve agentdeckd version
         shell: bash
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          if [[ "${{ github.ref }}" == refs/tags/v* && "${{ needs.changes.outputs.daemon }}" == "true" ]]; then
             version="${GITHUB_REF_NAME#v}"
             for _ in $(seq 1 160); do
               if [ "$(npm view "agentdeckd@${version}" version 2>/dev/null)" = "$version" ]; then
