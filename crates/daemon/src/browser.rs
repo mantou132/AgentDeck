@@ -134,27 +134,6 @@ fn read_installed_tag(paths: &AppPaths) -> Option<String> {
     (!tag.is_empty()).then(|| tag.to_string())
 }
 
-pub(crate) fn open_in_browser(url: &str) {
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    } else if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", url]);
-        c
-    } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    let _ = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-}
-
 fn release_asset(os: &str, arch: &str) -> Result<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => Ok("browser4agent-aarch64-apple-darwin.tar.gz"),
