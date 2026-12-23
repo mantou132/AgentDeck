@@ -12,11 +12,10 @@ use anyhow::{Context, Result, bail};
 use crate::{
     acp_agent,
     app_data::{self, AppPaths},
-    screen_capture, ui,
+    ui,
 };
 
 const RELEASES_BASE_URL: &str = "https://github.com/mantou132/browser4agent/releases";
-const BROWSER4AGENT_INSTALL_URL: &str = "https://browser4agent.xianqiao.wang/install";
 
 const VERSION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,17 +34,6 @@ pub(crate) async fn run_command(paths: &AppPaths, args: &[String]) -> Result<i32
 
     let binary = resolve_binary(paths, false).await?;
     run_setup(&binary)?;
-
-    anstream::println!();
-    if screen_capture::list_browser_tabs().await.is_some() {
-        ui::success("Browser extension is connected.");
-    } else {
-        ui::note(format!(
-            "Install the browser4agent extension to finish setup: {}",
-            ui::underline(BROWSER4AGENT_INSTALL_URL)
-        ));
-        open_in_browser(BROWSER4AGENT_INSTALL_URL);
-    }
     Ok(0)
 }
 
@@ -144,27 +132,6 @@ fn read_installed_tag(paths: &AppPaths) -> Option<String> {
     let raw = fs::read_to_string(paths.browser_version_file()).ok()?;
     let tag = raw.trim();
     (!tag.is_empty()).then(|| tag.to_string())
-}
-
-pub(crate) fn open_in_browser(url: &str) {
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    } else if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", url]);
-        c
-    } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    let _ = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
 }
 
 fn release_asset(os: &str, arch: &str) -> Result<&'static str> {

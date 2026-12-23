@@ -8,6 +8,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -27,7 +28,6 @@ use tokio::net::TcpListener;
 
 use crate::{
     app_data::AppPaths,
-    browser::open_in_browser,
     config::{DEFAULT_RELAY_URL, DaemonConfig},
     ui,
 };
@@ -237,6 +237,27 @@ fn response(status: StatusCode, content_type: &'static str, body: String) -> Res
 
 fn matches_token_path(path: &str, token: &str) -> bool {
     path == format!("/pair/{token}")
+}
+
+fn open_in_browser(url: &str) {
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    } else if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", "", url]);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    let _ = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 #[cfg(test)]
