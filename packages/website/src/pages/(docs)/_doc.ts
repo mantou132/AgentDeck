@@ -1,4 +1,3 @@
-import { htmlTemplate } from '../../lib/html';
 import type { Doc } from '../../lib/markdown.server';
 
 export const docStyle = css`
