@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /a/
+Disallow: /live/
+
+Sitemap: https://agentdeck.xianqiao.wang/sitemap.xml
