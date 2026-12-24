@@ -2,10 +2,10 @@ import type { Doc } from '../../lib/markdown.server';
 import { docStyle, renderDocContent } from './_doc';
 
 @page({
-  title: () => `${i18n.get('skills')} · AgentDeck`,
+  title: () => `${i18n.get('skillsTitle')} · AgentDeck`,
   meta: () => ({
     description: i18n.get('skillsDesc'),
-    'og:title': `${i18n.get('skills')} · AgentDeck`,
+    'og:title': `${i18n.get('skillsTitle')} · AgentDeck`,
     'og:description': i18n.get('skillsDesc'),
   }),
 })
