@@ -14,6 +14,9 @@ patchedDependencies:
   '@mantou/gem@2.3.4':
     hash: a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077
     path: patches/@mantou__gem@2.3.4.patch
+  '@mantou/gemkit@0.2.3':
+    hash: 979cbdabb79f15cd702db5cf4f9300b12a3c757ce2b5b9b6a251700f63618ffb
+    path: patches/@mantou__gemkit@0.2.3.patch
   '@mantou/tap-ui@0.2.4':
     hash: d41e0a54d21b664133248efa51171fa67232213625b7dd2aca19fc5188bfae8e
     path: patches/@mantou__tap-ui@0.2.4.patch
@@ -227,7 +230,7 @@ importers:
         version: 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
       '@mantou/gemkit':
         specifier: ^0.2.3
-        version: 0.2.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
+        version: 0.2.3(patch_hash=979cbdabb79f15cd702db5cf4f9300b12a3c757ce2b5b9b6a251700f63618ffb)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))
     devDependencies:
       '@rsbuild/core':
         specifier: ^2.3.0
@@ -5861,7 +5864,7 @@ snapshots:
 
   '@mantou/gem@2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)': {}
 
-  '@mantou/gemkit@0.2.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))':
+  '@mantou/gemkit@0.2.3(patch_hash=979cbdabb79f15cd702db5cf4f9300b12a3c757ce2b5b9b6a251700f63618ffb)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.31(@swc/helpers@0.5.24)))':
     dependencies:
       '@hono/node-server': 1.19.20(hono@4.13.27)
       '@mantou/gem': 2.3.4(patch_hash=a92aed614e14836a816fbe2994c1ebed3687a7e2a2ef6a3ad74bc54800319077)
