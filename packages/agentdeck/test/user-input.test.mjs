@@ -121,6 +121,19 @@ test('a question without a tagged tool call stays where it arrived', () => {
   );
 });
 
+test('after replay only unanswered questions with no matching message or tool go last', () => {
+  const { app } = documentFixture();
+  const messages = [
+    { id: 'replayed', role: 'agent', text: 'Checking' },
+    { id: 'next', role: 'user', text: 'Continue' },
+  ];
+  const answered = { request: askRequest(), anchorId: 'old', response: { action: 'accept' } };
+  const pending = { request: askRequest('r2'), anchorId: 'old' };
+  const items = app.groupTimelineMessages(messages, true, [answered, pending]);
+  assert.deepEqual(plain(items.map((item) => item.type)), ['message', 'message', 'elicitation']);
+  assert.equal(items.at(-1).elicitation, pending);
+});
+
 test('a question records where it arrived and keeps it when answered or cancelled', async () => {
   const f = await running();
   f.deliver({

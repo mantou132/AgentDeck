@@ -97,7 +97,7 @@ export const parseToolOutputs = (data: ToolCallData): ToolParsedOutputs => {
 
 /**
  * Questions follow the tool call that asked them, splitting its process group; a question without one follows the
- * message it arrived with; others go last.
+ * message it arrived with. Only pending questions fall back to the end.
  */
 export const groupTimelineMessages = (
   messages: ChatMessage[],
@@ -175,7 +175,10 @@ export const groupTimelineMessages = (
   const last = result.at(-1);
   if (sessionPending && last?.type === 'group') last.group.pending = true;
 
-  for (const elicitation of unplaced) result.push({ type: 'elicitation', elicitation });
+  // Full replay can replace message IDs. Don't move old answers into the latest turn.
+  for (const elicitation of unplaced) {
+    if (!elicitation.response) result.push({ type: 'elicitation', elicitation });
+  }
 
   return result;
 };
