@@ -1,7 +1,7 @@
 ---
 
 name: app
-description: Build a standalone mobile web app, tracker, tool, or mini game when a one-off inline widget isn't enough.
+description: Build a standalone mobile web app, tracker, tool, or mini game when a one-off inline widget isn't enough. Supports optional Cloudflare Workers for shared data and server-side game rules.
 ---
 
 # AgentDeck apps
@@ -26,11 +26,30 @@ After each change, rebuild and send the block again; a copy saved on the phone c
 
 ## Limits
 
-- Only static files are served: no dev server, backend or server-side routing. Keep data on the device with `localStorage` or IndexedDB. Network requests go out from the phone, so only public APIs that allow CORS work.
+- AgentDeck serves a static client. Default to on-device `localStorage` or IndexedDB. Requests originate on the phone, so external APIs must be reachable over HTTPS and support CORS. For persistent shared data or server-side rules, see the Cloudflare workflow below.
 - External resources (CDN scripts, fonts, images) load from the phone's network; prefer npm packages bundled by the build.
 - Each built file must stay under about 5 MB.
 - If the host is windows ARM64, then unplugin-gem will not be used, so elements and variables should be imported manually, detail: https://github.com/mantou132/gem/issues/263
 - The template requires Node.js (`pnpm` or `npm`). If neither is on `PATH`, check common version managers / install locations (nvm, fnm, volta, Homebrew, `/usr/local/bin`), or install Node.js LTS via the platform package manager (`brew install node`, `winget install OpenJS.NodeJS.LTS`, etc.) before continuing — do not fall back to a hand-written HTML page without the template.
+
+## Optional Cloudflare backend (both templates)
+
+Use `room.ts` alone for live sessions where the host can own state. For shared data that outlives the host or rules that players cannot override, use the creator's Cloudflare account when authorized. Respect existing backend choices. If deployment or the target account is unclear, clarify before creating remote resources. Mention potential usage charges. Players never need Cloudflare access.
+
+1. **Keep one backend across installs and updates.** Put Worker code and Wrangler config in `server/` outside the client build. Reuse the existing account, Worker, bindings and data. For new projects use a stable name such as `agentdeck-<manifest id>`. Check for collisions before deploying. Record the endpoint, bindings, schema, migrations and deployment commands in the project's `AGENTS.md`.
+2. **Expose actions.** Validate the caller's session, membership, inputs and allowed state transition in the Worker. Derive player identity server-side. Keep storage bindings private. App IDs, URLs, CORS and embedded keys cannot prove a request came from an unmodified app. For restricted games use invitations and per-player sessions. If using Relay, treat peer messages as hints and reconcile with authoritative server state.
+3. **Choose storage by consistency.** For multiplayer games route each match to a stable Durable Object with SQLite storage. Validate and commit each turn atomically, rejecting stale or duplicate moves. Use D1 for relational data and Workers KV for read-heavy data that tolerates stale reads. Add only the bindings needed.
+4. **Test locally.** Use project-local Wrangler in `server/` with `wrangler dev` and local bindings. Test two clients sharing state, unauthorized actions and concurrent writes. Handle CORS preflight and actual requests from both preview and saved WebViews. Type-check the Worker separately and run `wrangler deploy --dry-run`.
+5. **Deploy when authorized.** Verify the target with `wrangler whoami` and the project config. Prefer a scoped host-side API token. If sign-in is needed, use the `tool-auth` skill for `wrangler login` when available. Never request tokens in chat or include secrets in source, logs or the client bundle. Apply compatible migrations and run `wrangler deploy` for backend changes. Older installed clients may still use the previous API.
+6. **Verify and deliver.** Smoke-test the deployed HTTPS API, then rebuild the client with its stable public endpoint and send the app card. Shared copies use that same backend. If deployment is blocked, report what ran locally and what remains. A phone cannot reach the host via localhost.
+
+### Leaderboards and game rules
+
+Choose the scoring model from the requested stakes. If unclear, ask whether self-reported scores are acceptable. Document the choice in the project's `AGENTS.md` and tell the user how scores are verified when delivering the game.
+
+- **Casual friends leaderboard:** when self-reporting is acceptable, let players submit scores directly to the Worker. Validate membership, format and rate limits. Label scores as self-reported. Authentication alone cannot verify a score.
+- **Replayable challenges:** share deterministic rules from `src/model/game.ts` between client and Worker. Have the Worker issue a single-use run ID bound to the player, seed and rules version. Accept a bounded input log, replay legal actions from the server's initial state and compute the score there. Use fixed simulation ticks for timed games and check elapsed time against the server clock. Commit the result and consume the run atomically. Test a valid replay, a forged total, illegal inputs and duplicate submission. Replay verifies a possible run, not human play.
+- **Competitive matches, hidden information or rewards:** keep authoritative state, clocks and private randomness on the server. Accept player actions, validate them against current state and compute results and rewards there. Send each player only their permitted view.
 
 ## Project layout
 
@@ -85,7 +104,7 @@ Elements live in `node_modules/@mantou/tap-ui/elements/`; read the `.d.ts` of th
 
 Both templates include `src/room.ts` (an E2EE star-topology room over AgentDeck's Relay, no backend required), `src/voice.ts` (zero-dependency WebRTC P2P Mesh audio over `room.ts`), and `src/kit/qr-scanner.ts` (auto-imported as `<kit-qr-scanner>`):
 
-- **Host** (`await hostRoom<TOut, TIn>(existingCode?)`): owns authoritative game/app state (persisted in `localStorage` if resumable). Share `room.code` as a QR code (e.g. `qrcode` / `qrcode-generator`) and copyable text. Use `room.broadcast(publicState)` for shared state and `room.sendTo(peerId, secret)` for private data such as each player's hand in card/board games. Listen to `room.onPeerJoin(peerId)` to send a fresh state snapshot whenever a player joins or reconnects, and `room.onMessage((peerId, action) => …)` for player actions.
+- **Relay-only host** (`await hostRoom<TOut, TIn>(existingCode?)`): owns authoritative game/app state (persisted in `localStorage` if resumable). Share `room.code` as a QR code (e.g. `qrcode` / `qrcode-generator`) and copyable text. Use `room.broadcast(publicState)` for shared state and `room.sendTo(peerId, secret)` for private data such as each player's hand in card/board games. Listen to `room.onPeerJoin(peerId)` to send a fresh state snapshot whenever a player joins or reconnects, and `room.onMessage((peerId, action) => …)` for player actions.
 - **Guest** (`await joinRoom<TOut, TIn>(code)`): joins with the host's `room.code`, calls `room.send(action)` and listens to `room.onMessage(state => …)` and `room.onStatus(status => …)`. Both sides keep a stable `peerId` per room across reloads; call `room.close()` on cleanup. On startup, check `new URLSearchParams(location.search).get('room')` and auto-join when present so a shared link with `?room=<code>` drops friends straight into the room.
 - **QR scanner**: render `<kit-qr-scanner title="…" hint="…" @result=${(e) => join(e.detail)} @cancel=${…} @error=${…}></kit-qr-scanner>` when scanning a room code or any QR code in a saved app. Always also provide a manual code input fallback so joining works in host preview or regular browsers where native camera scanning is unavailable.
 - **Voice chat (`src/voice.ts`)**: for 2–8 player party/social games, expose voice as a room-level toggle that defaults to off (so face-to-face or external-voice groups aren't cluttered), and when enabled attach `const voice = createVoiceRoom(room, { muted: false })` to either `hostRoom` or `joinRoom` (it reuses `room.ts`'s E2EE signaling channel without polluting `room.onMessage`). Always call `await voice.join()` inside a user tap handler so iOS Safari / WKWebView unlocks microphone and audio playback; use `voice.setMuted()` / `voice.setPushToTalk(active)` for mute or walkie-talkie UX, `voice.onSpeaking((peerId, speaking) => …)` for live avatar speaking indicators, `voice.onPeers(…)` for connected voice peers, and `voice.destroy()` on cleanup.

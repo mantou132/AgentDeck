@@ -32,7 +32,9 @@ Gem syntax and best practices, read before writing elements: @node_modules/@mant
 - Draw in logical units (`startStage` scales); never re-render Gem elements per frame, update HUD state only when values change
 - Prefer Tap UI elements (`tap-button`, `tap-cell-group`, `tap-switch`, `tap-sheet` …) for menus and HUD buttons; custom drawing only for the play field
 - Sheets cover the bottom third of the screen: keep the action and the thing being shown (tower, board) above 60% of the height so game over still shows the result
-- Static files only (no backend or server-side routing); prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- Keep `dist/` static, prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- Preserve the leaderboard's trust model on updates. For replay verification, share deterministic rules in `src/model/game.ts` with the Worker and version them per run. Only the server computes verified scores and rewards.
+- If using Cloudflare, keep Worker code in `server/` and credentials outside the bundle and repository. Preserve the Worker endpoint, storage bindings, data and compatibility with installed clients across updates
 - After changes, run `npm run build` and `npx tsc -p .`, then reply with an `agentdeck-app` fenced block holding the absolute path of `dist/index.html` so the user can update the saved copy
 - Keep **App Overview** below in sync whenever screens, elements, or storage schema change
 

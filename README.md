@@ -38,7 +38,7 @@ agentdeckd start
   - Run unattended scheduled tasks on your computer and get notified when they finish.
 - **Review real work, not just chat.**
   - Browse files, Git changes, diffs and history.
-  - Use [built-in skills](docs/skills.md) for interactive charts, maps, widgets, HTML previews, and standalone offline Mini Apps you can save and share.
+  - Use [built-in skills](docs/skills.md) for interactive charts, maps, widgets, HTML previews, and Mini Apps you can save and share, with optional backends on your own Cloudflare account.
   - Watch and interact with a live view of the iOS Simulator, Android emulator or browser tab your agent is driving.
 - **Built to keep running.** Drafts survive restarts, and the daemon can keep your computer awake while agents work.
 

@@ -24,7 +24,8 @@ Gem syntax and best practices, read before writing elements: @node_modules/@mant
 
 - Never change `id` in `public/agentdeck.json`: it names the saved copy on the phone, its Home Screen entry, and its `localStorage` / IndexedDB origin
 - Keep existing `localStorage` / IndexedDB keys compatible (or migrate them) so saved user data is not lost on update
-- Static files only (no backend or server-side routing); prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- Keep `dist/` static, prefer bundled npm packages over CDN scripts, and keep each built file under 5 MB
+- If using Cloudflare, keep Worker code in `server/` and credentials outside the bundle and repository. Preserve the Worker endpoint, storage bindings, data and compatibility with installed clients across updates
 - Use `openSheet` (`src/sheet.ts`) for bottom sheets and pass only strings to `Dialog.open`
 - After changes, run `npm run build` and `npx tsc -p .`, then reply with an `agentdeck-app` fenced block holding the absolute path of `dist/index.html` so the user can update the saved copy
 - Keep **App Overview** below in sync whenever pages, components, or storage schema change
