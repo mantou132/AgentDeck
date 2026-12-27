@@ -40,7 +40,7 @@ agentdeckd start
   - Browse files, Git changes, diffs and history.
   - Use [built-in skills](docs/skills.md) for interactive charts, maps, widgets, HTML previews, and Mini Apps you can save and share, with optional backends on your own Cloudflare account.
   - Watch and interact with a live view of the iOS Simulator, Android emulator or browser tab your agent is driving.
-- **Built to keep running.** Drafts survive restarts, and the daemon can keep your computer awake while agents work.
+- **Built to keep running.** Drafts survive restarts, and `agentdeckd awake active` keeps your computer awake while agents work, even if your phone disconnects. Automatic sleep resumes one hour after the last task ends or the last remote interaction, whichever comes later.
 
 ## Architecture
 

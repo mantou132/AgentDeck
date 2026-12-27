@@ -72,7 +72,8 @@ pub(crate) enum Mode {
     /// Prevent automatic sleep on external power
     #[value(alias = "on")]
     Plugged,
-    /// Stay awake for one hour after the last RPC activity
+    /// Stay awake during agent turns and for one hour after the last turn ends
+    /// or RPC activity
     Active,
     /// Let the operating system sleep normally
     #[default]
@@ -94,25 +95,50 @@ impl Mode {
         match self {
             Self::Always => "always",
             Self::Plugged => "when plugged in",
-            Self::Active => "for 1 hour after activity",
+            Self::Active => "during agent turns and for 1 hour after activity",
             Self::Never => "off; run `agentdeckd awake on` to enable",
         }
     }
 }
 #[derive(Default)]
 struct Activity {
+    running_turns: usize,
     last: Option<Instant>,
 }
 impl Activity {
     fn active(&self, now: Instant) -> bool {
-        self.last
-            .is_some_and(|last| now.duration_since(last) < Duration::from_secs(3600))
+        self.running_turns > 0
+            || self
+                .last
+                .is_some_and(|last| now.duration_since(last) < Duration::from_secs(3600))
     }
 }
 fn activity() -> &'static Mutex<Activity> {
     static ACTIVITY: OnceLock<Mutex<Activity>> = OnceLock::new();
     ACTIVITY.get_or_init(Mutex::default)
 }
+/// Owned by the turn so closing a session also releases its wake request.
+pub(crate) struct TurnGuard<'a>(&'a Mutex<Activity>);
+
+impl<'a> TurnGuard<'a> {
+    fn acquire(state: &'a Mutex<Activity>) -> Self {
+        state.lock().unwrap().running_turns += 1;
+        Self(state)
+    }
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.lock().unwrap();
+        state.running_turns -= 1;
+        state.last = Some(Instant::now());
+    }
+}
+
+pub(crate) fn start_turn() -> TurnGuard<'static> {
+    TurnGuard::acquire(activity())
+}
+
 /// Every incoming or outgoing RPC frame renews the idle deadline.
 pub(crate) fn record_activity() {
     activity().lock().unwrap().last = Some(Instant::now());
@@ -288,6 +314,24 @@ mod tests {
         state.last = Some(start + Duration::from_secs(3600));
         assert!(state.active(start + Duration::from_secs(7199)));
         assert!(!state.active(start + Duration::from_secs(7200)));
+    }
+
+    #[test]
+    fn silent_turns_keep_awake_until_one_hour_after_the_last_turn_ends() {
+        let state = Mutex::new(Activity::default());
+        let first = TurnGuard::acquire(&state);
+        let second = TurnGuard::acquire(&state);
+        let later = Instant::now() + Duration::from_secs(7200);
+        assert!(state.lock().unwrap().active(later));
+        drop(first);
+        assert!(state.lock().unwrap().active(later));
+        let before = Instant::now();
+        drop(second);
+        let after = Instant::now();
+        let state = state.lock().unwrap();
+        assert!(state.last.unwrap() >= before);
+        assert!(state.active(before + Duration::from_secs(3599)));
+        assert!(!state.active(after + Duration::from_secs(3600)));
     }
 
     #[test]

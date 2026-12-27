@@ -4,11 +4,11 @@
 
 use std::{
     convert::Infallible,
+    process::{Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    process::{Command, Stdio},
     time::Duration,
 };
 

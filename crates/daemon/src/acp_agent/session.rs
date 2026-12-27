@@ -374,6 +374,7 @@ struct SessionActor {
 }
 
 struct Turn {
+    _awake: crate::awake::TurnGuard<'static>,
     stop: std::pin::Pin<
         Box<
             dyn std::future::Future<Output = Result<PromptResponse, agent_client_protocol::Error>>
@@ -719,6 +720,7 @@ impl SessionActor {
             )
             .block_task();
         self.turn = Some(Turn {
+            _awake: crate::awake::start_turn(),
             stop: Box::pin(stop),
             answer: String::new(),
             idle_timeout: turn.idle_timeout,

@@ -110,7 +110,10 @@ async fn fetch_latest_tag() -> Result<String> {
         .await
         .with_context(|| format!("failed to check {latest_url}"))?;
     if !response.status().is_redirection() {
-        bail!("unexpected HTTP status {} from {latest_url}", response.status());
+        bail!(
+            "unexpected HTTP status {} from {latest_url}",
+            response.status()
+        );
     }
     let location = response
         .headers()
