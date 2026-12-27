@@ -367,18 +367,27 @@ fn agentdeck_env(id: &str) -> Result<Vec<(String, String)>> {
         // directory and point the launch at it.
         "dsh" => vec![(
             "DSH_BUNDLED_SKILL_DIR".to_string(),
-            render_skills::skill_mount_root()?.to_string_lossy().into_owned(),
+            render_skills::skill_mount_root()?
+                .to_string_lossy()
+                .into_owned(),
         )],
-        // Codex's bundled visualize plugin answers chart requests with
-        // `visualize{...}` references only the Codex app renders. Setting
-        // `thread_unload_delay_secs` to 0 lets `thread/unsubscribe` (called by
-        // ACP `session/close`) unload idle threads immediately and release the
-        // cross-process writer lock instead of waiting for Codex's default
-        // retention delay.
+        // Keep Codex desktop integrations disabled even if their defaults
+        // change: visualize emits app-only references and codex-app-tools
+        // controls desktop threads and automations through the Codex app.
+        // Setting `thread_unload_delay_secs` to 0 lets `thread/unsubscribe`
+        // (called by ACP `session/close`) unload idle threads immediately and
+        // release the cross-process writer lock instead of waiting for Codex's
+        // default retention delay.
         "codex-acp" => vec![(
             "CODEX_CONFIG".to_string(),
-            r#"{"plugins":{"visualize@openai-bundled":{"enabled":false}},"thread_unload_delay_secs":0}"#
-                .to_string(),
+            serde_json::json!({
+                "plugins": {
+                    "visualize@openai-bundled": { "enabled": false },
+                    "codex-app-tools@openai-bundled": { "enabled": false },
+                },
+                "thread_unload_delay_secs": 0,
+            })
+            .to_string(),
         )],
         // CodeBuddy Code doesn't declare `additionalDirectories` and, when
         // sent, only uses them as access grants. It loads extra skills from
@@ -732,14 +741,13 @@ mod tests {
     }
 
     #[test]
-    fn codex_launch_configures_plugin_and_immediate_unload() {
+    fn codex_launch_disables_desktop_plugins_and_unloads_immediately() {
         let env = agentdeck_env("codex-acp").unwrap();
         let (_, config) = env.iter().find(|(name, _)| name == "CODEX_CONFIG").unwrap();
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
-        assert_eq!(
-            config["plugins"]["visualize@openai-bundled"]["enabled"],
-            false
-        );
+        for plugin in ["visualize@openai-bundled", "codex-app-tools@openai-bundled"] {
+            assert_eq!(config["plugins"][plugin]["enabled"], false, "{plugin}");
+        }
         assert_eq!(config["thread_unload_delay_secs"], 0);
     }
 
