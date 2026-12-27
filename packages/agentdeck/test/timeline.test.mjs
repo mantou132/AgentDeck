@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { documentFixture } from './helpers/app-fixture.mjs';
 
 const {
+  generatedImageMarkdown,
   getProcessSummary,
   getToolCommand,
   getToolStatus,
@@ -98,6 +99,67 @@ test('parseToolOutputs extracts text, structured rawOutput, and ignores duplicat
   const fencedParsed = parseToolOutputs(fencedData);
   assert.deepEqual(plain(fencedParsed.texts), ['```console\n(Bash completed with no output)\n```']);
   assert.equal(fencedParsed.raw, undefined);
+});
+
+test('generated image previews survive both tool updates and history replay', () => {
+  const tool = { toolCallId: 'image', title: 'Image generation' };
+  const uri = '/tmp/art (1).png';
+  const result = {
+    status: 'completed',
+    content: [
+      { type: 'content', content: { type: 'text', text: 'Revised prompt: art' } },
+      { type: 'content', content: { type: 'image', uri, mimeType: 'image/png' } },
+    ],
+    rawOutput: { savedPath: uri, result: 'AAAA' },
+  };
+  for (const updates of [
+    [{ sessionUpdate: 'tool_call', ...tool, ...result }],
+    [
+      { sessionUpdate: 'tool_call', ...tool },
+      { sessionUpdate: 'tool_call_update', toolCallId: tool.toolCallId, ...result },
+    ],
+  ]) {
+    let messages = [];
+    for (const update of updates) {
+      messages = reduceSessionEvent(
+        messages,
+        { event: 'session_update', update },
+        { agent: 'codex-acp', streaming: updates.length > 1 },
+      ).messages;
+    }
+    const [group] = groupTimelineMessages(messages, false);
+    assert.equal(generatedImageMarkdown(group.group), '![](</tmp/art%20(1).png>)');
+    const parsed = parseToolOutputs(messages[0].data);
+    assert.deepEqual(plain(parsed.texts), ['Revised prompt: art', '![](</tmp/art%20(1).png>)']);
+    assert.equal(parsed.raw, undefined);
+  }
+  assert.deepEqual(plain(parseToolOutputs({ ...tool, rawOutput: result.rawOutput }).texts), [
+    '![](</tmp/art%20(1).png>)',
+  ]);
+  assert.deepEqual(
+    plain(
+      parseToolOutputs({
+        ...tool,
+        content: [{ type: 'content', content: { type: 'image', uri: 'https://example.org/a.png' } }],
+      }).texts,
+    ),
+    [],
+  );
+});
+
+test('collapsed groups show only completed generated images, once per file', () => {
+  const tool = (title, status, uri) => ({
+    type: 'tool',
+    data: { title, status, content: [{ type: 'content', content: { type: 'image', uri } }] },
+  });
+  const items = [
+    tool('View image', 'completed', '/input.png'),
+    tool('Image generation', 'failed', '/failed.png'),
+    tool('Image generation', 'completed', '/first.png'),
+    tool('Image generation', 'completed', '/first.png'),
+    tool('Image generation', 'completed', '/second.png'),
+  ];
+  assert.equal(generatedImageMarkdown({ items }), '![](</first.png>)\n\n![](</second.png>)');
 });
 
 test('finished history uses a general summary instead of an old command', () => {

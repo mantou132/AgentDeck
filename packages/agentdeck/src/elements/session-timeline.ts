@@ -17,7 +17,13 @@ import { hapticImpact } from 'src/lib/haptics';
 import { clearSelectionMenuItems, setSelectionMenuItems } from 'src/lib/selection-menu';
 import { openMessageLink } from 'src/navigation';
 import type { Elicitation } from 'src/session/elicitation';
-import { getProcessSummary, getToolStatus, groupTimelineMessages, type ProcessGroup } from 'src/session/timeline';
+import {
+  generatedImageMarkdown,
+  getProcessSummary,
+  getToolStatus,
+  groupTimelineMessages,
+  type ProcessGroup,
+} from 'src/session/timeline';
 import type { ChatMessage, TextMessage } from 'src/session/types';
 import { stripVoiceChatMarker } from 'src/session/voice-chat';
 import { isSplitView } from 'src/state/layout';
@@ -103,6 +109,7 @@ export class DeckSessionTimelineElement extends GemElement {
 
   #renderProcessGroup = (group: ProcessGroup) => {
     const summary = getProcessSummary(group);
+    const images = generatedImageMarkdown(group);
     const hasTools = group.items.some((item) => item.type === 'tool');
     const hasFailed = group.items.some(
       (item) => item.type === 'tool' && getToolStatus(item.data, group.pending) === 'failed',
@@ -129,6 +136,7 @@ export class DeckSessionTimelineElement extends GemElement {
           <tap-use class="size-3.5 shrink-0 text-disabled" .element=${icons.right}></tap-use>
         </button>
       </div>
+      ${images ? html`<div class="mb-4 min-w-0">${this.#renderMarkdown(images, `${this.sessionKey}:${group.id}:images`)}</div>` : null}
     `;
   };
 

@@ -1,5 +1,6 @@
 import { getStringFromTemplate } from '@mantou/tap-ui/lib/utils';
 import { i18n } from 'src/i18n';
+import { parseMessageLink } from 'src/lib/links';
 import type { Elicitation } from 'src/session/elicitation';
 import type {
   ChatMessage,
@@ -61,9 +62,48 @@ export type ToolParsedOutputs = {
   raw?: unknown;
 };
 
+const toolImages = (data: ToolCallData) => {
+  const images = new Set<string>();
+  const addImage = (uri: unknown) => {
+    if (typeof uri !== 'string') return;
+    const link = parseMessageLink(uri);
+    if (link?.type !== 'file') return;
+    const path = encodeURI(link.path).replaceAll('#', '%23').replaceAll('?', '%3F');
+    images.add(`![](<${path}>)`);
+  };
+
+  for (const item of data.content || []) {
+    if (item.type !== 'content') continue;
+    const nested = item.content;
+    if (nested && typeof nested === 'object' && 'type' in nested && nested.type === 'image' && 'uri' in nested) {
+      addImage(nested.uri);
+    }
+  }
+  const output = data.rawOutput;
+  if (
+    !images.size &&
+    data.title === 'Image generation' &&
+    output &&
+    typeof output === 'object' &&
+    'savedPath' in output
+  ) {
+    addImage(output.savedPath);
+  }
+  return [...images];
+};
+
+// Keep inspected files and screenshots inside tool details. Only generated artwork belongs in chat.
+export const generatedImageMarkdown = (group: ProcessGroup) => {
+  const images = group.items.flatMap((item) =>
+    item.type === 'tool' && item.data.title === 'Image generation' && item.data.status === 'completed'
+      ? toolImages(item.data)
+      : [],
+  );
+  return [...new Set(images)].join('\n\n');
+};
+
 export const parseToolOutputs = (data: ToolCallData): ToolParsedOutputs => {
   const texts: string[] = [];
-
   if (Array.isArray(data.content)) {
     for (const item of data.content) {
       if (!item || typeof item !== 'object') continue;
@@ -78,6 +118,8 @@ export const parseToolOutputs = (data: ToolCallData): ToolParsedOutputs => {
       }
     }
   }
+
+  texts.push(...toolImages(data));
 
   let raw: unknown;
   if (data.rawOutput !== undefined && data.rawOutput !== null) {

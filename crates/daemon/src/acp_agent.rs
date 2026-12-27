@@ -1277,6 +1277,17 @@ fn update_to_json(update: SessionUpdate) -> serde_json::Value {
             .and_then(serde_json::Value::as_str),
         Some("tool_call" | "tool_call_update")
     ) {
+        // Codex ACP duplicates the generated image in rawOutput.result.
+        if let Some(result) = update.pointer("/rawOutput/result").and_then(|v| v.as_str())
+            && let Some(blocks) = update.get("content").and_then(|v| v.as_array())
+            && blocks.iter().any(|block| {
+                block.pointer("/content/type").and_then(|v| v.as_str()) == Some("image")
+                    && block.pointer("/content/data").and_then(|v| v.as_str()) == Some(result)
+            })
+            && let Some(output) = update["rawOutput"].as_object_mut()
+        {
+            output.remove("result");
+        }
         for key in ["content", "rawOutput"] {
             if let Some(value) = update.get_mut(key) {
                 omit_image_data(value);
@@ -1340,6 +1351,28 @@ mod tests {
             meta["antigravity"],
             serde_json::json!({ "systemPrompt": { "append": "mobile context" } })
         );
+    }
+
+    #[test]
+    fn generated_images_keep_paths_without_duplicate_bytes() {
+        for result in ["AAAA", "other"] {
+            let update = serde_json::from_value(serde_json::json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "image",
+                "content": [{ "type": "content", "content": {
+                    "type": "image", "data": "AAAA", "mimeType": "image/png", "uri": "/tmp/art.png"
+                }}],
+                "rawOutput": { "savedPath": "/tmp/art.png", "result": result }
+            }))
+            .unwrap();
+            let json = update_to_json(update);
+            assert_eq!(json["content"][0]["content"]["uri"], "/tmp/art.png");
+            assert_eq!(json["rawOutput"]["savedPath"], "/tmp/art.png");
+            assert_eq!(
+                json["rawOutput"]["result"].as_str(),
+                (result != "AAAA").then_some(result)
+            );
+        }
     }
 
     #[test]
