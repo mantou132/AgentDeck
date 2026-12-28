@@ -23,9 +23,6 @@ export type ComposerInput = { text: string; attachments: Attachment[]; voiceChat
 type InputSelection = { input: string; start: number; end: number };
 const SEND_COOLDOWN_MS = 500;
 const style = css`
-  .composer-shell {
-    padding-bottom: calc(6px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  }
   .composer-surface {
     border-radius: 26px;
   }
@@ -437,7 +434,7 @@ export class DeckComposerElement extends GemElement {
     const canSend = this.#canSend;
     const commands = this.#matchedCommands;
     return html`
-      <div class="composer-shell px-2.5 pt-1.5">
+      <div class="pb-safe-1.5 px-2.5 pt-1.5">
         <div class="composer-surface mx-auto max-w-[760px] overflow-hidden border border-primary/15 bg-bg-light shadow-card">
           <div
             v-if=${commands.length > 0}

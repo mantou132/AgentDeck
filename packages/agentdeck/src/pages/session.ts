@@ -58,15 +58,7 @@ import { saveTaskFromSession, type TaskDraft } from 'src/state/tasks';
 import { resolvePermission } from 'src/state/user-input';
 import { icons } from 'src/styles/icons';
 
-/** Also used by the subagent page. */
-export const style = css`
-  .session-header {
-    padding-top: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
-  }
-`;
-
 @customElement('deck-session-page')
-@adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(layoutStore)
 @connectStore(sessionsStore)
@@ -348,7 +340,7 @@ export class AgentDeckSessionPageElement extends GemElement {
     return html`
       <header
         slot="header"
-        class="session-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
+        class="pt-safe-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
       >
         <tap-gesture
           role="button"

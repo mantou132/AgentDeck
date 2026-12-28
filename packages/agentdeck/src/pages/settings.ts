@@ -35,14 +35,6 @@ import { agentdeckStore, hostAgents } from 'src/state/store';
 import { icons } from 'src/styles/icons';
 
 const style = css`
-  .settings-header {
-    padding-top: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
-  }
-
-  .settings-scroll {
-    padding-bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  }
-
   input::-ms-reveal,
   input::-ms-clear {
     display: none;
@@ -266,7 +258,7 @@ export class AgentDeckSettingsPageElement extends GemElement {
       <tap-page class="bg-bg text-text" @hide=${() => this.#state({ showRelayId: false })}>
         <header
           slot="header"
-          class="settings-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
+          class="pt-safe-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
         >
           <button
             class="grid size-11 cursor-pointer place-items-center rounded-[14px] border-0 bg-transparent text-highlight active:scale-[0.94] active:bg-primary-soft disabled:invisible"
@@ -291,7 +283,7 @@ export class AgentDeckSettingsPageElement extends GemElement {
           </button>
         </header>
 
-        <main class="settings-scroll no-scrollbar overflow-auto px-4 pt-6 mx-auto w-full max-w-[560px] min-h-full flex flex-col">
+        <main class="pb-safe-3 no-scrollbar overflow-auto px-4 pt-6 mx-auto w-full max-w-[560px] min-h-full flex flex-col">
           <section v-if=${savedAppsStore.apps.length > 0} class="mb-5 rounded-2xl border border-border bg-bg-light p-5">
             <h2 class="m-0 mb-4 font-display text-base font-semibold text-highlight">
               ${i18n.get('settings.savedAppsTitle')}

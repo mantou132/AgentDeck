@@ -46,11 +46,25 @@ html {
   background: var(--color-bg);
 }
 
+@utility pt-safe-* {
+  padding-top: calc(--spacing(--value(number)) + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+
+@utility pb-safe-* {
+  padding-bottom: calc(--spacing(--value(number)) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+.pt-safe-header,
+tap-navbar,
+tap-browser::part(navbar) {
+  padding-top: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+
 /* Consistent with page header: height, hairline + distinct boundary color */
 tap-navbar,
 tap-browser::part(navbar) {
   grid-template-rows: 44px;
-  padding-block: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 6px;
+  padding-bottom: 6px;
   border-block-end-width: var(--default-border-width);
   border-block-end-color: var(--color-border-strong);
 }

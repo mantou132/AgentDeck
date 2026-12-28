@@ -6,7 +6,6 @@ import { i18n } from 'src/i18n';
 import { followBottom } from 'src/lib/follow-bottom';
 import { hapticWarning } from 'src/lib/haptics';
 import { openAttachment } from 'src/navigation';
-import { style } from 'src/pages/session';
 import { cancelSubagent, getSession } from 'src/state/sessions';
 import { agentdeckStore, getMessages, getRuntime, messagesStore, sessionsStore } from 'src/state/store';
 import { resolvePermission } from 'src/state/user-input';
@@ -18,7 +17,6 @@ import { icons } from 'src/styles/icons';
  * session and can be answered here too; it can be stopped when its agent allows it.
  */
 @customElement('deck-subagent-page')
-@adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(sessionsStore)
 @connectStore(messagesStore)
@@ -57,7 +55,7 @@ export class AgentDeckSubagentPageElement extends GemElement {
       >
         <header
           slot="header"
-          class="session-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
+          class="pt-safe-header grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border-strong bg-bg/75 px-3 pb-1.5 backdrop-blur-lg"
         >
           <button
             type="button"
@@ -92,7 +90,7 @@ export class AgentDeckSubagentPageElement extends GemElement {
               @preview=${this.#previewAttachment}
             ></deck-session-timeline>
         </main>
-        <footer slot="footer" class="bg-bg/75 px-2.5 backdrop-blur-lg pb-[calc(10px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
+        <footer slot="footer" class="bg-bg/75 px-2.5 backdrop-blur-lg pb-safe-2.5">
           <deck-permission-request
             v-if=${!!ownPermission}
             class="mx-auto mt-2 max-w-[760px]"

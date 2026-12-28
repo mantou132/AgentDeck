@@ -28,22 +28,7 @@ import {
 import { tasksStore } from 'src/state/tasks';
 import { icons } from 'src/styles/icons';
 
-const style = css`
-  .menu-header {
-    padding-top: calc(14px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
-  }
-
-  .menu-footer {
-    padding-bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  }
-
-  .menu-scroll {
-    padding-bottom: calc(28px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  }
-`;
-
 @customElement('deck-session-list-page')
-@adoptedStyle(style)
 @connectStore(agentdeckStore)
 @connectStore(sessionsStore)
 @connectStore(shareStore)
@@ -158,7 +143,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
       >
         <header
           slot="header"
-          class="menu-header flex items-center gap-4 bg-bg/75 px-5 backdrop-blur-lg pb-2.5 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]"
+          class="pt-safe-3.5 flex items-center gap-4 bg-bg/75 px-5 backdrop-blur-lg pb-2.5 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]"
         >
           <div class="flex min-w-0 flex-1 items-center gap-3">
             <img class="size-11 shrink-0 rounded-[13px] shadow-card" src=${assetUrl('/agentdeck-icon.png')} alt="" draggable="false"/>
@@ -188,7 +173,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
           </div>
         </header>
 
-        <main class="menu-scroll px-4 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]">
+        <main class="pb-safe-7 px-4 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]">
           <deck-banner
             v-if=${hasGroups && hasError}
             class="mb-2"
@@ -301,7 +286,7 @@ export class AgentDeckSessionListPageElement extends GemElement {
         <footer
           v-if=${!showErrorState}
           slot="footer"
-          class="menu-footer bg-bg/75 px-4 backdrop-blur-lg pt-2 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]"
+          class="pb-safe-3 bg-bg/75 px-4 backdrop-blur-lg pt-2 min-[680px]:mx-auto min-[680px]:w-full min-[680px]:max-w-[620px]"
         >
           <div class="flex items-center justify-between gap-3">
             <button
