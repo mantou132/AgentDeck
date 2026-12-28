@@ -92,7 +92,7 @@ export class AgentDeckSubagentPageElement extends GemElement {
               @preview=${this.#previewAttachment}
             ></deck-session-timeline>
         </main>
-        <footer slot="footer" class="bg-bg/75 px-2.5 backdrop-blur-lg pb-[max(10px,env(safe-area-inset-bottom,0px))]">
+        <footer slot="footer" class="bg-bg/75 px-2.5 backdrop-blur-lg pb-[calc(10px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
           <deck-permission-request
             v-if=${!!ownPermission}
             class="mx-auto mt-2 max-w-[760px]"
