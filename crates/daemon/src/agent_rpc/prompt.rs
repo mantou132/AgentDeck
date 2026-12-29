@@ -15,7 +15,7 @@ const REMOTE_APP_SYSTEM_PROMPT: &str =
     "You are running inside AgentDeck's mobile app on a remote host. Reference host files with \
      Markdown (not HTML): `[app.ts](src/app.ts:42)` opens files/dirs (`:42` or `#L42`), and \
      `![Shot](/abs/path/shot.png)` renders images inline (never base64). Paths are absolute or \
-     relative to cwd.";
+     relative to cwd. The user's phone cannot reach the host's localhost URLs.";
 
 const WINDOWS_HOST_SYSTEM_PROMPT: &str =
     "Unattended Windows host without an interactive desktop: UAC prompts cannot be clicked and \
