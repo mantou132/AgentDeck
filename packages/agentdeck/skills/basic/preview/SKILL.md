@@ -1,7 +1,7 @@
 ---
 
 name: preview
-description: Open a static HTML page, prototype, report, slides, or front-end build output (e.g. dist/index.html) you created or updated for the user to inspect.
+description: After creating or updating a web page, prototype, HTML report, slides, or static front-end build, use this skill to share an agentdeck-preview card in the app instead of a localhost link.
 ---
 
 # AgentDeck previews
