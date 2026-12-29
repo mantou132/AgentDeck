@@ -1,7 +1,7 @@
 ---
 
 name: preview
-description: After creating or updating a web page, prototype, HTML report, slides, or static front-end build, use this skill to share an agentdeck-preview card in the app instead of a localhost link.
+description: Use after creating or updating a web page, prototype, HTML report, slides, or static front-end build to share an agentdeck-preview card in the app.
 ---
 
 # AgentDeck previews
