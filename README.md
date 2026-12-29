@@ -117,6 +117,8 @@ Run `agentdeckd --help` for flags (`--pairing-id`, `--relay-url`, `--features`, 
 
 To call `browser4agent` directly, pass its arguments after `--`, e.g. `agentdeckd browser -- --tool list_tabs`; the daemon reuses an installed copy or downloads one, runs it once, and returns its exit code.
 
+On PowerShell, an unquoted `--` is consumed by Windows PowerShell 5.1, and by PowerShell 7.3+'s default `Windows` mode when `agentdeckd` resolves to a `.cmd` shim (such as an npm global install). Quote the separator (`agentdeckd browser '--' --setup mcp`), use the stop-parsing token (`agentdeckd browser --% -- --setup mcp`), or on PowerShell 7.3+ set `$PSNativeCommandArgumentPassing = 'Standard'`; calling `agentdeckd.exe` directly also works with the default `Windows` mode.
+
 To add an agent from the [ACP registry](https://agentclientprotocol.com/registry) or a custom command:
 
 ```sh
