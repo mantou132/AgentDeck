@@ -423,8 +423,12 @@ export function createSessionRuntime(state: PanelStore) {
         ...storedState,
         defaults: { ...storedState.defaults, agent },
       })),
-    persistConfigOptions: (agent: string, configOptions: SessionConfigOption[]) =>
-      mutateStoredState((storedState) => withAgentConfigOptions(storedState, agent, configOptions)),
+    persistConfigDefault: (agent: string, id: string, value: string) =>
+      mutateStoredState((stored) => {
+        const { valuesByAgent } = stored.defaults;
+        const values = { ...valuesByAgent[agent], [id]: value };
+        return { ...stored, defaults: { ...stored.defaults, valuesByAgent: { ...valuesByAgent, [agent]: values } } };
+      }),
     finishThought,
     applyEvent,
   };

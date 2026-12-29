@@ -8,6 +8,7 @@ import {
   LONG_PASTE_CHAR_THRESHOLD,
   syncPasteReferences,
 } from 'agentdeck/composer/references';
+import { configChoices } from 'agentdeck/session/config-choices';
 import { icons } from 'agentdeck/styles/icons';
 import { t } from '../../shared/i18n';
 import type { PromptPayload, QueueItem } from '../agent-panel/types';
@@ -16,10 +17,6 @@ import type { GroupedPickerChange } from './grouped-picker';
 export type ConfigChange = { configId: string; value: string };
 
 export type SelectOption = Extract<SessionConfigOption, { type: 'select' }>;
-
-/** Grouped choices are flattened, as in the App. */
-const choicesOf = (option: SelectOption): ConfigChoice[] =>
-  option.options.flatMap((item) => ('options' in item ? item.options : [item]));
 
 const toPickerOption = (item: ConfigChoice) => ({
   label: item.name,
@@ -291,7 +288,7 @@ export class AgentComposerElement extends GemElement {
   #renderModelConfigValue = (value: Record<string, string>) =>
     ['model', 'thought_level']
       .map((category) => this.configOptions.find((option) => option.category === category))
-      .map((option) => option && choicesOf(option).find((item) => item.value === value[option.id])?.name)
+      .map((option) => option && configChoices(option).find((item) => item.value === value[option.id])?.name)
       .filter(Boolean)
       .join(' ');
 
@@ -308,13 +305,13 @@ export class AgentComposerElement extends GemElement {
       label: option.name,
       description: option.description || undefined,
       value: option.id,
-      children: choicesOf(option).map(toPickerOption),
+      children: configChoices(option).map(toPickerOption),
     }));
     const modelPickerValue = Object.fromEntries(modelConfigOptions.map((option) => [option.id, option.currentValue]));
     const modelConfigSummary = modelConfigOptions
       .map(
         (option) =>
-          `${option.name}: ${choicesOf(option).find((item) => item.value === option.currentValue)?.name || option.currentValue}`,
+          `${option.name}: ${configChoices(option).find((item) => item.value === option.currentValue)?.name || option.currentValue}`,
       )
       .join('; ');
     const canSend = this.#canSend;
@@ -441,7 +438,7 @@ export class AgentComposerElement extends GemElement {
                       borderless
                       class="max-w-40"
                       placeholder=${option.name}
-                      .options=${choicesOf(option).map(toPickerOption)}
+                      .options=${configChoices(option).map(toPickerOption)}
                       .value=${option.currentValue}
                       aria-label=${option.name}
                       title=${option.description || option.name}

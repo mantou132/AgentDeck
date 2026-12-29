@@ -1,5 +1,6 @@
 import type { ConfigChoice, SessionConfigOption } from 'src/agent/api';
 import { i18n } from 'src/i18n';
+import { configChoices } from 'src/session/config-choices';
 import type { SessionOptions } from 'src/session/types';
 
 /** Optional session configuration (mode / model / effort...); `legacyMode` comes from ACP legacy `modes`, switched via `set_mode`. */
@@ -15,7 +16,10 @@ export type ConfigSelect = {
 const isModeOption = (option: SessionConfigOption) => option.category === 'mode' || option.id === 'mode';
 
 export const getConfigSelects = (options?: SessionOptions): ConfigSelect[] => {
-  const modes = options?.modes?.availableModes.length ? options.modes : undefined;
+  const hasMode = options?.configOptions?.some(
+    (option) => option.type === 'select' && isModeOption(option) && configChoices(option).length,
+  );
+  const modes = !hasMode && options?.modes?.availableModes.length ? options.modes : undefined;
   const selects: ConfigSelect[] = modes
     ? [
         {
@@ -33,9 +37,8 @@ export const getConfigSelects = (options?: SessionOptions): ConfigSelect[] => {
       ]
     : [];
   for (const option of options?.configOptions ?? []) {
-    // When modes are reported concurrently, mode-like config options are duplicate
-    if (option.type !== 'select' || (modes && isModeOption(option))) continue;
-    const choices = option.options.flatMap((item) => ('options' in item ? item.options : [item]));
+    if (option.type !== 'select') continue;
+    const choices = configChoices(option);
     if (!choices.length) continue;
     const { id, name, category, currentValue } = option;
     selects.push({ id, name, category, currentValue, choices });
@@ -44,14 +47,18 @@ export const getConfigSelects = (options?: SessionOptions): ConfigSelect[] => {
 };
 
 export const getConfigValues = (options?: SessionOptions): Record<string, string> =>
-  Object.fromEntries(getConfigSelects(options).map((select) => [select.id, select.currentValue]));
+  Object.fromEntries(
+    getConfigSelects(options)
+      .filter((select) => select.currentValue)
+      .map((select) => [select.id, select.currentValue]),
+  );
 
 export const isModelSelect = (select: ConfigSelect) => select.category === 'model' || select.id === 'model';
 
 /** Composer displays only the current model; shows first item when no model option exists. */
 export const getConfigLabel = (selects: ConfigSelect[]) => {
   const select = selects.find(isModelSelect) ?? selects[0];
-  return select?.choices.find((choice) => choice.value === select.currentValue)?.name ?? '';
+  return select?.choices.find((choice) => choice.value === select.currentValue)?.name ?? select?.name ?? '';
 };
 
 export const withCurrentMode = (options: SessionOptions, modeId: string): SessionOptions => ({

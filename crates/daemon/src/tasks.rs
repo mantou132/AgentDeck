@@ -382,7 +382,7 @@ impl Tasks {
         options.sort();
         for (config_id, value) in options {
             let applied = tokio::select! {
-                res = self.sessions.set_config_option(&task.agent, &session_id, config_id, value) => res,
+                res = self.sessions.apply_config_option(&task.agent, &session_id, config_id, value) => res,
                 _ = cancel.cancelled() => {
                     self.finish(task, &session_id, &mut run).await;
                     return run;

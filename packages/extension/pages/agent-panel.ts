@@ -38,7 +38,7 @@ class AgentPanelPageElement extends GemElement {
     compact: false,
     sessions: [],
     draftSession: null,
-    defaults: { agent: '', configOptionsByAgent: {} },
+    defaults: { agent: '', configOptionsByAgent: {}, valuesByAgent: {} },
     sessionKey: null,
     messages: [],
     configOptions: [],

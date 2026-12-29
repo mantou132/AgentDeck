@@ -31,6 +31,9 @@ pub(crate) struct SessionMeta {
     pub deleted: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub unread: bool,
+    /// Confirmed selections only. The option lists live in the session actor.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config_values: BTreeMap<String, String>,
 }
 
 impl SessionMeta {
@@ -40,14 +43,16 @@ impl SessionMeta {
             && self.updated_at.is_none()
             && !self.deleted
             && !self.unread
+            && self.config_values.is_empty()
     }
 }
 
 type AgentMetaMap = BTreeMap<String, BTreeMap<String, SessionMeta>>;
 
 /// Host-side persistent metadata for ACP sessions (`title`, `updatedAt`, soft
-/// `deleted`, `unread`), bridging agents that omit these fields or ignore
-/// `session/delete` and keeping read state in sync across devices.
+/// `deleted`, `unread`, selected config values), bridging agents that omit
+/// these fields or ignore `session/delete` and keeping read state in sync
+/// across devices.
 pub(crate) struct SessionMetaStore {
     path: Option<PathBuf>,
     data: Mutex<AgentMetaMap>,
@@ -170,6 +175,31 @@ impl SessionMetaStore {
         })
     }
 
+    pub fn set_config_values<'a>(
+        &self,
+        agent: &str,
+        session_id: &str,
+        values: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) {
+        self.update(agent, session_id, |entry| {
+            if entry.deleted {
+                return false;
+            }
+            let mut changed = false;
+            for (id, value) in values {
+                if entry
+                    .config_values
+                    .get(id)
+                    .is_none_or(|saved| saved != value)
+                {
+                    entry.config_values.insert(id.to_owned(), value.to_owned());
+                    changed = true;
+                }
+            }
+            changed
+        });
+    }
+
     /// Explicitly mark a session read or unread across devices.
     pub fn set_unread(&self, agent: &str, session_id: &str, unread: bool) {
         self.update(agent, session_id, |entry| {
@@ -190,6 +220,7 @@ impl SessionMetaStore {
                 && entry.title.is_none()
                 && entry.updated_at.is_none()
                 && !entry.unread
+                && entry.config_values.is_empty()
             {
                 return false;
             }
@@ -197,6 +228,7 @@ impl SessionMetaStore {
             entry.cwd = None;
             entry.title = None;
             entry.updated_at = None;
+            entry.config_values.clear();
             entry.unread = false;
             true
         });
@@ -610,6 +642,8 @@ mod tests {
             "2026-11-27T10:00:00Z",
         );
         store.set_unread("antigravity-acp", "s1", true);
+        store.set_config_values("antigravity-acp", "s1", [("model", "model-a")]);
+        store.set_config_values("antigravity-acp", "s2", [("model", "model-b")]);
         store.set_unread("antigravity-acp", "s3", true);
         store.set_unread("antigravity-acp", "s3", false);
         store.mark_deleted("antigravity-acp", "s2");
@@ -623,12 +657,15 @@ mod tests {
                 updated_at: Some("2026-11-27T10:00:00Z".to_string()),
                 deleted: false,
                 unread: true,
+                config_values: BTreeMap::from([("model".into(), "model-a".into())]),
             }
         );
         assert!(reloaded.get("antigravity-acp", "s2").deleted);
         // Clearing unread on an otherwise empty entry prunes it from disk.
         let raw = fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("\"s3\""));
+        assert_eq!(raw.matches("configValues").count(), 1);
+        assert!(!raw.contains("model-b"));
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -52,6 +52,7 @@ describe('agent session storage', () => {
     }));
 
     const state = await readAgentPanelState();
+    assert.deepEqual(state.defaults.valuesByAgent, { claude: { mode: 'plan' }, codex: { mode: 'default' } });
     assert.equal(state.sessions[0].title, 'First');
     assert.equal(state.defaults.configOptionsByAgent.claude[0].currentValue, 'plan');
     assert.equal(state.defaults.configOptionsByAgent.codex[0].currentValue, 'default');

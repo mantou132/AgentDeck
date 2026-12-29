@@ -1,9 +1,9 @@
 mod event_log;
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use agent_client_protocol::{
-    ActiveSession, Agent, SessionMessage, UntypedMessage,
+    ActiveSession, Agent, ConnectionTo, SessionMessage, UntypedMessage,
     schema::v1::{
         CancelNotification, CloseSessionRequest, PromptResponse, SessionConfigId,
         SessionConfigValueId, SessionModeId, SessionNotification, SessionUpdate,
@@ -12,6 +12,7 @@ use agent_client_protocol::{
     util::MatchDispatch,
 };
 use anyhow::Result;
+use serde_json::Value;
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::JoinSet,
@@ -46,6 +47,65 @@ enum ControlResult {
         turn: PromptTurn,
         result: Result<serde_json::Value, String>,
     },
+}
+
+fn supports_value(option: &Value, value: &str) -> bool {
+    option["type"] == "select"
+        && option["options"].as_array().is_some_and(|choices| {
+            choices.iter().any(|choice| {
+                choice["value"] == value
+                    || choice["options"]
+                        .as_array()
+                        .is_some_and(|group| group.iter().any(|item| item["value"] == value))
+            })
+        })
+}
+
+async fn request_mode(
+    connection: ConnectionTo<Agent>,
+    session_id: SessionId,
+    mode: String,
+) -> Result<(), String> {
+    let request = SetSessionModeRequest::new(session_id, SessionModeId::from(mode));
+    tokio::time::timeout(
+        CONTROL_REQUEST_TIMEOUT,
+        connection.send_request_to(Agent, request).block_task(),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "Timeout waiting for session/set_mode after {}s",
+            CONTROL_REQUEST_TIMEOUT.as_secs()
+        )
+    })?
+    .map(|_| ())
+    .map_err(|err| err.to_string())
+}
+
+async fn request_config(
+    connection: ConnectionTo<Agent>,
+    session_id: SessionId,
+    id: String,
+    value: String,
+) -> Result<serde_json::Value, String> {
+    let request = SetSessionConfigOptionRequest::new(
+        session_id,
+        SessionConfigId::from(id),
+        SessionConfigValueId::from(value),
+    );
+    tokio::time::timeout(
+        CONTROL_REQUEST_TIMEOUT,
+        connection.send_request_to(Agent, request).block_task(),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "Timeout waiting for session/set_config_option after {}s",
+            CONTROL_REQUEST_TIMEOUT.as_secs()
+        )
+    })?
+    .map(to_json)
+    .map_err(|err| err.to_string())
 }
 
 fn build_prompt_content(
@@ -232,6 +292,11 @@ async fn serve_started_session(
         if loading {
             drain_replay(&mut session, &mut child_rx, &mut actor).await?;
             actor.persist_metadata();
+            if !initial_meta.config_values.is_empty() {
+                actor
+                    .restore_config(&mut session, initial_meta.config_values)
+                    .await;
+            }
         }
         if let Some(sub) = subscriber {
             actor.subscribers.insert(sub.peer_id, sub);
@@ -1339,6 +1404,55 @@ impl SessionActor {
         }
     }
 
+    fn options(&self) -> &[Value] {
+        self.config_options
+            .as_ref()
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Restore before the first subscription. The agent can change the
+    /// remaining choices (e.g. effort levels) with each response, so recheck in
+    /// agent order.
+    async fn restore_config(
+        &mut self,
+        session: &mut ActiveSession<'_, Agent>,
+        mut saved: BTreeMap<String, String>,
+    ) {
+        let connection = session.connection();
+        let session_id = session.session_id();
+        if !self
+            .options()
+            .iter()
+            .any(|o| o["id"] == "mode" || o["category"] == "mode")
+            && let Some(modes) = &self.modes
+            && let Some(mode) = saved.remove("mode")
+            && modes["currentModeId"] != mode
+            && modes["availableModes"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["id"] == mode))
+        {
+            match request_mode(connection.clone(), session_id.clone(), mode.clone()).await {
+                Ok(()) => {
+                    self.apply_mode(&mode);
+                }
+                Err(err) => tracing::warn!("Could not restore session mode: {err}"),
+            }
+        }
+        while let Some((id, value)) = self.options().iter().find_map(|option| {
+            let id = option["id"].as_str()?;
+            let value = saved.get(id)?;
+            (option["currentValue"] != *value && supports_value(option, value))
+                .then(|| (id.to_owned(), value.clone()))
+        }) {
+            saved.remove(&id);
+            match request_config(connection.clone(), session_id.clone(), id.clone(), value).await {
+                Ok(mut response) => self.config_options = Some(response["configOptions"].take()),
+                Err(err) => tracing::warn!("Could not restore session option {id}: {err}"),
+            }
+        }
+    }
+
     /// Send `session/set_mode` to the live session without blocking the actor
     /// loop. Safe mid-turn: claude-agent-acp applies it to the running query
     /// (`setPermissionMode`), so the in-flight turn switches immediately.
@@ -1350,22 +1464,9 @@ impl SessionActor {
     ) {
         let connection = session.connection().clone();
         let applied_mode = mode_id.clone();
-        let request =
-            SetSessionModeRequest::new(session.session_id().clone(), SessionModeId::from(mode_id));
+        let session_id = session.session_id().clone();
         self.control_tasks.spawn(async move {
-            let result = match tokio::time::timeout(
-                CONTROL_REQUEST_TIMEOUT,
-                connection.send_request_to(Agent, request).block_task(),
-            )
-            .await
-            {
-                Ok(Ok(_)) => Ok(()),
-                Ok(Err(err)) => Err(err.to_string()),
-                Err(_) => Err(format!(
-                    "Timeout waiting for session/set_mode after {}s",
-                    CONTROL_REQUEST_TIMEOUT.as_secs()
-                )),
-            };
+            let result = request_mode(connection, session_id, mode_id).await;
             let succeeded = result.is_ok();
             let _ = reply.send(result);
             ControlResult::Mode(succeeded.then_some(applied_mode))
@@ -1382,25 +1483,9 @@ impl SessionActor {
         reply: oneshot::Sender<Result<serde_json::Value, String>>,
     ) {
         let connection = session.connection().clone();
-        let request = SetSessionConfigOptionRequest::new(
-            session.session_id().clone(),
-            SessionConfigId::from(config_id),
-            SessionConfigValueId::from(value),
-        );
+        let session_id = session.session_id().clone();
         self.control_tasks.spawn(async move {
-            let result = match tokio::time::timeout(
-                CONTROL_REQUEST_TIMEOUT,
-                connection.send_request_to(Agent, request).block_task(),
-            )
-            .await
-            {
-                Ok(Ok(response)) => Ok(to_json(response)),
-                Ok(Err(err)) => Err(err.to_string()),
-                Err(_) => Err(format!(
-                    "Timeout waiting for session/set_config_option after {}s",
-                    CONTROL_REQUEST_TIMEOUT.as_secs()
-                )),
-            };
+            let result = request_config(connection, session_id, config_id, value).await;
             let snapshot = result.as_ref().ok().cloned();
             let _ = reply.send(result);
             ControlResult::Config(snapshot)

@@ -34,6 +34,7 @@ import type { AgentInfo } from 'src/config';
 import { i18n } from 'src/i18n';
 
 type CreateSessionOptions = {
+  configValues?: Record<string, string>;
   agent: string;
   cwd: string;
   panelContext?: PanelContext | unknown;
@@ -530,11 +531,11 @@ export class AgentApi {
       timeoutMessage: i18n.get('error.gitDiffTimeout'),
     });
 
-  createSession = ({ agent, cwd, panelContext }: CreateSessionOptions) =>
+  createSession = ({ agent, cwd, panelContext, configValues }: CreateSessionOptions) =>
     this.#agentCall<CreatedSession>(
       agent,
       'agent_session_create',
-      { cwd, ...(panelContext ? { panelContext } : {}), timeoutSeconds: sessionTimeoutSeconds },
+      { cwd, ...(panelContext ? { panelContext } : {}), configValues, timeoutSeconds: sessionTimeoutSeconds },
       {
         timeoutMs: 65_000,
         timeoutMessage: i18n.get('error.createSessionTimeout'),

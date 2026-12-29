@@ -15,7 +15,7 @@ import type { Attachment } from 'src/attachment/types';
 import type { RpcErrorCode } from 'src/bindings/RpcErrorCode';
 import { draftKey, removeDraft } from 'src/composer/drafts';
 import { i18n } from 'src/i18n';
-import { getConfigSelects, getConfigValues } from 'src/session/config-options';
+import { getConfigSelects, getConfigValues, withConfigValue } from 'src/session/config-options';
 import { completeThought, finishStreaming, reduceSessionEvent } from 'src/session/events';
 import { getSortedSessionGroups } from 'src/session/groups';
 import type { ChatMessage, DeckSession, SessionOptions, Subagent, TextMessage } from 'src/session/types';
@@ -28,8 +28,10 @@ import {
 } from 'src/state/cache';
 import {
   applyConfigSelection,
-  getConfigDefaults,
-  saveConfigDefaults,
+  applyRemoteConfig,
+  cacheConfigOptions,
+  getDraftOptions,
+  saveConfigDefault,
   setAgentCommands,
 } from 'src/state/config-options';
 import {
@@ -788,7 +790,7 @@ export const createPendingSession = ({ agent, cwd }: CreateSessionInput): DeckSe
     pendingCreation: true,
     updatedAt: new Date().toISOString(),
   };
-  updateRuntime(session.sessionId, { session, load: 'loaded', options: getConfigDefaults(agent) });
+  updateRuntime(session.sessionId, { session, load: 'loaded', options: getDraftOptions(agent) });
   return session;
 };
 
@@ -900,6 +902,8 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     lastSeq = Math.max(lastSeq, opened.seq ?? 0);
     let running = Boolean(opened.running);
 
+    // The snapshot supersedes replay, but buffered live events are newer.
+    updateRuntime(sessionId, { options: { modes: opened.modes, configOptions: opened.configOptions ?? [] } });
     const buffered = (pendingOpenEvents.get(sessionId) ?? [])
       .filter((item) => item.epoch === opened.epoch && item.event.seq > lastSeq)
       .sort((a, b) => a.event.seq - b.event.seq);
@@ -926,8 +930,9 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
     }
 
     const shouldMarkUnread = wasRunning && !running && completedTurn && !pendingUnread.has(sessionId);
-    let loadedOptions: SessionOptions = { modes: opened.modes, configOptions: opened.configOptions ?? [] };
     updateRuntime(sessionId, {
+      load: 'loaded',
+      cached: false,
       subscribed: true,
       needsReload: false,
       epoch: opened.epoch,
@@ -937,7 +942,6 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       steeringSupported: Boolean(opened.steeringSupported),
       suggestion: opened.suggestion ?? '',
       error: lastTurnError,
-      options: { ...getRuntime(sessionId).options, ...loadedOptions },
     });
     replaceSessionUserInputs(sessionId, opened.userInputs ?? []);
     if (tracked && !openPages.has(sessionId)) {
@@ -949,26 +953,7 @@ export const ensureSessionLoaded = async (sessionId: string, options?: { force?:
       ...(opened.updatedAt ? { updatedAt: opened.updatedAt } : {}),
     });
 
-    // Agents reset mode / model on a fresh ACP `session/load`; re-apply the agent's saved selection only then.
-    if (opened.freshLoad) {
-      const defaults = getConfigDefaults(session.agent);
-      if (getConfigSelects(defaults).length) {
-        try {
-          loadedOptions = await applyConfigSelection(session, loadedOptions, getConfigValues(defaults));
-        } catch (error) {
-          showErrorToast(error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
-        }
-        if (!isCurrent()) return;
-      } else {
-        // No selection saved for this agent yet: use the first loaded session as defaults for new sessions
-        saveConfigDefaults(session.agent, loadedOptions);
-      }
-    }
-    updateRuntime(sessionId, {
-      load: 'loaded',
-      cached: false,
-      options: { ...getRuntime(sessionId).options, ...loadedOptions },
-    });
+    cacheConfigOptions(session.agent, getRuntime(sessionId).options, 'open');
     persistSessionSnapshot(sessionId);
   } catch (error) {
     if (!isCurrent()) return;
@@ -1073,7 +1058,7 @@ export const promotePendingSession = async (
     onFailed?.();
     return null;
   }
-  const selectedOptions = getRuntime(pendingId).options ?? {};
+  const configValues = getConfigValues(getRuntime(pendingId).options);
   const userMessage: TextMessage = { id: crypto.randomUUID(), role: 'user', text, attachments, voiceChat };
   const token = ++createRequest;
   creatingTokens.set(pendingId, token);
@@ -1094,6 +1079,7 @@ export const promotePendingSession = async (
     created = await agentApi.createSession({
       agent: pendingSession.agent,
       cwd: pendingSession.cwd,
+      configValues,
       panelContext: REMOTE_APP_PANEL_CONTEXT,
     });
     if (typeof created.sessionId !== 'string' || !created.sessionId) {
@@ -1150,8 +1136,7 @@ export const promotePendingSession = async (
 
   let configError = '';
   try {
-    options = await applyConfigSelection(liveSession, options, getConfigValues(selectedOptions));
-    saveConfigDefaults(liveSession.agent, options);
+    options = await applyConfigSelection(liveSession, options, configValues);
   } catch (error) {
     configError = error instanceof Error ? error.message : i18n.get('error.switchConfigFailed');
   }
@@ -1162,6 +1147,7 @@ export const promotePendingSession = async (
     return null;
   }
   creatingTokens.delete(pendingId);
+  cacheConfigOptions(liveSession.agent, options, 'create');
 
   const nextSessions = [liveSession, ...sessionsStore.sessions.filter((s) => s.sessionId !== sessionId)];
   sessionsStore({
@@ -1218,6 +1204,41 @@ export const ensureSessionReady = async (sessionId: string): Promise<boolean> =>
   await ensureSessionLoaded(sessionId, { force: true });
   const refreshed = getRuntime(sessionId);
   return refreshed.load === 'loaded' && Boolean(refreshed.subscribed);
+};
+
+/** A pending selection sets the agent default. A live change belongs to this session only. */
+export const changeSessionConfig = async (session: DeckSession, configId: string, value: string) => {
+  const { sessionId } = session;
+  const runtime = getRuntime(sessionId);
+  if (runtime.creating) return false;
+  if (!session.pendingCreation) {
+    if (agentdeckStore.connection !== 'connected' || runtime.load !== 'loaded') return false;
+    if (!runtime.subscribed && !(await ensureSessionReady(sessionId))) return false;
+  }
+  const options = getRuntime(sessionId).options;
+  if (!options) return false;
+  const select = getConfigSelects(options).find((item) => item.id === configId);
+  if (!select) return false;
+  if (select.currentValue === value) return true;
+  const next = withConfigValue(options, select, value);
+  updateSessionOptions(sessionId, next);
+  if (session.pendingCreation) {
+    saveConfigDefault(session.agent, configId, value);
+    return true;
+  }
+  try {
+    updateSessionOptions(sessionId, await applyRemoteConfig(session, next, select, value));
+    persistSessionSnapshot(sessionId);
+    return true;
+  } catch (error) {
+    showErrorToast(error instanceof Error ? error.message : i18n.get('error.switchConfigFailed'));
+    const options = getRuntime(sessionId).options;
+    // Keep the new selection if another value was chosen in the meantime
+    if (options && getConfigSelects(options).find((item) => item.id === configId)?.currentValue === value) {
+      updateSessionOptions(sessionId, withConfigValue(options, select, select.currentValue));
+    }
+    return false;
+  }
 };
 
 export const sendPrompt = (

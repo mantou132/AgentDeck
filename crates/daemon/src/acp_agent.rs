@@ -583,6 +583,33 @@ impl AgentSessionManager {
         }
     }
 
+    /// The client skips redundant set requests for choices already active at
+    /// creation.
+    pub fn remember_initial_config(&self, created: &CreatedSession, selected: &serde_json::Value) {
+        let Some(selected) = selected.as_object().filter(|values| !values.is_empty()) else {
+            return;
+        };
+        let confirmed = selected.iter().filter_map(|(id, value)| {
+            let value = value.as_str()?;
+            let active = created
+                .config_options
+                .as_ref()
+                .and_then(|options| options.as_array())
+                .and_then(|options| options.iter().find(|option| option["id"] == *id))
+                .map(|option| &option["currentValue"])
+                .or_else(|| {
+                    created
+                        .modes
+                        .as_ref()
+                        .filter(|_| id == "mode")
+                        .map(|modes| &modes["currentModeId"])
+                });
+            (active?.as_str()? == value).then_some((id.as_str(), value))
+        });
+        self.meta
+            .set_config_values(&created.agent, &created.session_id, confirmed);
+    }
+
     /// Idempotently open and subscribe to a session. If a live actor already
     /// exists, attaches the subscriber and replays coalesced events (either
     /// incrementally when `since_epoch` matches and `since_seq <= seq`, or
@@ -961,7 +988,11 @@ impl AgentSessionManager {
         )
         .await?;
         match reply_rx.await {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                self.meta
+                    .set_config_values(agent, session_id, [("mode", mode_id)]);
+                Ok(())
+            }
             Ok(Err(err)) => anyhow::bail!(err),
             Err(_) => anyhow::bail!("ACP agent session closed before responding"),
         }
@@ -970,6 +1001,29 @@ impl AgentSessionManager {
     /// Set a session config option (`session/set_config_option`). Returns the
     /// refreshed config options reported by the agent.
     pub async fn set_config_option(
+        &self,
+        agent: &str,
+        session_id: &str,
+        config_id: &str,
+        value: &str,
+    ) -> Result<serde_json::Value> {
+        let response = self
+            .apply_config_option(agent, session_id, config_id, value)
+            .await?;
+        if response["configOptions"].as_array().is_some_and(|options| {
+            options
+                .iter()
+                .any(|option| option["id"] == config_id && option["currentValue"] == value)
+        }) {
+            self.meta
+                .set_config_values(agent, session_id, [(config_id, value)]);
+        }
+        Ok(response)
+    }
+
+    /// Scheduled runs apply their task snapshot without creating user
+    /// preferences.
+    pub async fn apply_config_option(
         &self,
         agent: &str,
         session_id: &str,
@@ -988,7 +1042,7 @@ impl AgentSessionManager {
         )
         .await?;
         match reply_rx.await {
-            Ok(Ok(config_options)) => Ok(config_options),
+            Ok(Ok(response)) => Ok(response),
             Ok(Err(err)) => anyhow::bail!(err),
             Err(_) => anyhow::bail!("ACP agent session closed before responding"),
         }

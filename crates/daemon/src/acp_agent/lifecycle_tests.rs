@@ -2052,6 +2052,131 @@ async fn delete_session_closes_live_actor_and_removes_it_from_active_sessions() 
 }
 
 #[tokio::test]
+async fn restores_only_confirmed_choices_before_concurrent_opens() {
+    let mut mock = MockAcp::new().await;
+    let agent = "codex-acp";
+    let id = "configured";
+    let options = |model: &str, effort: &str| {
+        let levels = if model == "a" {
+            vec!["low"]
+        } else {
+            vec!["low", "high"]
+        };
+        json!([
+            {"id":"model", "name":"Model", "type":"select", "currentValue":model, "options":[
+                {"group":"models","name":"Models","options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]}
+            ]},
+            {"id":"effort", "name":"Effort", "type":"select", "currentValue":effort,
+                "options":levels.iter().map(|v| json!({"name":v, "value":v})).collect::<Vec<_>>()},
+            {"id":"other", "name":"Other", "type":"select", "currentValue":"x", "options":[{"value":"x","name":"X"}]}
+        ])
+    };
+    let mut created = mock.create(id).await;
+    assert!(mock.manager.meta.get(agent, id).config_values.is_empty());
+    created.config_options = Some(options("a", "low"));
+    mock.manager
+        .remember_initial_config(&created, &json!({"model":"a","effort":"high"}));
+    assert_eq!(
+        json!(mock.manager.meta.get(agent, id).config_values),
+        json!({"model":"a"})
+    );
+    for (key, value, response) in [
+        ("model", "b", options("b", "low")),
+        ("effort", "high", options("b", "high")),
+        ("other", "unavailable", options("b", "high")),
+    ] {
+        let manager = mock.manager.clone();
+        let setting =
+            tokio::spawn(async move { manager.set_config_option(agent, id, key, value).await });
+        let request = mock.next("session/set_config_option").await;
+        mock.respond(&request, json!({"configOptions":response}));
+        setting.await.unwrap().unwrap();
+    }
+    let manager = mock.manager.clone();
+    let rejected =
+        tokio::spawn(async move { manager.set_config_option(agent, id, "model", "a").await });
+    let request = mock.next("session/set_config_option").await;
+    mock.respond_error(&request, json!({"code":-32602,"message":"rejected"}));
+    assert!(rejected.await.unwrap().is_err());
+    assert_eq!(
+        json!(mock.manager.meta.get(agent, id).config_values),
+        json!({"model":"b", "effort":"high"})
+    );
+    assert!(
+        mock.manager
+            .meta
+            .get(agent, "other")
+            .config_values
+            .is_empty()
+    );
+
+    let close = mock.close(id);
+    let cancel = mock.next("session/cancel").await;
+    assert_eq!(cancel["params"]["sessionId"], id);
+    let request = mock.next("session/close").await;
+    mock.respond(&request, json!({}));
+    assert!(close.await.unwrap());
+    let open = |manager: AgentSessionManager| {
+        tokio::spawn(async move {
+            manager
+                .open_session(agent, id, None, Default::default(), None, None, 0)
+                .await
+                .unwrap()
+        })
+    };
+    let first = open(mock.manager.clone());
+    let load = mock.next("session/load").await;
+    let second = open(mock.manager.clone());
+    mock.respond(&load, json!({"configOptions": options("a","low")}));
+    for (key, value, response) in [
+        ("model", "b", options("b", "low")),
+        ("effort", "high", options("b", "high")),
+    ] {
+        let request = mock.next("session/set_config_option").await;
+        assert_eq!(request["params"]["configId"], key);
+        assert_eq!(request["params"]["value"], value);
+        mock.respond(&request, json!({"configOptions":response}));
+    }
+    let first = first.await.unwrap();
+    let second = second.await.unwrap();
+    assert!(first.fresh_load && !second.fresh_load);
+    assert_eq!(first.config_options, Some(options("b", "high")));
+    assert_eq!(second.config_options, first.config_options);
+}
+
+#[tokio::test]
+async fn restore_skips_obsolete_choices_and_keeps_session_usable_on_rejection() {
+    let mut mock = MockAcp::new().await;
+    let agent = "codex-acp";
+    let id = "configured";
+    mock.manager
+        .meta
+        .set_config_values(agent, id, [("mode", "plan"), ("model", "retired")]);
+    let manager = mock.manager.clone();
+    let opening = tokio::spawn(async move {
+        manager
+            .open_session(agent, id, None, Default::default(), None, None, 0)
+            .await
+            .unwrap()
+    });
+    let load = mock.next("session/load").await;
+    mock.respond(&load, json!({
+        "modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]},
+        "configOptions":[{"type":"select","name":"Model","id":"model","currentValue":"a","options":[{"value":"a","name":"A"}]}]
+    }));
+    let request = mock.next("session/set_mode").await;
+    assert_eq!(request["params"]["modeId"], "plan");
+    mock.respond_error(&request, json!({"code":-32602,"message":"mode rejected"}));
+    let opened = opening.await.unwrap();
+    assert_eq!(opened.modes.unwrap()["currentModeId"], "default");
+    assert_eq!(opened.config_options.unwrap()[0]["currentValue"], "a");
+    let prompt = mock.prompt(id);
+    let request = mock.next("session/prompt").await;
+    mock.respond(&request, json!({"stopReason":"end_turn"}));
+    assert!(prompt.await.unwrap().is_ok());
+}
+
+#[tokio::test]
 async fn mode_and_config_changes_sync_to_other_subscribers_without_duplicating_agent_updates() {
     let mut mock = MockAcp::new().await;
     let (sub1, _rx1) = make_subscriber(1);

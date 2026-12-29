@@ -27,7 +27,7 @@ function createPanelState(patch = {}) {
   return Object.assign(state, {
     sessions: [],
     draftSession: null,
-    defaults: { agent: '', configOptionsByAgent: {} },
+    defaults: { agent: '', configOptionsByAgent: {}, valuesByAgent: {} },
     sessionKey: null,
     messages: [],
     configOptions: [],
@@ -320,7 +320,58 @@ describe('agent panel runtime', () => {
     assert.deepEqual(state.configOptions, [{ id: 'model' }]);
   });
 
-  it("re-applies the agent's saved config only when freshLoad is true", async () => {
+  it('learns grouped model choices without inheriting an old session or overwriting a newer default', async () => {
+    const agent = 'codex-acp';
+    const key = agentSessionKey(agent, 'old');
+    const model = (currentValue) => ({
+      id: 'model',
+      type: 'select',
+      currentValue,
+      options: [{ group: 'models', options: [{ value: 'a' }, { value: 'b' }] }],
+    });
+    let available = model('a');
+    const stored = {
+      sessions: [{ key, agent, sessionId: 'old' }],
+      defaults: { agent, configOptionsByAgent: {}, valuesByAgent: {} },
+    };
+    storage[AGENT_PANEL_STATE_KEY] = stored;
+    const state = createPanelState(stored);
+    const controller = createSessionController({
+      state,
+      runtime: createSessionRuntime(state),
+      turns: { ...noopTurns, stage: () => 'msg' },
+      api: {
+        openSession: async () => ({ configOptions: [available], freshLoad: true }),
+        createSession: async ({ configValues }) => {
+          assert.deepEqual(configValues, { model: 'b' });
+          return { sessionId: 'new', configOptions: [model('a')] };
+        },
+        setSessionConfigOption: async (agent, sessionId, id, value) => {
+          assert.deepEqual([agent, sessionId, id, value], ['codex-acp', 'new', 'model', 'b']);
+          return { configOptions: [model(value)] };
+        },
+      },
+    });
+    await controller.openSession(key);
+    controller.confirmNewSession({ agent, cwd: '/repo' });
+    assert.deepEqual(state.configOptions, [model('')]);
+    await controller.changeConfig('model', 'b');
+    assert.deepEqual(state.defaults.valuesByAgent[agent], { model: 'b' });
+    available = { ...model('a'), options: [{ value: 'a' }] };
+    await controller.openSession(key, { force: true });
+    assert.deepEqual(state.configOptions, [available]);
+    controller.confirmNewSession({ agent, cwd: '/repo' });
+    assert.deepEqual(state.configOptions, [model('b')]);
+    storage[AGENT_PANEL_STATE_KEY].defaults.valuesByAgent[agent] = { model: 'a' };
+    await controller.startDraftTurn('draft', { prompt: 'hello', attachments: [] });
+    assert.equal(state.sessionKey, agentSessionKey(agent, 'new'));
+    assert.deepEqual(state.configOptions, [model('b')]);
+    assert.deepEqual(state.defaults.valuesByAgent[agent], { model: 'a' });
+    controller.confirmNewSession({ agent, cwd: '/repo' });
+    assert.deepEqual(state.configOptions, [model('a')]);
+  });
+
+  it('uses daemon settings on both fresh and live opens without sending local values back', async () => {
     const key = agentSessionKey('claude-acp', 'acp-1');
     const select = (id, currentValue) => ({
       id,
@@ -328,10 +379,16 @@ describe('agent panel runtime', () => {
       currentValue,
       options: [{ value: 'a' }, { value: 'b' }],
     });
-    const state = createPanelState({
+    const stored = {
       sessions: [{ key, agent: 'claude-acp', sessionId: 'acp-1' }],
-      defaults: { agent: '', configOptionsByAgent: { 'claude-acp': [select('mode', 'b'), select('model', 'a')] } },
-    });
+      defaults: {
+        agent: '',
+        configOptionsByAgent: { 'claude-acp': [select('mode', 'a'), select('model', 'a')] },
+        valuesByAgent: {},
+      },
+    };
+    storage[AGENT_PANEL_STATE_KEY] = stored;
+    const state = createPanelState(stored);
     const calls = [];
     let freshLoad = true;
     const controller = createSessionController({
@@ -357,18 +414,22 @@ describe('agent panel runtime', () => {
       },
     });
 
+    controller.confirmNewSession({ agent: 'claude-acp', cwd: '/repo' });
+    await controller.changeConfig('model', 'b');
     await controller.openSession(key);
-
+    assert.deepEqual(calls, []);
+    await controller.changeConfig('mode', 'b');
     assert.deepEqual(calls, [['claude-acp', 'acp-1', 'mode', 'b']]);
+    assert.deepEqual(state.defaults.valuesByAgent['claude-acp'], { model: 'b' });
+    calls.length = 0;
+    await controller.openSession(key, { force: true });
     assert.deepEqual(
       state.configOptions.map((option) => option.currentValue),
-      ['b', 'a'],
+      ['a', 'a'],
     );
-
-    // Reopening a live session (freshLoad: false) keeps its active daemon config.
     freshLoad = false;
     await controller.openSession(key, { force: true });
-    assert.equal(calls.length, 1);
+    assert.deepEqual(calls, []);
   });
 
   it('incrementally catches up on reconnect and buffers live events during openSession', async () => {
@@ -530,7 +591,7 @@ describe('agent panel runtime', () => {
     ];
     storage[AGENT_PANEL_STATE_KEY] = {
       sessions,
-      defaults: { agent: 'codex-acp', configOptionsByAgent: {} },
+      defaults: { agent: 'codex-acp', configOptionsByAgent: {}, valuesByAgent: {} },
     };
     const state = createPanelState({ sessions, sessionKey: currentKey });
     const runtime = createSessionRuntime(state);
@@ -570,7 +631,7 @@ describe('agent panel runtime', () => {
     ];
     storage[AGENT_PANEL_STATE_KEY] = {
       sessions,
-      defaults: { agent: 'codex-acp', configOptionsByAgent: {} },
+      defaults: { agent: 'codex-acp', configOptionsByAgent: {}, valuesByAgent: {} },
     };
     const state = createPanelState({
       sessions,
@@ -649,7 +710,11 @@ describe('agent panel runtime', () => {
     const key = agentSessionKey('codex-acp', 'acp-1');
     const session = { key, agent: 'codex-acp', sessionId: 'acp-1', title: 'Session' };
     storage = {
-      [AGENT_PANEL_STATE_KEY]: { relayId: '', sessions: [session], defaults: { agent: '', configOptionsByAgent: {} } },
+      [AGENT_PANEL_STATE_KEY]: {
+        relayId: '',
+        sessions: [session],
+        defaults: { agent: '', configOptionsByAgent: {}, valuesByAgent: {} },
+      },
     };
     const state = createPanelState({
       sessions: [session],

@@ -132,8 +132,8 @@ export const parseConnectLink = (raw: string): ConnectLink | undefined => {
   }
 };
 
-/** Saved per agent: the chosen config options and the latest slash commands. */
-export type AgentDefaults = SessionOptions & { commands?: AvailableCommand[] };
+/** Cached options and commands per agent. Only explicit draft choices belong in values. */
+export type AgentDefaults = SessionOptions & { values?: Record<string, string>; commands?: AvailableCommand[] };
 
 export const readConfigDefaults = (): Record<string, AgentDefaults> => {
   try {

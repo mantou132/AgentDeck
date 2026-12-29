@@ -574,8 +574,12 @@ impl AgentService {
                 )
                 .await
                 {
-                    Ok(Ok(created)) => Ok(serde_json::to_value(&created)
-                        .map_err(|err| format!("Failed to serialize created session: {err}"))?),
+                    Ok(Ok(created)) => {
+                        sessions.remember_initial_config(&created, &params["configValues"]);
+                        serde_json::to_value(&created).map_err(|err| {
+                            format!("Failed to serialize created session: {err}").into()
+                        })
+                    }
                     Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
                     Err(_) => Err("Timeout creating ACP agent session".to_string().into()),
                 }

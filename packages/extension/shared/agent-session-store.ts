@@ -1,4 +1,5 @@
 import type { SessionConfigOption } from 'agentdeck/agent/api';
+import { configValues } from 'agentdeck/session/config-choices';
 
 export const AGENT_PANEL_STATE_KEY = 'agentdeck.agent_panel_state.v1';
 
@@ -17,6 +18,7 @@ export type SessionRecord = {
 export type AgentDefaults = {
   agent: string;
   configOptionsByAgent: Record<string, SessionConfigOption[]>;
+  valuesByAgent: Record<string, Record<string, string>>;
 };
 
 export type AgentPanelState = {
@@ -36,6 +38,7 @@ const emptyAgentPanelState = (): AgentPanelState => ({
   defaults: {
     agent: '',
     configOptionsByAgent: {},
+    valuesByAgent: {},
   },
 });
 
@@ -84,6 +87,12 @@ function normalizeState(value?: StoredValue): AgentPanelState {
     defaults: {
       agent: typeof defaults.agent === 'string' ? defaults.agent : '',
       configOptionsByAgent,
+      // Earlier versions used the entire cached list as defaults.
+      valuesByAgent:
+        defaults.valuesByAgent ??
+        Object.fromEntries(
+          Object.entries(configOptionsByAgent).map(([agent, options]) => [agent, configValues(options)]),
+        ),
     },
   };
 }
