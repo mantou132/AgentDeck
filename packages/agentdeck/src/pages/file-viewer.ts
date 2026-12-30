@@ -1,4 +1,5 @@
 import type { TapCodeBlockElement } from '@mantou/tap-ui/elements/code-block';
+import type { TapPageElement } from '@mantou/tap-ui/elements/page';
 import { Stack } from '@mantou/tap-ui/elements/stack';
 import type { RemoteFile } from 'src/agent/api';
 import { agentApi } from 'src/agent/transport';
@@ -56,6 +57,7 @@ export class DeckFileViewerPageElement extends GemElement {
     source: false,
     entered: false,
   });
+  #pageRef = createRef<TapPageElement>();
   #lineRef = createRef<HTMLElement>();
   #codeBlockRef = createRef<TapCodeBlockElement>();
   #mediaRef = createRef<HTMLMediaElement>();
@@ -130,8 +132,14 @@ export class DeckFileViewerPageElement extends GemElement {
     requestAnimationFrame(() => {
       const lineEl =
         this.#codeBlockRef.value?.shadowRoot?.querySelector<HTMLElement>('.gem-highlight') || this.#lineRef.value;
-      // The page's scroll padding keeps the line centered between the header and footer
-      lineEl?.scrollIntoView({ block: 'center' });
+      const scroller = this.#pageRef.value?.scrollElement;
+      if (!lineEl || !scroller) return;
+
+      // scrollIntoView can also scroll the wide layout's header out of view.
+      const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+      const center = (scroller.clientHeight + parseFloat(scrollPaddingTop) - parseFloat(scrollPaddingBottom)) / 2;
+      const line = lineEl.getBoundingClientRect();
+      scroller.scrollBy({ top: line.top + line.height / 2 - scroller.getBoundingClientRect().top - center });
     });
   };
 
@@ -171,7 +179,7 @@ export class DeckFileViewerPageElement extends GemElement {
     const isSmall = isSmallTextFile(text);
 
     return html`
-      <tap-page class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
+      <tap-page ${this.#pageRef} class="bg-bg text-text" .trackVisibility=${false} @full-show=${() => this.#state({ entered: true })}>
         <tap-navbar slot="header" title=${name} back default-back>
           <button
             v-if=${markdown}
