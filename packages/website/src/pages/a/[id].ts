@@ -1,4 +1,5 @@
 import { APK_DOWNLOAD_URL, APP_STORE_URL, GOOGLE_PLAY_URL } from '../../elements/stores';
+import { homePath } from '../../lib/site-links';
 import type { SharedAppPageData } from './[id].server';
 
 const style = css`
@@ -551,7 +552,7 @@ export default class SharedAppPage extends GemElement {
             <div class="icon">📦</div>
             <h1>${i18n.get('shareAppNotFoundTitle')}</h1>
             <p class="desc">${i18n.get('shareAppNotFoundDesc')}</p>
-            <a class="home-link" href="/">${i18n.get('shareAppLearnMore')}</a>
+            <dy-link class="home-link" path=${homePath}>${i18n.get('shareAppLearnMore')}</dy-link>
           </div>
         </main>
       `;

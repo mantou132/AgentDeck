@@ -7,8 +7,8 @@
     "build": "rsbuild build"
   },
   "dependencies": {
-    "@mantou/gem": "^2.3.4",
-    "@mantou/tap-ui": "^0.2.4",
+    "@mantou/gem": "^2.4.0",
+    "@mantou/tap-ui": "^0.2.5",
     "@tauri-apps/plugin-barcode-scanner": "^2.5.2"
   },
   "devDependencies": {
@@ -17,6 +17,6 @@
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
     "typescript": "^5.9.3",
-    "unplugin-gem": "^0.3.2"
+    "unplugin-gem": "^0.3.3"
   }
 }

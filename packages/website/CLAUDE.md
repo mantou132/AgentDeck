@@ -4,7 +4,7 @@
 
 ## 结构
 
-- `src/pages/index.ts`：落地页，含导航、各区块与页脚；`title` / `meta` 按语言输出。
+- `src/pages/index.ts`：落地页，`title` / `meta` 按语言输出。导航与页脚共用 `src/lib/site-links.ts` 的文档链接。站内页面通过 `$gemkit/links` 生成路径，使用 `dy-link` 和 `dy-active-link` 导航。
 - `src/pages/_error.ts`：共用的错误页，未知路由返回品牌化 404。
 - `src/app.server.ts`：全局 `handle`，把 `*.md` 路径 301 到去掉扩展名的地址（自动保留语言前缀），让 `docs/` 中给 GitHub 用的相对链接在官网可用；同时把带语言前缀的 `/zh/app` 301 到 `/app`。
 - `src/pages/extension.ts`（`extension.server.ts`）：`/extension` 按 UA 302 到 Chrome / Edge / Firefox 扩展商店（移动端与未知 UA 显示手动链接），供 `agentdeckd extension` 的安装按钮使用；商店地址在 `src/lib/extension-store.ts`。

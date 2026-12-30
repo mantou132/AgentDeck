@@ -1,5 +1,5 @@
 import type { ErrorData } from '@mantou/gemkit';
-import { localizePath } from '$gemkit/i18n';
+import { homePath } from '../lib/site-links';
 
 const style = css`
   :scope {
@@ -73,7 +73,7 @@ export default class ErrorPage extends GemElement {
           <p class="status">${data.status}</p>
           <h1>${i18n.get(notFound ? 'notFoundTitle' : 'errorTitle')}</h1>
           <p class="description">${i18n.get(notFound ? 'notFoundDesc' : 'errorDesc')}</p>
-          <a class="home" href=${localizePath(i18n.currentLanguage, '/')}>${i18n.get('backHome')}</a>
+          <dy-link class="home" path=${homePath}>${i18n.get('backHome')}</dy-link>
         </div>
       </main>
       <app-site-footer></app-site-footer>

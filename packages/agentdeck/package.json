@@ -22,9 +22,9 @@
     "@gem-bind/latex": "^0.0.4",
     "@gem-bind/marked": "^0.0.8",
     "@gem-bind/mermaid": "^0.0.7",
-    "@mantou/gem": "^2.3.4",
+    "@mantou/gem": "^2.4.0",
     "@mantou/gem-genui": "workspace:*",
-    "@mantou/tap-ui": "^0.2.4",
+    "@mantou/tap-ui": "^0.2.5",
     "@mantou/tauri-plugin-fcm": "^0.2.0",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -35,7 +35,7 @@
     "@tauri-apps/plugin-opener": "~2.7.1",
     "@vnidrop/tauri-plugin-share": "1.0.0-rc.2",
     "diff": "^8.0.4",
-    "duoyun-ui": "^2.3.4",
+    "duoyun-ui": "^2.4.0",
     "maplibre-gl": "^6.12.0",
     "relay-client-ts": "^0.1.14",
     "tauri-plugin-add-to-calendar-api": "^0.1.0",
@@ -52,6 +52,6 @@
     "@tailwindcss/postcss": "^4.3.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
-    "unplugin-gem": "^0.3.2"
+    "unplugin-gem": "^0.3.3"
   }
 }
