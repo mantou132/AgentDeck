@@ -551,7 +551,7 @@ export default class SharedAppPage extends GemElement {
             <div class="icon">📦</div>
             <h1>${i18n.get('shareAppNotFoundTitle')}</h1>
             <p class="desc">${i18n.get('shareAppNotFoundDesc')}</p>
-            <a class="home-link" href="/">${i18n.get('shareAppLearnMore')}</a>
+            <gem-link class="home-link" path="/">${i18n.get('shareAppLearnMore')}</gem-link>
           </div>
         </main>
       `;

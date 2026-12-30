@@ -1,6 +1,4 @@
-import { localizePath } from '$gemkit/i18n';
-
-const GITHUB = 'https://github.com/mantou132/AgentDeck';
+import { docLinks, GITHUB } from '../lib/site-links';
 
 const style = css`
   :scope {
@@ -23,10 +21,11 @@ const style = css`
     flex-wrap: wrap;
     gap: 20px;
   }
-  .links a {
+  .links > * {
+    color: inherit;
     text-decoration: none;
   }
-  .links a:hover {
+  .links > :hover {
     color: var(--text);
   }
 `;
@@ -35,21 +34,14 @@ const style = css`
 @adoptedStyle(style)
 export class AppSiteFooterElement extends GemElement {
   @template()
-  #render = () => {
-    const lang = i18n.currentLanguage;
-    return html`
-      <footer class="wrap">
-        <span>© AgentDeck</span>
-        <div class="links">
-          <a href=${GITHUB}>GitHub</a>
-          <a href="${GITHUB}/issues">${i18n.get('support')}</a>
-          <a href=${localizePath(lang, '/cloud-setup')}>${i18n.get('cloudSetup')}</a>
-          <a href=${localizePath(lang, '/agent-login')}>${i18n.get('agentLogin')}</a>
-          <a href=${localizePath(lang, '/skills')}>${i18n.get('skills')}</a>
-          <a href=${localizePath(lang, '/comparison')}>${i18n.get('comparison')}</a>
-          <a href=${localizePath(lang, '/privacy')}>${i18n.get('privacy')}</a>
-        </div>
-      </footer>
-    `;
-  };
+  #render = () => html`
+    <footer class="wrap">
+      <span>© AgentDeck</span>
+      <div class="links">
+        <a href=${GITHUB}>GitHub</a>
+        <a href="${GITHUB}/issues">${i18n.get('support')}</a>
+        ${docLinks.map(([path, label]) => html`<gem-link path=${path}>${i18n.get(label)}</gem-link>`)}
+      </div>
+    </footer>
+  `;
 }

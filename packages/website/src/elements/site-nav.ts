@@ -1,6 +1,6 @@
 import { languages, localizePath } from '$gemkit/i18n';
+import { docLinks, GITHUB } from '../lib/site-links';
 
-const GITHUB = 'https://github.com/mantou132/AgentDeck';
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', zh: '中文' };
 
 const style = css`
@@ -23,6 +23,7 @@ const style = css`
   }
   .brand {
     display: flex;
+    color: inherit;
     align-items: center;
     gap: 10px;
     font-weight: 700;
@@ -39,19 +40,19 @@ const style = css`
     margin-left: auto;
     font-size: 14px;
   }
-  .links a {
+  .links > * {
     color: var(--muted);
     text-decoration: none;
   }
-  .links a:hover,
-  .links a[aria-current='page'] {
+  .links > :hover,
+  .links > :state(active) {
     color: var(--text);
   }
-  .links a[aria-current='page'] {
+  .links > :state(active) {
     font-weight: 600;
   }
   @media (max-width: 860px) {
-    .links a:not(.keep) {
+    .links > :not(.keep) {
       display: none;
     }
   }
@@ -70,7 +71,7 @@ export class AppSiteNavElement extends GemElement {
     const isHome = !this.error && path === '/';
     return html`
       <nav class="wrap">
-        <a class="brand" href=${localizePath(lang, '/')}><img src="/icon.png" alt="" />AgentDeck</a>
+        <gem-link class="brand" path="/"><img src="/icon.png" alt="" />AgentDeck</gem-link>
         <div class="links">
           ${
             isHome
@@ -79,38 +80,13 @@ export class AppSiteNavElement extends GemElement {
                   <a href="#start">${i18n.get('navStart')}</a>
                   <a href="#security">${i18n.get('navSecurity')}</a>
                 `
-              : html`
-                  <a
-                    href=${localizePath(lang, '/cloud-setup')}
-                    aria-current=${path === '/cloud-setup' ? 'page' : 'false'}
-                  >
-                    ${i18n.get('cloudSetup')}
-                  </a>
-                  <a
-                    href=${localizePath(lang, '/agent-login')}
-                    aria-current=${path === '/agent-login' ? 'page' : 'false'}
-                  >
-                    ${i18n.get('agentLogin')}
-                  </a>
-                  <a
-                    href=${localizePath(lang, '/skills')}
-                    aria-current=${path === '/skills' ? 'page' : 'false'}
-                  >
-                    ${i18n.get('skills')}
-                  </a>
-                  <a
-                    href=${localizePath(lang, '/comparison')}
-                    aria-current=${path === '/comparison' ? 'page' : 'false'}
-                  >
-                    ${i18n.get('comparison')}
-                  </a>
-                  <a
-                    href=${localizePath(lang, '/privacy')}
-                    aria-current=${path === '/privacy' ? 'page' : 'false'}
-                  >
-                    ${i18n.get('privacy')}
-                  </a>
-                `
+              : docLinks.map(
+                  ([target, label]) => html`
+                    <gem-active-link path=${target} pattern=${target} aria-current=${path === target ? 'page' : null}>
+                      ${i18n.get(label)}
+                    </gem-active-link>
+                  `,
+                )
           }
           <a class="keep" href=${GITHUB}>GitHub</a>
           ${languages

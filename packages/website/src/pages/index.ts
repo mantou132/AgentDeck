@@ -1,4 +1,4 @@
-const GITHUB = 'https://github.com/mantou132/AgentDeck';
+import { GITHUB } from '../lib/site-links';
 
 const AGENTS = [
   'Claude Code',
