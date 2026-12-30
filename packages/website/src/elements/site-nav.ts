@@ -1,5 +1,5 @@
 import { languages, localizePath } from '$gemkit/i18n';
-import { docLinks, GITHUB } from '../lib/site-links';
+import { GITHUB, getDocLinks, homePath } from '../lib/site-links';
 
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', zh: '中文' };
 
@@ -67,11 +67,11 @@ export class AppSiteNavElement extends GemElement {
   @template()
   #render = () => {
     const lang = i18n.currentLanguage;
-    const path = routeStore.path;
-    const isHome = !this.error && path === '/';
+    const currentPath = routeStore.path;
+    const isHome = !this.error && currentPath === homePath;
     return html`
       <nav class="wrap">
-        <gem-link class="brand" path="/"><img src="/icon.png" alt="" />AgentDeck</gem-link>
+        <dy-link class="brand" path=${homePath}><img src="/icon.png" alt="" />AgentDeck</dy-link>
         <div class="links">
           ${
             isHome
@@ -80,12 +80,8 @@ export class AppSiteNavElement extends GemElement {
                   <a href="#start">${i18n.get('navStart')}</a>
                   <a href="#security">${i18n.get('navSecurity')}</a>
                 `
-              : docLinks.map(
-                  ([target, label]) => html`
-                    <gem-active-link path=${target} pattern=${target} aria-current=${path === target ? 'page' : null}>
-                      ${i18n.get(label)}
-                    </gem-active-link>
-                  `,
+              : getDocLinks().map(
+                  ({ path, label }) => html`<dy-active-link path=${path} pattern=${path}>${label}</dy-active-link>`,
                 )
           }
           <a class="keep" href=${GITHUB}>GitHub</a>
@@ -93,7 +89,7 @@ export class AppSiteNavElement extends GemElement {
             .filter((item) => item !== lang)
             .map(
               (item) =>
-                html`<a class="keep" href=${localizePath(item, this.error ? '/' : path)}>${LANGUAGE_NAMES[item]}</a>`,
+                html`<a class="keep" href=${localizePath(item, this.error ? homePath : currentPath)}>${LANGUAGE_NAMES[item]}</a>`,
             )}
         </div>
       </nav>

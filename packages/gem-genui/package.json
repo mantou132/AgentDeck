@@ -46,8 +46,8 @@
     "test": "node --test --test-timeout=30000 test/*.test.mjs"
   },
   "peerDependencies": {
-    "@mantou/gem": "^2.3.0",
-    "@mantou/tap-ui": "^0.2.0"
+    "@mantou/gem": "^2.4.0",
+    "@mantou/tap-ui": "^0.2.5"
   },
   "peerDependenciesMeta": {
     "@mantou/tap-ui": {
@@ -55,9 +55,9 @@
     }
   },
   "devDependencies": {
-    "@mantou/gem": "^2.3.4",
-    "@mantou/tap-ui": "^0.2.4",
-    "gem-analyzer": "^2.3.4"
+    "@mantou/gem": "^2.4.0",
+    "@mantou/tap-ui": "^0.2.5",
+    "gem-analyzer": "^2.3.5"
   },
   "keywords": [
     "gem",

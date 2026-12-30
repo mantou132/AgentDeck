@@ -4,9 +4,8 @@
 
 ## 结构
 
-- `src/pages/index.ts`：落地页，`title` / `meta` 按语言输出。导航与页脚共用 `src/lib/site-links.ts` 的文档链接，`gem-link` 和 `gem-active-link` 使用不带语言前缀的站内路径。
+- `src/pages/index.ts`：落地页，`title` / `meta` 按语言输出。导航与页脚共用 `src/lib/site-links.ts` 的文档链接。站内页面通过 `$gemkit/links` 生成路径，使用 `dy-link` 和 `dy-active-link` 导航。
 - `src/pages/_error.ts`：共用的错误页，未知路由返回品牌化 404。
-- `src/app.client.ts`：让获得键盘焦点的 Gem 链接响应 Enter 键。
 - `src/app.server.ts`：全局 `handle`，把 `*.md` 路径 301 到去掉扩展名的地址（自动保留语言前缀），让 `docs/` 中给 GitHub 用的相对链接在官网可用；同时把带语言前缀的 `/zh/app` 301 到 `/app`。
 - `src/pages/extension.ts`（`extension.server.ts`）：`/extension` 按 UA 302 到 Chrome / Edge / Firefox 扩展商店（移动端与未知 UA 显示手动链接），供 `agentdeckd extension` 的安装按钮使用；商店地址在 `src/lib/extension-store.ts`。
 - `src/pages/(docs)/`：路由分组（不改变 URL）承载文档页（`privacy`、`cloud-setup`、`agent-login`、`skills`、`comparison`），由 `_layout.ts` 复用导航、页脚和 `.prose` 样式，`_doc.ts` 复用正文渲染；同名的 `*.server.ts` 在 `load` 中用 `marked` 渲染根目录 `PRIVACY_POLICY.md` 与 `docs/` 对应 Markdown（`src/lib/markdown.server.ts`）。文档只有英文，其他语言由 `https://translate.709922234.workers.dev` 机器翻译并显示提示；页面通过 `src/lib/html.ts` 的 `htmlTemplate` 把 HTML 作为静态模版渲染。修改 Markdown 后刷新页面即可，不是模块。

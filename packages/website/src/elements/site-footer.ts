@@ -1,4 +1,4 @@
-import { docLinks, GITHUB } from '../lib/site-links';
+import { GITHUB, getDocLinks } from '../lib/site-links';
 
 const style = css`
   :scope {
@@ -40,7 +40,7 @@ export class AppSiteFooterElement extends GemElement {
       <div class="links">
         <a href=${GITHUB}>GitHub</a>
         <a href="${GITHUB}/issues">${i18n.get('support')}</a>
-        ${docLinks.map(([path, label]) => html`<gem-link path=${path}>${i18n.get(label)}</gem-link>`)}
+        ${getDocLinks().map(({ path, label }) => html`<dy-link path=${path}>${label}</dy-link>`)}
       </div>
     </footer>
   `;
