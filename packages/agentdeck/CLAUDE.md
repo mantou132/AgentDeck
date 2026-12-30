@@ -9,7 +9,7 @@ AgentDeck 客户端前端工程，结合 Tauri 2 提供移动端（Android / iOS
 - **状态**（`state/store.ts` 按变化频率拆成三个 store）：`agentdeckStore`（设置、连接）、`sessionsStore`（会话列表与 `runtimes`）、`messagesStore`（消息流，仅显示消息的元素连接，列表页不连）。会话生命周期在 `state/sessions.ts`，启动/重置在 `state/app.ts`，等待输入在 `state/user-input.ts`，远端授权在 `state/auth.ts` / `state/remote-auth.ts`，定时任务在 `state/tasks.ts`，保存的应用在 `state/saved-apps.ts`。
 - **通信与加密**：`agent/transport.ts`、`agent/api.ts`、`agent/relay-codec.ts`、`agent/encryption.ts`、`agent/relay-store.ts`（IndexedDB，与扩展共用）。常量、存储键、`DATABASES`、`SUPPORTED_SKILLS` 统一在 `src/config.ts`。
 - **ACP 与附件**：`session/events.ts`（reducer）、`session/elicitation.ts`、`attachment/`（与扩展共用，不依赖 App i18n/状态）、`composer/`（草稿与粘贴引用）。
-- **持久化**：`lib/database.ts`（IndexedDB Store API，**`DATABASES` 中已有库名/store 名不得改动**）；`state/cache.ts` 缓存列表（`localStorage`）与最近会话快照（IndexedDB，LRU 30 条，用于冷启动秒开与增量追赶）。`state/config-options.ts` 分开保存可选项和新会话的显式默认值，已有会话以 daemon 返回的配置为准。
+- **持久化**：`lib/database.ts`（IndexedDB Store API，**`DATABASES` 中已有库名/store 名不得改动**）；`state/cache.ts` 缓存列表（`localStorage`）与最近会话快照（IndexedDB，LRU 30 条，用于冷启动秒开与增量追赶）。`state/config-options.ts` 分开保存可选项和新会话的显式默认值，已有会话以 daemon 返回的配置为准。新草稿先显示缓存，再通过 `agent_session_options` 按工作目录预查询，不等待查询完成即可发送。首次发送通过 `agent_session_create` 提交 `configValues`，按 daemon 返回的配置显示，若有 `configError` 则暂停发送。
 - **原生插件**：FCM 推送 `state/push.ts`；语音识别/朗读 `lib/speech-recognition.ts` / `lib/speech-synthesis.ts`（仅移动端）；扫码 `kit/qr-scanner.ts`；日历 `elements/event.ts`；分享接收 `state/share.ts` / `crates/agentdeck/src/share.rs`。
 
 ## 关键约束与“为什么”

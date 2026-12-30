@@ -142,6 +142,7 @@ describe('agent panel runtime', () => {
     });
     const askCalls = [];
     const api = {
+      sessionOptions: async () => null,
       createSession: () =>
         new Promise((resolve) => {
           resolveCreate = resolve;
@@ -341,14 +342,11 @@ describe('agent panel runtime', () => {
       runtime: createSessionRuntime(state),
       turns: { ...noopTurns, stage: () => 'msg' },
       api: {
+        sessionOptions: async () => null,
         openSession: async () => ({ configOptions: [available], freshLoad: true }),
         createSession: async ({ configValues }) => {
           assert.deepEqual(configValues, { model: 'b' });
-          return { sessionId: 'new', configOptions: [model('a')] };
-        },
-        setSessionConfigOption: async (agent, sessionId, id, value) => {
-          assert.deepEqual([agent, sessionId, id, value], ['codex-acp', 'new', 'model', 'b']);
-          return { configOptions: [model(value)] };
+          return { sessionId: 'new', configOptions: [model('b')] };
         },
       },
     });
@@ -396,6 +394,7 @@ describe('agent panel runtime', () => {
       runtime: createSessionRuntime(state),
       turns: noopTurns,
       api: {
+        sessionOptions: async () => null,
         openSession: async () => ({
           agent: 'claude-acp',
           sessionId: 'acp-1',
@@ -987,4 +986,69 @@ describe('agent panel runtime', () => {
     assert.equal(state.permissions[bgDoneKey], undefined);
     assert.equal(state.permissions[bgRunningKey]?.requestId, 'perm-run');
   });
+});
+
+it('previews only the latest draft and trusts the values returned by batch creation', async () => {
+  const state = createPanelState();
+  const agent = 'codex-acp';
+  const preview = [];
+  const model = (currentValue) => ({
+    id: 'model',
+    type: 'select',
+    currentValue,
+    options: [{ value: 'a' }, { value: 'b' }],
+  });
+  const controller = createSessionController({
+    state,
+    runtime: createSessionRuntime(state),
+    turns: { ...noopTurns, stage: () => 'msg' },
+    api: {
+      sessionOptions: (agent, cwd) => new Promise((resolve) => preview.push({ agent, cwd, resolve })),
+      createSession: async ({ configValues }) => {
+        assert.deepEqual(configValues, { model: 'b' });
+        return { sessionId: 'new', configOptions: [model('a')] };
+      },
+    },
+  });
+  controller.confirmNewSession({ agent, cwd: '/first' });
+  controller.confirmNewSession({ agent, cwd: '/second' });
+  assert.equal(preview[1].cwd, '/second');
+  preview[1].resolve({ configOptions: [model('a')] });
+  await Promise.resolve();
+  assert.deepEqual(state.configOptions, [model('')]);
+  await controller.changeConfig('model', 'b');
+  preview[0].resolve({ configOptions: [] });
+  await Promise.resolve();
+  assert.deepEqual(state.configOptions, [model('b')]);
+  await controller.startDraftTurn('draft', { prompt: 'hello', attachments: [] });
+  assert.equal(state.sessionKey, agentSessionKey(agent, 'new'));
+  assert.deepEqual(state.configOptions, [model('a')]);
+});
+
+it('keeps the draft and stops the first prompt when the daemon reports a rejected setting', async () => {
+  const state = createPanelState();
+  const closed = [];
+  let sent = false;
+  const controller = createSessionController({
+    state,
+    runtime: createSessionRuntime(state),
+    turns: {
+      ...noopTurns,
+      stage: () => 'msg',
+      run: () => {
+        sent = true;
+      },
+    },
+    api: {
+      sessionOptions: async () => null,
+      createSession: async () => ({ sessionId: 'new', configError: 'mode rejected' }),
+      closeSession: async (agent, id) => closed.push([agent, id]),
+    },
+  });
+  controller.confirmNewSession({ agent: 'codex-acp', cwd: '/repo' });
+  await controller.startDraftTurn('draft', { prompt: 'hello', attachments: [] });
+  assert.equal(sent, false);
+  assert.equal(state.sessionKey, 'draft');
+  assert.equal(state.sessionErrors.draft, 'mode rejected');
+  assert.deepEqual(closed, [['codex-acp', 'new']]);
 });

@@ -15,6 +15,7 @@ import type { Attachment } from 'src/attachment/types';
 import type { RpcErrorCode } from 'src/bindings/RpcErrorCode';
 import { draftKey, removeDraft } from 'src/composer/drafts';
 import { i18n } from 'src/i18n';
+import { draftOptions } from 'src/session/config-choices';
 import { getConfigSelects, getConfigValues, withConfigValue } from 'src/session/config-options';
 import { completeThought, finishStreaming, reduceSessionEvent } from 'src/session/events';
 import { getSortedSessionGroups } from 'src/session/groups';
@@ -27,10 +28,9 @@ import {
   writeCachedSessions,
 } from 'src/state/cache';
 import {
-  applyConfigSelection,
   applyRemoteConfig,
   cacheConfigOptions,
-  getDraftOptions,
+  getDraftDefaults,
   saveConfigDefault,
   setAgentCommands,
 } from 'src/state/config-options';
@@ -790,7 +790,13 @@ export const createPendingSession = ({ agent, cwd }: CreateSessionInput): DeckSe
     pendingCreation: true,
     updatedAt: new Date().toISOString(),
   };
-  updateRuntime(session.sessionId, { session, load: 'loaded', options: getDraftOptions(agent) });
+  const { cached, values } = getDraftDefaults(agent);
+  const preview = agentdeckStore.connection === 'connected' ? agentApi.sessionOptions(agent, cwd) : undefined;
+  const options = draftOptions(cached, values, preview, (next, initial) => {
+    const runtime = getRuntime(session.sessionId);
+    if (!runtime.creating && runtime.options === initial) updateRuntime(session.sessionId, { options: next });
+  });
+  updateRuntime(session.sessionId, { session, load: 'loaded', options });
   return session;
 };
 
@@ -1114,9 +1120,9 @@ export const promotePendingSession = async (
     updatedAt: typeof created.updatedAt === 'string' && created.updatedAt ? created.updatedAt : now,
   };
 
-  let options: SessionOptions = { modes: created.modes, configOptions: created.configOptions };
-  // The daemon subscribed this device on `createSession`; track `(epoch, seq)` before applying config
-  // so `current_mode_update` / `config_option_update` broadcasts advance `lastSeq` without triggering a gap resync.
+  const options: SessionOptions = { modes: created.modes, configOptions: created.configOptions };
+  const { configError } = created;
+  creatingTokens.delete(pendingId);
   updateRuntime(sessionId, {
     session: liveSession,
     load: 'loaded',
@@ -1125,28 +1131,15 @@ export const promotePendingSession = async (
     lastSeq: created.seq ?? 0,
     steeringSupported: Boolean(created.steeringSupported),
     options,
-    running: true,
+    running: !configError,
     unread: false,
-    error: '',
+    error: configError ?? '',
     authMethods: undefined,
     suggestion: '',
   });
   recordOptimisticMessage(sessionId, userMessage.id);
-  setMessages(sessionId, [userMessage]);
+  setMessages(sessionId, [configError ? { ...userMessage, failed: true } : userMessage]);
 
-  let configError = '';
-  try {
-    options = await applyConfigSelection(liveSession, options, configValues);
-  } catch (error) {
-    configError = error instanceof Error ? error.message : i18n.get('error.switchConfigFailed');
-  }
-  if (isCanceled()) {
-    removeRuntime(sessionId);
-    agentApi.closeSession(pendingSession.agent, sessionId).catch(() => {});
-    clearCanceled();
-    return null;
-  }
-  creatingTokens.delete(pendingId);
   cacheConfigOptions(liveSession.agent, options, 'create');
 
   const nextSessions = [liveSession, ...sessionsStore.sessions.filter((s) => s.sessionId !== sessionId)];
@@ -1154,15 +1147,7 @@ export const promotePendingSession = async (
     sessions: nextSessions,
     sessionGroups: getSortedSessionGroups(nextSessions, sessionsStore.sessionGroups),
   });
-  updateRuntime(sessionId, {
-    session: liveSession,
-    load: 'loaded',
-    options: { ...getRuntime(sessionId).options, ...options },
-  });
-
   if (configError) {
-    setMessages(sessionId, [{ ...userMessage, failed: true }]);
-    updateRuntime(sessionId, { running: false, error: configError });
     onFailed?.();
   } else {
     startPromptOnSession(liveSession, userMessage, onFailed);

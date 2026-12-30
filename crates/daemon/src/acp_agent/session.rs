@@ -3,13 +3,16 @@ mod event_log;
 use std::{collections::BTreeMap, path::PathBuf};
 
 use agent_client_protocol::{
-    ActiveSession, Agent, ConnectionTo, SessionMessage, UntypedMessage,
-    schema::v1::{
-        CancelNotification, CloseSessionRequest, PromptResponse, SessionConfigId,
-        SessionConfigValueId, SessionModeId, SessionNotification, SessionUpdate,
-        SetSessionConfigOptionRequest, SetSessionModeRequest, SubagentUpdate,
-    },
+    Agent, UntypedMessage,
     util::MatchDispatch,
+    v1::{
+        ActiveSession, ConnectionTo, SessionMessage,
+        schema::{
+            CancelNotification, CloseSessionRequest, PromptResponse, SessionConfigId,
+            SessionConfigValueId, SessionModeId, SessionNotification, SessionUpdate,
+            SetSessionConfigOptionRequest, SetSessionModeRequest, SubagentUpdate,
+        },
+    },
 };
 use anyhow::Result;
 use serde_json::Value;
@@ -132,7 +135,7 @@ fn build_prompt_content(
 pub(super) async fn run_session_actor(
     cwd: PathBuf,
     load: Option<SessionId>,
-    context: SessionContext,
+    mut context: SessionContext,
     subscriber: Option<SessionSubscriber>,
     epoch: String,
     idle_timeout: Duration,
@@ -148,6 +151,16 @@ pub(super) async fn run_session_actor(
     closing: CancellationToken,
 ) -> SessionExit {
     let loading = load.is_some();
+    if let Some(id) = &load {
+        context.config_values = meta
+            .get(&runtime.agent, &id.to_string())
+            .config_values
+            .into_iter()
+            .collect();
+        // Stored keys are sorted alphabetically. The model determines available
+        // effort levels.
+        context.config_values.sort_by_key(|(id, _)| id != "model");
+    }
     let input_timeout = context.input_timeout;
     let auto_approve = context.auto_approve;
     let task_push = context.task_push.clone();
@@ -226,7 +239,13 @@ async fn serve_started_session(
     closing: CancellationToken,
 ) -> SessionExit {
     let StartedSessionMeta {
-        ready,
+        session_id,
+        title,
+        updated_at,
+        modes,
+        config_options,
+        config_values,
+        config_options_submitted,
         mut disconnects,
         generation: connection_generation,
         close_supported,
@@ -237,31 +256,31 @@ async fn serve_started_session(
     let initial_meta = if loading {
         meta.merge_metadata(
             &agent_name,
-            &ready.session_id,
-            ready.title.as_deref(),
+            &session_id,
+            title.as_deref(),
             None,
-            ready.updated_at.as_deref(),
+            updated_at.as_deref(),
             None,
         )
     } else {
-        let updated_at = ready.updated_at.unwrap_or_else(meta::now_iso);
+        let updated_at = updated_at.unwrap_or_else(meta::now_iso);
         meta.record_created(
             &agent_name,
-            &ready.session_id,
+            &session_id,
             (!list_supported).then_some(cwd_str.as_str()),
-            ready.title.as_deref(),
+            title.as_deref(),
             &updated_at,
         )
     };
     let mut actor = SessionActor {
         agent: agent_name,
-        session_id: ready.session_id.clone(),
+        session_id,
         epoch,
         cwd: cwd_str,
         title: initial_meta.title,
         updated_at: initial_meta.updated_at,
-        modes: ready.modes,
-        config_options: ready.config_options,
+        modes: None,
+        config_options: None,
         steering_supported,
         auth_methods,
         suggestion: None,
@@ -292,10 +311,24 @@ async fn serve_started_session(
         if loading {
             drain_replay(&mut session, &mut child_rx, &mut actor).await?;
             actor.persist_metadata();
-            if !initial_meta.config_values.is_empty() {
-                actor
-                    .restore_config(&mut session, initial_meta.config_values)
-                    .await;
+        }
+        // Setup reports the effective settings after replay and initial
+        // selections.
+        actor.modes = modes.or(actor.modes.take());
+        actor.config_options = config_options.or(actor.config_options.take());
+        let mut config_error = None;
+        if !config_values.is_empty() {
+            config_error = actor
+                .apply_initial_config(
+                    &mut session,
+                    &config_values,
+                    config_options_submitted,
+                    loading,
+                )
+                .await
+                .err();
+            if !loading {
+                actor.remember_initial_config(&config_values);
             }
         }
         if let Some(sub) = subscriber {
@@ -308,6 +341,7 @@ async fn serve_started_session(
             StartOutcome::Opened(actor.build_open_result(true, true, 0))
         } else {
             StartOutcome::Created(CreatedSession {
+                config_error,
                 agent: actor.agent.clone(),
                 session_id: actor.session_id.clone(),
                 epoch: actor.epoch.clone(),
@@ -533,8 +567,8 @@ impl SessionActor {
                 _ = self.retention.notify.notified(), if self.idle_retained => Input::SessionIdle,
             };
             match input {
-                Input::Update(SessionMessage::SessionMessage(dispatch)) => {
-                    MatchDispatch::new(dispatch)
+                Input::Update(SessionMessage::Message(dispatch)) => {
+                    MatchDispatch::new(dispatch.into_raw())
                         .if_notification(async |notif: SessionNotification| {
                             self.on_update(notif.update, None);
                             Ok(())
@@ -1411,14 +1445,29 @@ impl SessionActor {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// Restore before the first subscription. The agent can change the
-    /// remaining choices (e.g. effort levels) with each response, so recheck in
-    /// agent order.
-    async fn restore_config(
+    fn remember_initial_config(&self, selected: &[(String, String)]) {
+        let confirmed = selected.iter().filter_map(|(id, value)| {
+            config_matches(self.options(), self.modes.as_ref(), id, value)
+                .then_some((id.as_str(), value.as_str()))
+        });
+        self.meta
+            .set_config_values(&self.agent, &self.session_id, confirmed);
+    }
+
+    /// Before subscribing, apply settings not handled by session/new or
+    /// session/load. Recheck dependencies in agent order after each change. A
+    /// failed restore should not prevent reopening an existing session.
+    async fn apply_initial_config(
         &mut self,
         session: &mut ActiveSession<'_, Agent>,
-        mut saved: BTreeMap<String, String>,
-    ) {
+        selected: &[(String, String)],
+        config_options_submitted: bool,
+        loading: bool,
+    ) -> Result<(), String> {
+        let mut saved: BTreeMap<_, _> = selected
+            .iter()
+            .map(|(id, value)| (id.as_str(), value.as_str()))
+            .collect();
         let connection = session.connection();
         let session_id = session.session_id();
         if !self
@@ -1432,25 +1481,34 @@ impl SessionActor {
                 .as_array()
                 .is_some_and(|items| items.iter().any(|item| item["id"] == mode))
         {
-            match request_mode(connection.clone(), session_id.clone(), mode.clone()).await {
+            match request_mode(connection.clone(), session_id.clone(), mode.to_owned()).await {
                 Ok(()) => {
-                    self.apply_mode(&mode);
+                    self.apply_mode(mode);
                 }
-                Err(err) => tracing::warn!("Could not restore session mode: {err}"),
+                Err(err) if loading => tracing::warn!("Could not restore session mode: {err}"),
+                Err(err) => return Err(err),
             }
+        }
+        // Do not retry choices the agent ignored during setup.
+        if config_options_submitted {
+            return Ok(());
         }
         while let Some((id, value)) = self.options().iter().find_map(|option| {
             let id = option["id"].as_str()?;
-            let value = saved.get(id)?;
-            (option["currentValue"] != *value && supports_value(option, value))
-                .then(|| (id.to_owned(), value.clone()))
+            let value = *saved.get(id)?;
+            (option["currentValue"] != value && supports_value(option, value))
+                .then(|| (id.to_owned(), value.to_owned()))
         }) {
-            saved.remove(&id);
+            saved.remove(id.as_str());
             match request_config(connection.clone(), session_id.clone(), id.clone(), value).await {
                 Ok(mut response) => self.config_options = Some(response["configOptions"].take()),
-                Err(err) => tracing::warn!("Could not restore session option {id}: {err}"),
+                Err(err) if loading => {
+                    tracing::warn!("Could not restore session option {id}: {err}")
+                }
+                Err(err) => return Err(err),
             }
         }
+        Ok(())
     }
 
     /// Send `session/set_mode` to the live session without blocking the actor
@@ -1636,8 +1694,8 @@ async fn drain_replay(
             }
         });
         match input.await {
-            Ok(Ok(Ok(SessionMessage::SessionMessage(dispatch)))) => {
-                MatchDispatch::new(dispatch)
+            Ok(Ok(Ok(SessionMessage::Message(dispatch)))) => {
+                MatchDispatch::new(dispatch.into_raw())
                     .if_notification(async |notif: SessionNotification| {
                         actor.record_replay_update(notif.update, None);
                         Ok(())

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use agent_client_protocol::schema::v1::{AuthMethod, Meta};
+use agent_client_protocol::v1::schema::{AuthMethod, Meta};
 use anyhow::{Context, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -15,7 +15,6 @@ import {
   type AppLanguage,
   type AppSettings,
   LANGUAGE_KEY,
-  MIN_DAEMON_VERSION,
   PAIRING_HISTORY_KEY,
   type PairingRecord,
   RESET_PENDING_KEY,
@@ -48,22 +47,6 @@ import {
 import { agentdeckStore, isSkillEnabled, isTurnRunning, sessionsStore, updateRuntime } from 'src/state/store';
 import { refreshTasks, resetTasks } from 'src/state/tasks';
 import { clearWidgetStates } from 'src/state/widget-state';
-
-/** Older daemon versions that do not report a version are also considered outdated; prerelease suffixes are ignored in comparison */
-const isDaemonOutdated = (version?: string) => {
-  if (!version) return true;
-  const parse = (value: string) => value.split('-')[0].split('.').map(Number);
-  const current = parse(version);
-  const min = parse(MIN_DAEMON_VERSION);
-  for (let i = 0; i < min.length; i++) {
-    const a = current[i] ?? 0;
-    const b = min[i] ?? 0;
-    if (a !== b) return a < b;
-  }
-  return false;
-};
-
-let daemonVersionChecked = false;
 
 const clientSkills = (): ClientSkills => ({
   hash: skillsHash,
@@ -149,10 +132,7 @@ const handleTransportMessage = (message: TransportMessage) => {
         }
         refreshTasks();
         resyncOpenSessions();
-        if (!daemonVersionChecked) {
-          daemonVersionChecked = true;
-          if (isDaemonOutdated(hostVersion)) Toast.open('warning', i18n.get('error.daemonOutdated'));
-        }
+        if (message.upgradeWarning) Toast.open('warning', message.upgradeWarning);
       } else {
         markAllUnsubscribed();
       }

@@ -72,6 +72,7 @@ flowchart LR
 
 ## Guides
 
+- [Session settings](docs/session-settings.md) — choose a model before sending and change settings for one session.
 - [Built-in skills & Mini Apps](docs/skills.md) — display cards, workflow skills, and agent compatibility.
 - [Agent login & authentication](docs/agent-login.md) — remote sign-in from the app and CLI login/logout.
 - [Cloud & headless setup](docs/cloud-setup.md) — running `agentdeckd` on a Linux server or VM.

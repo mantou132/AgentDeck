@@ -356,7 +356,7 @@ test('sendPrompt and config changes wait until reconnect resync completes (and w
   untrack();
 });
 
-test('promotePendingSession tracks config broadcasts during setup without triggering a seq gap resync', async () => {
+test('promotePendingSession tracks config broadcasts after daemon setup without triggering a seq gap resync', async () => {
   const fixture = documentFixture();
   await fixture.connect();
 
@@ -376,12 +376,13 @@ test('promotePendingSession tracks config broadcasts during setup without trigge
   const promoting = fixture.app.promotePendingSession(pending, 'First prompt');
   await tick();
   const createReq = fixture.requests.findLast((r) => r.payload.method === 'agent_session_create');
+  assert.deepEqual(createReq.payload.params.configValues, { mode: 'plan' });
   fixture.reply(createReq, {
     sessionId: 's-new',
     epoch: 'ep-new',
     seq: 0,
     modes: {
-      currentModeId: 'default',
+      currentModeId: 'plan',
       availableModes: [
         { id: 'default', name: 'Default' },
         { id: 'plan', name: 'Plan' },
@@ -395,21 +396,24 @@ test('promotePendingSession tracks config broadcasts during setup without trigge
   assert.equal(fixture.app.getMessages('s-new').length, 1);
   assert.equal(fixture.app.getMessages('s-new')[0].text, 'First prompt');
 
-  // Daemon applies set_mode and broadcasts current_mode_update (seq 1) before replying.
-  const modeReq = fixture.requests.findLast((r) => r.payload.method === 'agent_session_set_mode');
-  assert.ok(modeReq);
+  assert.equal(fixture.app.getRuntime('s-new').options.modes.currentModeId, 'plan');
+  assert.equal(
+    fixture.requests.some((r) => r.payload.method === 'agent_session_set_mode'),
+    false,
+  );
   fixture.emitEvent(
     's-new',
     {
       seq: 1,
       event: 'session_update',
-      update: { sessionUpdate: 'current_mode_update', currentModeId: 'plan' },
+      update: { sessionUpdate: 'current_mode_update', currentModeId: 'default' },
     },
     { epoch: 'ep-new' },
   );
-  fixture.reply(modeReq, { ok: true });
   const live = await promoting;
+  await tick();
   assert.equal(live?.sessionId, 's-new');
+  assert.equal(fixture.app.getRuntime('s-new').options.modes.currentModeId, 'default');
   assert.equal(fixture.app.getRuntime('s-new').lastSeq, 1);
 
   await tick();

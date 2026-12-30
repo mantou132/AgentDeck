@@ -337,6 +337,7 @@ impl Tasks {
             return run;
         };
         let context = SessionContext {
+            config_values: Vec::new(),
             system_prompt: Some(format!(
                 "{}\n\n{UNATTENDED_SYSTEM_PROMPT}",
                 crate::agent_rpc::remote_app_system_prompt()

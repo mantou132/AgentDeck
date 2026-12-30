@@ -10,12 +10,10 @@ use std::{
 
 use agent_client_protocol::{
     Agent,
-    schema::{
-        MaybeUndefined,
-        v1::{
-            ContentBlock, ContentChunk, DeleteSessionRequest, ForkSessionRequest, IdleStopReason,
-            ListSessionsRequest, PromptRequest, SessionId, SessionUpdate, StateUpdate, TextContent,
-        },
+    schema::MaybeUndefined,
+    v1::schema::{
+        ContentBlock, ContentChunk, DeleteSessionRequest, ForkSessionRequest, IdleStopReason,
+        ListSessionsRequest, PromptRequest, SessionId, SessionUpdate, StateUpdate, TextContent,
     },
 };
 use anyhow::{Context, Result};
@@ -383,7 +381,7 @@ impl AgentSessionManager {
     pub(crate) async fn raw_auth_methods(
         &self,
         agent: &str,
-    ) -> Vec<agent_client_protocol::schema::v1::AuthMethod> {
+    ) -> Vec<agent_client_protocol::v1::schema::AuthMethod> {
         let runtime = self
             .runtimes
             .lock()
@@ -401,7 +399,7 @@ impl AgentSessionManager {
         &self,
         agent: &str,
         method_id: &str,
-        meta: Option<agent_client_protocol::schema::v1::Meta>,
+        meta: Option<agent_client_protocol::v1::schema::Meta>,
     ) -> Result<()> {
         self.runtime(agent)
             .authenticate(method_id.to_string(), meta)
@@ -566,6 +564,17 @@ impl AgentSessionManager {
         runtime.finish_recycle(restarting_tx).await;
     }
 
+    pub async fn session_options(
+        &self,
+        agent: &str,
+        cwd: Option<PathBuf>,
+        skills: crate::render_skills::SkillSelection,
+    ) -> Result<serde_json::Value> {
+        self.runtime(agent)
+            .session_options(resolve_cwd(cwd)?, &skills)
+            .await
+    }
+
     pub async fn create_session(
         &self,
         agent: &str,
@@ -581,33 +590,6 @@ impl AgentSessionManager {
             StartOutcome::Created(ready) => Ok(ready),
             StartOutcome::Opened(_) => unreachable!("create_session never returns Opened"),
         }
-    }
-
-    /// The client skips redundant set requests for choices already active at
-    /// creation.
-    pub fn remember_initial_config(&self, created: &CreatedSession, selected: &serde_json::Value) {
-        let Some(selected) = selected.as_object().filter(|values| !values.is_empty()) else {
-            return;
-        };
-        let confirmed = selected.iter().filter_map(|(id, value)| {
-            let value = value.as_str()?;
-            let active = created
-                .config_options
-                .as_ref()
-                .and_then(|options| options.as_array())
-                .and_then(|options| options.iter().find(|option| option["id"] == *id))
-                .map(|option| &option["currentValue"])
-                .or_else(|| {
-                    created
-                        .modes
-                        .as_ref()
-                        .filter(|_| id == "mode")
-                        .map(|modes| &modes["currentModeId"])
-                });
-            (active?.as_str()? == value).then_some((id.as_str(), value))
-        });
-        self.meta
-            .set_config_values(&created.agent, &created.session_id, confirmed);
     }
 
     /// Idempotently open and subscribe to a session. If a live actor already
@@ -1010,11 +992,10 @@ impl AgentSessionManager {
         let response = self
             .apply_config_option(agent, session_id, config_id, value)
             .await?;
-        if response["configOptions"].as_array().is_some_and(|options| {
-            options
-                .iter()
-                .any(|option| option["id"] == config_id && option["currentValue"] == value)
-        }) {
+        if response["configOptions"]
+            .as_array()
+            .is_some_and(|options| config_matches(options, None, config_id, value))
+        {
             self.meta
                 .set_config_values(agent, session_id, [(config_id, value)]);
         }
@@ -1368,6 +1349,24 @@ fn omit_image_data(value: &mut serde_json::Value) {
         serde_json::Value::Array(items) => items.iter_mut().for_each(omit_image_data),
         _ => {}
     }
+}
+
+fn config_matches(
+    options: &[serde_json::Value],
+    modes: Option<&serde_json::Value>,
+    id: &str,
+    value: &str,
+) -> bool {
+    let current = options
+        .iter()
+        .find(|option| option["id"] == id)
+        .map(|option| &option["currentValue"])
+        .or_else(|| {
+            modes
+                .filter(|_| id == "mode")
+                .map(|modes| &modes["currentModeId"])
+        });
+    current.and_then(serde_json::Value::as_str) == Some(value)
 }
 
 fn to_json(value: impl Serialize) -> serde_json::Value {

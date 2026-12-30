@@ -555,6 +555,23 @@ impl AgentService {
                 .map_err(|err| format!("Git show task failed: {err}"))?
         });
 
+        let options_sessions = sessions.clone();
+        let options_skills = skills.clone();
+        peer.handle_rpc("agent_session_options", move |params, _ctx| {
+            let sessions = options_sessions.clone();
+            let skills = options_skills.lock().expect("lock poisoned").clone();
+            async move {
+                let agent = required_agent(&params, "agent_session_options")?;
+                tokio::time::timeout(
+                    Duration::from_secs(message_timeout_secs(&params)),
+                    sessions.session_options(agent, message_cwd(&params), skills),
+                )
+                .await
+                .map_err(|_| "Timeout querying ACP session options".to_string())?
+                .map_err(|err| err.to_string().into())
+            }
+        });
+
         let create_sessions = sessions.clone();
         let create_skills = skills.clone();
         let create_subscriber = subscriber.clone();
@@ -565,7 +582,13 @@ impl AgentService {
             async move {
                 let agent = required_agent(&params, "agent_session_create")?;
                 let cwd = message_cwd(&params);
-                let context = session_context(&params, &skills).await?;
+                let mut context = session_context(&params, &skills).await?;
+                if let Some(values) = params["configValues"].as_object() {
+                    context.config_values = values
+                        .iter()
+                        .filter_map(|(id, value)| Some((id.clone(), value.as_str()?.to_owned())))
+                        .collect();
+                }
                 let timeout_secs = message_timeout_secs(&params);
                 prepare_agent(&sessions, agent, &ctx).await?;
                 match tokio::time::timeout(
@@ -574,12 +597,9 @@ impl AgentService {
                 )
                 .await
                 {
-                    Ok(Ok(created)) => {
-                        sessions.remember_initial_config(&created, &params["configValues"]);
-                        serde_json::to_value(&created).map_err(|err| {
-                            format!("Failed to serialize created session: {err}").into()
-                        })
-                    }
+                    Ok(Ok(created)) => serde_json::to_value(&created).map_err(|err| {
+                        format!("Failed to serialize created session: {err}").into()
+                    }),
                     Ok(Err(err)) => Err(agent_error_for(&sessions, agent, err).await),
                     Err(_) => Err("Timeout creating ACP agent session".to_string().into()),
                 }
@@ -1122,6 +1142,7 @@ fn message_cwd(params: &Value) -> Option<PathBuf> {
 
 async fn session_context(params: &Value, skills: &PeerSkills) -> Result<SessionContext, String> {
     Ok(SessionContext {
+        config_values: Vec::new(),
         system_prompt: message_panel_system_prompt(params).await?,
         skills: skills.lock().expect("lock poisoned").clone(),
         input_timeout: None,

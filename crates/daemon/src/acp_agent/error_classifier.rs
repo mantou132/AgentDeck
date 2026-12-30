@@ -80,7 +80,7 @@ pub(crate) async fn classify_acp_error(
     if is_quota_error(&raw_message) {
         return Some(RpcErrorCode::QuotaExceeded);
     }
-    if err.code == agent_client_protocol::ErrorCode::AuthRequired {
+    if err.code == agent_client_protocol::ErrorCode::AUTH_REQUIRED {
         return Some(RpcErrorCode::AuthRequired);
     }
 
@@ -125,10 +125,10 @@ pub(crate) fn acp_error_code(err: &agent_client_protocol::Error) -> Option<RpcEr
         return Some(RpcErrorCode::QuotaExceeded);
     }
     match err.code {
-        agent_client_protocol::ErrorCode::AuthRequired => Some(RpcErrorCode::AuthRequired),
+        agent_client_protocol::ErrorCode::AUTH_REQUIRED => Some(RpcErrorCode::AuthRequired),
         // The agent no longer has the session (restarted, reinstalled or
         // cleared its store), so it cannot be loaded or prompted again.
-        agent_client_protocol::ErrorCode::ResourceNotFound => Some(RpcErrorCode::SessionNotFound),
+        agent_client_protocol::ErrorCode::RESOURCE_NOT_FOUND => Some(RpcErrorCode::SessionNotFound),
         _ => None,
     }
 }

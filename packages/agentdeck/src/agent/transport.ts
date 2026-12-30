@@ -11,7 +11,7 @@ import { isPairingId } from 'src/agent/encryption';
 import { RelayCodec } from 'src/agent/relay-codec';
 import { clearRelayStore, indexedDbRelayStore } from 'src/agent/relay-store';
 import type { RpcId, RpcMessage } from 'src/agent/rpc';
-import { type AgentInfo, DEVICE_ID_KEY, RELAY_URL } from 'src/config';
+import { type AgentInfo, DEVICE_ID_KEY, isDaemonOutdated, RELAY_URL } from 'src/config';
 import { i18n } from 'src/i18n';
 
 /** Sent before the host counts as connected. */
@@ -48,6 +48,7 @@ export type TransportMessage =
       connection: ConnectionState;
       error?: string;
       hostVersion?: string;
+      upgradeWarning?: string;
       hostname?: string;
       home?: string;
       memoryPath?: string;
@@ -330,6 +331,7 @@ class AgentTransport {
   readonly agentApi: AgentApi;
   readonly hostSession = new HostSessionManager();
 
+  #upgradeWarned = false;
   #messageHandlers = new Set<MessageHandler>();
   #connectionState: ConnectionState = 'disconnected';
   #currentRelayId = '';
@@ -436,11 +438,14 @@ class AgentTransport {
     this.#connectionState = connection;
     if (connection !== 'unavailable') this.#unavailableReason = undefined;
     const host = connection === 'connected' ? this.hostSession : undefined;
+    const warn = host && !this.#upgradeWarned && isDaemonOutdated(host.hostVersion);
+    if (warn) this.#upgradeWarned = true;
     this.dispatchMessage({
       type: 'connection',
       connection,
       error,
       hostVersion: host?.hostVersion,
+      upgradeWarning: warn ? i18n.get('error.daemonOutdated') : undefined,
       hostname: host?.hostname,
       home: host?.home,
       memoryPath: host?.memoryPath,

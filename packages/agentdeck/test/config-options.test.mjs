@@ -253,11 +253,9 @@ test('pending session mode is applied after create and before the first prompt',
   const { pendingSession, promotion, creation } = await creating(f);
   assert.deepEqual(creation.payload.params.configValues, { mode: 'plan' });
   assert.equal(await changeMode(f, pendingSession, 'default'), false);
-  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes });
-  await tick();
   assert.equal(request(f, 'agent_prompt'), undefined);
-  assert.equal(request(f, 'agent_session_set_mode').payload.params.sessionId, 'created');
-  f.reply(request(f, 'agent_session_set_mode'), {});
+  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes: { ...modes, currentModeId: 'plan' } });
+  assert.equal(request(f, 'agent_session_set_mode'), undefined);
   const live = await promotion;
   await tick();
   assert.equal(selection(f, live.sessionId).currentValue, 'plan');
@@ -269,9 +267,7 @@ test('pending session mode is applied after create and before the first prompt',
 test('pending session mode rejected keeps the created session and input recoverable without sending', async () => {
   const f = await opened();
   const { pendingSession, promotion, creation } = await creating(f);
-  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes });
-  await tick();
-  failed(f, request(f, 'agent_session_set_mode'));
+  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes, configError: 'mode rejected' });
   const live = await promotion;
   f.app.discardPendingSession(pendingSession.sessionId);
   assert.equal(live.sessionId, 'created');
@@ -326,22 +322,12 @@ test('pending settings persist per agent and are applied to new sessions after r
   restarted.heldMethods.add('agent_session_create');
   const promotion = restarted.app.promotePendingSession(pendingSession, 'First task');
   await restarted.settleHost();
-  restarted.reply(request(restarted, 'agent_session_create'), {
+  const creation = request(restarted, 'agent_session_create');
+  assert.deepEqual(creation.payload.params.configValues, { permission: 'plan', model: 'model-b' });
+  restarted.reply(creation, {
     sessionId: 'created',
     epoch: 'ep-created',
     seq: 0,
-    configOptions: [configOptions[0], model],
-  });
-  await tick();
-  const setMode = request(restarted, 'agent_session_set_config_option');
-  assert.equal(setMode.payload.params.configId, 'permission');
-  assert.equal(setMode.payload.params.value, 'plan');
-  restarted.reply(setMode, { configOptions: [{ ...configOptions[0], currentValue: 'plan' }, model] });
-  await tick();
-  const setModel = request(restarted, 'agent_session_set_config_option');
-  assert.equal(setModel.payload.params.configId, 'model');
-  assert.equal(setModel.payload.params.value, 'model-b');
-  restarted.reply(setModel, {
     configOptions: [
       { ...configOptions[0], currentValue: 'plan' },
       { ...model, currentValue: 'model-b' },
@@ -349,6 +335,7 @@ test('pending settings persist per agent and are applied to new sessions after r
   });
   await promotion;
   await tick();
+  assert.equal(request(restarted, 'agent_session_set_config_option'), undefined);
   assert.equal(request(restarted, 'agent_prompt').payload.params.sessionId, 'created');
   assert.equal(selects(restarted, 'created')[1].currentValue, 'model-b');
   finishPromptRpc(restarted, request(restarted, 'agent_prompt'), 'done', { sessionId: 'created', epoch: 'ep-created' });
@@ -473,9 +460,7 @@ test('creating an older draft cannot overwrite a newer default', async () => {
   const { promotion, creation } = await creating(f);
   const newer = f.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
   await changeMode(f, newer, 'default');
-  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes });
-  await tick();
-  f.reply(request(f, 'agent_session_set_mode'), {});
+  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes: { ...modes, currentModeId: 'plan' } });
   const live = await promotion;
   assert.equal(selection(f, live.sessionId).currentValue, 'plan');
   const next = f.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
@@ -501,10 +486,8 @@ test('first pending session uses agent default and captures capabilities; cancel
   await changeMode(f, next, 'plan');
   promotion = f.app.promotePendingSession(next, 'cancel');
   await tick();
-  f.reply(request(f, 'agent_session_create'), { sessionId: 'next', epoch: 'ep-next', seq: 0, modes });
-  await tick();
   f.app.cancelTurn(next.sessionId);
-  f.reply(request(f, 'agent_session_set_mode'), {});
+  f.reply(request(f, 'agent_session_create'), { sessionId: 'next', epoch: 'ep-next', seq: 0, modes });
   assert.equal(await promotion, null);
   await tick();
   assert.equal(request(f, 'agent_session_close').payload.params.sessionId, 'next');
@@ -566,4 +549,87 @@ test('a config update buffered during open takes precedence over the older snaps
   await loading;
   assert.equal(f.app.getRuntime('s1').lastSeq, 1);
   assert.equal(selection(f).currentValue, 'plan');
+});
+
+test('a first draft previews its workspace and trusts the setup response even when a selection is ignored', async () => {
+  const f = documentFixture();
+  await f.connect();
+  f.heldMethods.add('agent_session_options');
+  f.heldMethods.add('agent_session_create');
+  const draft = f.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
+  await f.settleHost();
+  const preview = request(f, 'agent_session_options');
+  assert.equal(preview.payload.params.cwd, '/tmp');
+  assert.equal(request(f, 'agent_session_create'), undefined);
+  f.reply(preview, { configOptions });
+  await tick();
+  assert.equal(selection(f, draft.sessionId).currentValue, '');
+  await changeMode(f, draft, 'plan');
+  const sending = f.app.promotePendingSession(draft, 'hello');
+  await f.settleHost();
+  const creation = request(f, 'agent_session_create');
+  assert.deepEqual(creation.payload.params.configValues, { permission: 'plan' });
+  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, configOptions });
+  await sending;
+  assert.equal(request(f, 'agent_session_set_config_option'), undefined);
+  assert.equal(selection(f, 'created').currentValue, 'default');
+});
+
+test('late previews cannot overwrite edited or discarded drafts or delay the first send', async () => {
+  const f = await opened({ modes });
+  f.heldMethods.add('agent_session_options');
+  const draft = () => f.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
+  const first = draft();
+  await f.settleHost();
+  await changeMode(f, first, 'plan');
+  f.reply(request(f, 'agent_session_options'), { configOptions });
+  await tick();
+  assert.equal(selection(f, first.sessionId).currentValue, 'plan');
+  const second = draft();
+  await f.settleHost();
+  f.app.discardPendingSession(second.sessionId);
+  f.reply(request(f, 'agent_session_options'), { configOptions });
+  await tick();
+  assert.equal(f.app.getRuntime(second.sessionId).options, undefined);
+  const third = draft();
+  f.heldMethods.add('agent_session_create');
+  const sending = f.app.promotePendingSession(third, 'hello');
+  await f.settleHost();
+  const creation = request(f, 'agent_session_create');
+  assert.deepEqual(creation.payload.params.configValues, { mode: 'plan' });
+  f.reply(request(f, 'agent_session_options'), { configOptions });
+  await tick();
+  assert.equal(selection(f, third.sessionId).currentValue, 'plan');
+  f.reply(creation, { sessionId: 'created', epoch: 'ep-created', seq: 0, modes: { ...modes, currentModeId: 'plan' } });
+  await sending;
+});
+
+test('an outdated host warns only once across reconnects and still accepts the first prompt', async () => {
+  const f = documentFixture(undefined, { hostVersion: '1.3.6' });
+  const connections = [];
+  f.app.addTransportMessageHandler((message) => {
+    if (message.connection === 'connected') connections.push(message);
+  });
+  await f.connect();
+  const warning = connections.at(-1).upgradeWarning;
+  assert.match(warning, /upgrade/i);
+  assert.equal(f.app.isDaemonOutdated(undefined), true);
+  assert.equal(f.app.isDaemonOutdated('1.3.7-beta.1'), false);
+  assert.equal(f.app.isDaemonOutdated('1.4.0'), false);
+  f.app.cacheConfigOptions('codex', { modes }, 'create');
+  const pending = f.app.createPendingSession({ agent: 'codex', cwd: '/tmp' });
+  await changeMode(f, pending, 'plan');
+  const sending = f.app.promotePendingSession(pending, 'hello');
+  await f.settleHost();
+  assert.equal((await sending).sessionId, 'created');
+  assert.deepEqual(request(f, 'agent_session_create').payload.params.configValues, { mode: 'plan' });
+  assert.equal(request(f, 'agent_prompt').payload.params.prompt, 'hello');
+  finishPromptRpc(f, request(f, 'agent_prompt'), 'done', { sessionId: 'created', epoch: 'ep-created' });
+  await tick();
+  f.transport.reconnectTransport(true);
+  await tick();
+  f.sockets.at(-1).open();
+  await f.settleHost();
+  assert.ok(connections.length >= 2);
+  assert.equal(connections.filter((item) => item.upgradeWarning).length, 1);
 });

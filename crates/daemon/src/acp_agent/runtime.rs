@@ -10,18 +10,20 @@ use std::{
 };
 
 use agent_client_protocol::{
-    ActiveSession, Agent, Client, ConnectionTo, Handled, JsonRpcNotification,
-    schema::{
-        ProtocolVersion,
-        v1::{
+    Agent, Client, Handled, JsonRpcNotification,
+    schema::ProtocolVersion,
+    v1::{
+        ActiveSession, ConnectionTo,
+        schema::{
             AgentCapabilities, AuthMethod, AuthenticateRequest,
             ClientCapabilities as AcpClientCapabilities, CreateElicitationRequest,
             CreateElicitationResponse, ElicitationAction, ElicitationCapabilities,
-            ElicitationFormCapabilities, ElicitationScope, Implementation, InitializeRequest,
-            LoadSessionRequest, Meta, NewSessionRequest, PermissionOptionId,
-            RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-            SelectedPermissionOutcome, SessionId, SessionNotification, SessionUpdate,
-            SubagentCapabilities,
+            ElicitationFormCapabilities, ElicitationScope, Implementation,
+            InitialSessionConfigOption, InitializeRequest, LoadSessionRequest, Meta,
+            NewSessionRequest, PermissionOptionId, RequestPermissionOutcome,
+            RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+            SessionConfigValueId, SessionId, SessionNotification, SessionOptionsRequest,
+            SessionUpdate, SubagentCapabilities,
         },
     },
 };
@@ -31,7 +33,7 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate, CreatedSession,
+    AgentSession, AgentSessionKey, AgentStatus, AuthMethodInfo, ChildUpdate,
     RUNTIME_SHUTDOWN_TIMEOUT, SessionCommand, SessionContext, SessionMap, UserInput, catalog,
     prepare_agent_command, process::ManagedAcpAgent, provision::OnUpdateReady, to_json,
 };
@@ -95,7 +97,13 @@ pub(super) struct RuntimeState {
 }
 
 pub(super) struct StartedSessionMeta {
-    pub(super) ready: CreatedSession,
+    pub(super) config_values: Vec<(String, String)>,
+    pub(super) config_options_submitted: bool,
+    pub(super) session_id: String,
+    pub(super) title: Option<String>,
+    pub(super) updated_at: Option<String>,
+    pub(super) modes: Option<serde_json::Value>,
+    pub(super) config_options: Option<serde_json::Value>,
     pub(super) disconnects: watch::Receiver<u64>,
     pub(super) generation: u64,
     pub(super) close_supported: bool,
@@ -151,6 +159,43 @@ impl AcpRuntime {
             manager_shutting_down,
             shutdown: CancellationToken::new(),
         }
+    }
+
+    fn directories(
+        capabilities: &AgentCapabilities,
+        skills: &render_skills::SkillSelection,
+    ) -> Vec<PathBuf> {
+        if capabilities
+            .session_capabilities
+            .additional_directories
+            .is_some()
+        {
+            render_skills::skill_directories(skills)
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(super) async fn session_options(
+        &self,
+        cwd: PathBuf,
+        skills: &render_skills::SkillSelection,
+    ) -> Result<serde_json::Value> {
+        let AgentConnection {
+            connection,
+            capabilities,
+            ..
+        } = self.connection().await?;
+        if capabilities.session_capabilities.options.is_none() {
+            return Ok(serde_json::Value::Null);
+        }
+        let request = SessionOptionsRequest::new(cwd)
+            .additional_directories(Self::directories(&capabilities, skills));
+        let response = connection
+            .send_request_to(Agent, request)
+            .block_task()
+            .await?;
+        Ok(to_json(response))
     }
 
     pub(super) async fn connection(&self) -> Result<AgentConnection> {
@@ -293,7 +338,7 @@ impl AcpRuntime {
         let runtime = self.clone();
 
         Client
-            .builder()
+            .v1()
             .name("agentdeck")
             .on_receive_request(
                 async move |request: RequestPermissionRequest, responder, connection| {
@@ -594,18 +639,44 @@ impl AcpRuntime {
             .map(system_prompt_meta)
             .unwrap_or_default();
         meta.insert("claudeCode".to_string(), claude_code_meta());
-        let directories = if capabilities
-            .session_capabilities
-            .additional_directories
-            .is_some()
-        {
-            render_skills::skill_directories(&context.skills)
+        let directories = Self::directories(&capabilities, &context.skills);
+        let config_options_submitted = capabilities.session_capabilities.options.is_some()
+            && !context.config_values.is_empty();
+        let config_options = if config_options_submitted {
+            context
+                .config_values
+                .iter()
+                .map(|(id, value)| {
+                    InitialSessionConfigOption::new(
+                        id.clone(),
+                        SessionConfigValueId::from(value.clone()),
+                    )
+                })
+                .collect()
         } else {
             Vec::new()
         };
         let close_supported = capabilities.session_capabilities.close.is_some();
         let list_supported = capabilities.session_capabilities.list.is_some();
         let disconnects = self.disconnects.subscribe();
+        let started = move |session_id: String, meta: Option<Meta>, modes, options| {
+            let (title, updated_at) = session_metadata_from_meta(meta.as_ref());
+            StartedSessionMeta {
+                session_id,
+                title,
+                updated_at,
+                modes,
+                config_options: options,
+                config_values: context.config_values,
+                config_options_submitted,
+                disconnects,
+                generation,
+                close_supported,
+                list_supported,
+                steering_supported,
+                auth_methods,
+            }
+        };
         match load {
             Some(session_id) => {
                 if !capabilities.load_session {
@@ -613,65 +684,41 @@ impl AcpRuntime {
                 }
                 let request = LoadSessionRequest::new(session_id.clone(), cwd)
                     .additional_directories(directories)
+                    .config_options(config_options)
                     .meta(meta);
                 let restored = tokio::select! {
                     result = connection.load_session_from(request).block_task().start_session() => result?,
                     _ = closing.cancelled() => return Ok(None),
                 };
-                let (session, response) = restored.into_parts();
-                let (title, updated_at) = session_metadata_from_meta(response.meta.as_ref());
-                let started = StartedSessionMeta {
-                    ready: CreatedSession {
-                        agent: self.agent.clone(),
-                        session_id: session_id.to_string(),
-                        epoch: String::new(),
-                        seq: 0,
-                        title,
-                        updated_at,
-                        modes: response.modes.as_ref().map(to_json),
-                        config_options: response.config_options.as_ref().map(to_json),
-                        steering_supported,
-                    },
-                    disconnects,
-                    generation,
-                    close_supported,
-                    list_supported,
-                    steering_supported,
-                    auth_methods,
-                };
+                let (session, response) = (restored.session, restored.response);
+                let started = started(
+                    session.session_id().to_string(),
+                    response.meta,
+                    response.modes.map(to_json),
+                    response.config_options.map(to_json),
+                );
                 Ok(Some(serve(session, started).await))
             }
             None => {
                 let request = NewSessionRequest::new(cwd)
                     .additional_directories(directories)
+                    .config_options(config_options)
                     .meta(meta);
                 let entered = Arc::new(AtomicBool::new(false));
                 let entered_in_op = entered.clone();
                 let run = connection
                     .build_session_from(request)
                     .block_task()
-                    .run_until(async move |session| {
+                    .run_until(async move |setup| {
+                        let session = setup.session;
+                        let response = setup.response;
                         entered_in_op.store(true, Ordering::Release);
-                        let (title, updated_at) = session_metadata_from_meta(session.meta());
-                        let started = StartedSessionMeta {
-                            ready: CreatedSession {
-                                agent: self.agent.clone(),
-                                session_id: session.session_id().to_string(),
-                                epoch: String::new(),
-                                seq: 0,
-                                title,
-                                updated_at,
-                                modes: session.modes().map(to_json),
-                                config_options: session.config_options().map(to_json),
-                                steering_supported,
-                            },
-                            disconnects,
-                            generation,
-                            close_supported,
-                            list_supported,
-                            steering_supported,
-                            auth_methods,
-                        };
+                        let started = started(
+                            session.session_id().to_string(),
+                            response.meta,
+                            response.modes.map(to_json),
+                            response.config_options.map(to_json),
+                        );
                         Ok(serve(session, started).await)
                     });
                 let cancel_before_start = async {

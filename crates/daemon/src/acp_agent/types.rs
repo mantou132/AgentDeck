@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use agent_client_protocol::schema::v1::{
+use agent_client_protocol::v1::schema::{
     ContentBlock, ImageContent, ResourceLink, SessionUpdate, TextContent,
 };
 use anyhow::Result;
@@ -137,6 +137,7 @@ impl UserInput {
 /// Client-specific setup sent with `session/new` / `session/load`.
 #[derive(Clone, Default)]
 pub struct SessionContext {
+    pub config_values: Vec<(String, String)>,
     pub system_prompt: Option<String>,
     pub skills: SkillSelection,
     /// Permission requests and questions unanswered for this long are refused
@@ -178,6 +179,10 @@ pub struct CreatedSession {
     pub config_options: Option<serde_json::Value>,
     /// Whether the agent advertised native mid-turn `_session/steering`.
     pub steering_supported: bool,
+    // The session exists, but a rejected selection must stop the first prompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub config_error: Option<String>,
 }
 
 /// Snapshot + coalesced event replay returned by idempotent `open_session`.

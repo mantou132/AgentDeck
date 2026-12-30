@@ -49,8 +49,22 @@ export const RELAY_URL = 'wss://api.xianqiao.wang/agentdeck/ws';
 export const FEEDBACK_URL = 'https://github.com/mantou132/AgentDeck/issues/new';
 export const PLAYGROUND_RELAY_ID = 'adk1_voILQeta8HZL4_jswphIaVYFBiHOKFeSEMM9OR1l49A';
 
-/** Raise when the app needs a newer agentdeckd; older hosts get an upgrade toast once per launch. */
-export const MIN_DAEMON_VERSION = '1.2.11';
+/** First agentdeckd that applies configValues during session creation. */
+export const MIN_DAEMON_VERSION = '1.3.7';
+
+/** Older daemon versions that do not report a version are also considered outdated; prerelease suffixes are ignored in comparison */
+export const isDaemonOutdated = (version?: string) => {
+  if (!version) return true;
+  const parse = (value: string) => value.split('-')[0].split('.').map(Number);
+  const current = parse(version);
+  const min = parse(MIN_DAEMON_VERSION);
+  for (let i = 0; i < min.length; i++) {
+    const a = current[i] ?? 0;
+    const b = min[i] ?? 0;
+    if (a !== b) return a < b;
+  }
+  return false;
+};
 
 /**
  * Skills in `skills/` this client can use, in settings order; the enabled ones are declared to the host, which mounts

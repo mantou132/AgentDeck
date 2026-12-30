@@ -531,6 +531,17 @@ export class AgentApi {
       timeoutMessage: i18n.get('error.gitDiffTimeout'),
     });
 
+  // Optional preview. Older daemons and agents can still create sessions without it.
+  sessionOptions = (agent: string, cwd: string) =>
+    this.#peer
+      .call<Pick<CreatedSession, 'modes' | 'configOptions'> | null>(
+        'agent_session_options',
+        { agent, cwd, timeoutSeconds: sessionTimeoutSeconds },
+        undefined,
+        { timeoutMs: 65_000, timeoutMessage: 'Session options timeout' },
+      )
+      .catch(() => null);
+
   createSession = ({ agent, cwd, panelContext, configValues }: CreateSessionOptions) =>
     this.#agentCall<CreatedSession>(
       agent,

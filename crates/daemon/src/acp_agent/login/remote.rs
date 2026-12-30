@@ -4,10 +4,11 @@
 use std::{collections::HashSet, sync::Arc};
 
 use agent_client_protocol::{
-    Agent, Client, ConnectionTo,
-    schema::{
-        ProtocolVersion,
-        v1::{
+    Agent, Client,
+    schema::ProtocolVersion,
+    v1::{
+        ConnectionTo,
+        schema::{
             AuthMethod, AuthenticateRequest, ClientCapabilities as AcpClientCapabilities,
             Implementation, InitializeRequest, Meta,
         },
@@ -199,7 +200,7 @@ async fn run_remote_authenticate(
     let watchers = AuthWatchers::new(before_tabs, interceptor.as_ref(), None, &cancel, notify);
 
     let method = method_id.to_string();
-    let authenticate_fut = Client.builder().name("agentdeck-login").connect_with(
+    let authenticate_fut = Client.v1().name("agentdeck-login").connect_with(
         acp_agent,
         move |connection: ConnectionTo<Agent>| async move {
             let capabilities = AcpClientCapabilities::new().meta(

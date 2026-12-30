@@ -1,12 +1,11 @@
 import type {
   AgentApi,
   PanelContext,
-  SessionConfigOption,
   SessionEvent,
   SessionEventNotification,
   SessionStateUpdate,
 } from 'agentdeck/agent/api';
-import { configChoices, configValues, draftConfigOptions } from 'agentdeck/session/config-choices';
+import { configValues, draftOptions } from 'agentdeck/session/config-choices';
 import {
   agentSessionKey,
   type SessionRecord,
@@ -57,22 +56,6 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
     state({ newSessionOpen: true, error: '' });
   };
 
-  const applyComposerConfig = async (
-    target: SessionTarget,
-    configOptions: SessionConfigOption[],
-    values: Record<string, string>,
-  ) => {
-    let current = configOptions;
-    for (const [id, value] of Object.entries(values)) {
-      const option = current.find((item) => item.id === id);
-      if (option?.type !== 'select' || typeof value !== 'string' || option.currentValue === value) continue;
-      if (!configChoices(option).some((item) => item.value === value)) continue;
-      const result = await api.setSessionConfigOption(target.agent, target.sessionId, option.id, value);
-      current = Array.isArray(result.configOptions) ? result.configOptions : withConfigValue(current, option.id, value);
-    }
-    return current;
-  };
-
   /** Turn the single local draft into an ACP session, then deliver its first prompt. */
   const startDraftTurn = async (sessionKey: string, payload: PromptPayload) => {
     const draft = runtime.record(sessionKey);
@@ -82,22 +65,22 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
     const clientMessageId = turns.stage(sessionKey, payload);
     runtime.setLoading(sessionKey, true);
     try {
-      const selected = configValues(draftState.configOptions);
       const created = await api.createSession({
-        configValues: selected,
+        configValues: configValues(draftState.configOptions),
         agent: draft.agent,
         cwd: draft.cwd || '',
         panelContext: await getPanelContext(),
       });
       if (!created.sessionId) throw new Error('Missing session id');
       createdTarget = { agent: draft.agent, sessionId: created.sessionId };
+      if (created.configError) throw new Error(created.configError);
       const liveSessionKey = agentSessionKey(draft.agent, created.sessionId);
       runtime.setSync(liveSessionKey, {
         epoch: created.epoch,
         lastSeq: created.seq ?? 0,
         subscribed: true,
       });
-      const configOptions = await applyComposerConfig(createdTarget, created.configOptions || [], selected);
+      const configOptions = created.configOptions ?? [];
       const now = new Date().toISOString();
       const session: SessionRecord = {
         key: liveSessionKey,
@@ -159,10 +142,13 @@ export function createSessionController({ state, runtime, turns, api }: SessionC
       updatedAt: now,
       draft: true,
     };
-    const configOptions = draftConfigOptions(
-      state.defaults.configOptionsByAgent[agent] ?? [],
-      state.defaults.valuesByAgent[agent] ?? {},
-    );
+    const values = state.defaults.valuesByAgent[agent] ?? {};
+    const cached = { configOptions: state.defaults.configOptionsByAgent[agent] };
+    const { configOptions } = draftOptions(cached, values, api.sessionOptions(agent, cwd), (next, initial) => {
+      if (state.draftSession !== draftSession || state.loadingIds.includes(DRAFT_SESSION_KEY)) return;
+      if (runtime.getPane(DRAFT_SESSION_KEY)?.configOptions !== initial.configOptions) return;
+      runtime.setPane(DRAFT_SESSION_KEY, { configOptions: next.configOptions });
+    });
     const pane: Pane = { messages: [], configOptions, cwd, queue: [] };
     runtime.setCachedPane(DRAFT_SESSION_KEY, pane);
     state({

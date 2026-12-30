@@ -11,10 +11,11 @@ use std::{
 };
 
 use agent_client_protocol::{
-    Agent, Client, ConnectionTo,
-    schema::{
-        ProtocolVersion,
-        v1::{
+    Agent, Client,
+    schema::ProtocolVersion,
+    v1::{
+        ConnectionTo,
+        schema::{
             AuthMethod, AuthenticateRequest, ClientCapabilities as AcpClientCapabilities,
             Implementation, InitializeRequest, LogoutRequest, Meta,
         },
@@ -107,7 +108,7 @@ pub async fn login_agent(agent: &str, method: Option<&str>) -> Result<()> {
     let agent_name = agent.to_string();
 
     let outcome = Client
-        .builder()
+        .v1()
         .name("agentdeck-login")
         .connect_with(acp_agent, |connection: ConnectionTo<Agent>| async move {
             let capabilities = AcpClientCapabilities::new().meta(
@@ -232,7 +233,7 @@ pub async fn logout_agent(agent: &str) -> Result<()> {
     let agent_for_probe = agent.to_string();
 
     let outcome = Client
-        .builder()
+        .v1()
         .name("agentdeck-logout")
         .connect_with(acp_agent, |connection: ConnectionTo<Agent>| async move {
             let capabilities = AcpClientCapabilities::new().meta(

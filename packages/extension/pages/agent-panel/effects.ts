@@ -85,8 +85,8 @@ export function mountAgentApi({ sessions, turns, state }: MountAgentApiOptions) 
     } else if (message.type === 'connection') {
       const { connection, error, home } = message;
       if (connection === 'connected') {
-        state({ error: '', ...(home && { home }) });
         sessions.resyncCurrentSession();
+        state({ error: message.upgradeWarning ?? '', ...(home && { home }) });
       } else {
         sessions.markAllUnsubscribed();
         if (error && ['unavailable', 'disconnected', 'preempted'].includes(connection)) {

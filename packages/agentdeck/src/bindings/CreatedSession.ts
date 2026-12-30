@@ -24,4 +24,4 @@ configOptions?: unknown,
 /**
  * Whether the agent advertised native mid-turn `_session/steering`.
  */
-steeringSupported: boolean, };
+steeringSupported: boolean, configError?: string, };

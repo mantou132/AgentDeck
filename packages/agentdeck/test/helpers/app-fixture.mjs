@@ -429,7 +429,7 @@ export function documentFixture(previous, options = {}) {
           };
         }
         const results = {
-          peer_attach: { peerId: 1, customAgents: [] },
+          peer_attach: { peerId: 1, version: options.hostVersion ?? app.MIN_DAEMON_VERSION, customAgents: [] },
           agent_session_list: {
             sessions: [{ ...remoteSession, ...(unreadSessions.has(remoteSession.sessionId) ? { unread: true } : {}) }],
           },
@@ -438,6 +438,7 @@ export function documentFixture(previous, options = {}) {
           agent_session_unsubscribe: { ok: true },
           agent_session_set_unread: { ok: true },
           ...(openResult ? { agent_session_open: openResult } : {}),
+          agent_session_options: null,
           agent_session_create: { sessionId: 'created', agent, epoch: 'ep-created', seq: 0 },
           task_list: { tasks: [] },
         };
