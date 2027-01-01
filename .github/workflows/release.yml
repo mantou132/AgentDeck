@@ -319,45 +319,67 @@ jobs:
     if: needs.changes.outputs.tag != ''
     needs: [changes, build-rust, build-extension, pack-npm]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.changes.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
+      # Android may also create the release. Passing a body instead of enabling
+      # generate_release_notes avoids appending a second copy if the jobs race.
+      - name: Prepare notes for a new release
+        if: needs.changes.outputs.recovery != 'true'
+        id: notes
+        run: |
+          missing=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -f tag="$RELEASE_TAG" -f query='
+            query($owner: String!, $repo: String!, $tag: String!) {
+              repository(owner: $owner, name: $repo) { release(tagName: $tag) { id } }
+            }' --jq '.data.repository.release == null')
+          if [[ "$missing" == true ]]; then
+            gh api 'repos/{owner}/{repo}/releases/generate-notes' -f tag_name="$RELEASE_TAG" --jq .body > release-notes.md
+            echo "path=release-notes.md" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: softprops/action-gh-release@v2
         if: needs.changes.outputs.recovery != 'true'
         with:
           draft: false
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
           files: artifacts/**/*
 
       - name: Complete existing release (no tag or mobile asset changes)
         if: needs.changes.outputs.recovery == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.changes.outputs.tag }}
         shell: bash
         run: |
-          [[ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$RELEASE_TAG" ]]
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.md
-          printf '\n\nDaemon recovery source: https://github.com/%s/commit/%s (build: https://github.com/%s/actions/runs/%s). The original tag and mobile assets are unchanged.\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release-notes.md
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          [[ "$(gh release view --json tagName --jq .tagName)" = "$RELEASE_TAG" ]]
           # Never overwrite an existing asset. If partially retried, verify matching SHA-256.
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > existing-assets.json
+          gh release view "$RELEASE_TAG" --json assets > existing-assets.json
           while IFS= read -r -d '' file; do
             name=$(basename "$file")
             if jq -e --arg name "$name" '.assets[] | select(.name == $name)' existing-assets.json >/dev/null; then
               mkdir -p existing
-              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir existing --pattern "$name"
+              gh release download "$RELEASE_TAG" --dir existing --pattern "$name"
               cmp "$file" "existing/$name" || {
                 echo "::error::Existing asset $name differs; refusing to overwrite it"
                 exit 1
               }
             else
-              gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$file"
+              gh release upload "$RELEASE_TAG" "$file"
             fi
           done < <(find artifacts -type f -print0)
+
+          # Keep the first successful build link when retrying the same commit.
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          source="Daemon recovery source: $repo_url/commit/$GITHUB_SHA"
+          gh release view "$RELEASE_TAG" --json body --jq .body > release-notes.md
+          if ! grep -Fq "$source " release-notes.md; then
+            printf '\n%s (build: %s/actions/runs/%s). The original tag and mobile assets are unchanged.\n' "$source" "$repo_url" "$GITHUB_RUN_ID" >> release-notes.md
+            gh release edit "$RELEASE_TAG" --notes-file release-notes.md
+          fi
 
   bump-packages:
     if: needs.changes.outputs.daemon == 'true'
