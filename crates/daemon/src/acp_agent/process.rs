@@ -40,33 +40,68 @@ impl ConnectTo<Client> for ManagedAcpAgent {
 }
 
 #[cfg(windows)]
+fn spawn_windows_agent(
+    agent: &AcpAgent,
+) -> std::result::Result<(tokio::process::Child, ProcessTreeGuard), agent_client_protocol::Error> {
+    use std::process::Stdio;
+
+    // ACP 5 makes its process launcher private. Reuse the public parsed config
+    // instead, preserving the command, arguments and environment.
+    let config = agent.config();
+    let mut command = tokio::process::Command::new(config.command());
+    command
+        .args(config.arguments())
+        .envs(config.environment())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    prepare_process_group(&mut command);
+    let child = command
+        .spawn()
+        .map_err(agent_client_protocol::Error::into_internal_error)?;
+    let guard = ProcessTreeGuard::for_child(&child);
+    Ok((child, guard))
+}
+
+#[cfg(windows)]
 async fn connect_with_windows_job(
     agent: AcpAgent,
     client: impl ConnectTo<Agent>,
 ) -> std::result::Result<(), agent_client_protocol::Error> {
-    use agent_client_protocol::ByteStreams;
+    use agent_client_protocol::{ByteStreams, Error};
+    use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
-    let (child_stdin, child_stdout, mut child_stderr, mut child) = agent.spawn_process()?;
-    let _tree_guard = ProcessTreeGuard::for_pid(Some(child.id()));
+    let (mut child, _tree_guard) = spawn_windows_agent(&agent)?;
+    let child_stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| Error::internal_error().data("Failed to open stdin"))?;
+    let child_stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| Error::internal_error().data("Failed to open stdout"))?;
+    let mut child_stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| Error::internal_error().data("Failed to open stderr"))?;
 
-    // Drain stderr so the child never blocks on a full pipe buffer.
-    let stderr_task = tokio::spawn(async move {
-        use futures_util::AsyncReadExt as _;
-        let mut buf = [0u8; 4096];
-        while let Ok(n) = child_stderr.read(&mut buf).await {
-            if n == 0 {
-                break;
-            }
-        }
-    });
-
-    let result = <ByteStreams<_, _> as ConnectTo<Client>>::connect_to(
-        ByteStreams::new(child_stdin, child_stdout),
+    // Drain stderr concurrently without leaving a detached task on cancellation.
+    let connection = <ByteStreams<_, _> as ConnectTo<Client>>::connect_to(
+        ByteStreams::new(child_stdin.compat_write(), child_stdout.compat()),
         client,
-    )
-    .await;
-    stderr_task.abort();
-    let _ = child.kill();
+    );
+    tokio::pin!(connection);
+    let drain_stderr = async {
+        let _ = tokio::io::copy(&mut child_stderr, &mut tokio::io::sink()).await;
+    };
+    let result = tokio::select! {
+        result = &mut connection => result,
+        _ = drain_stderr => connection.await,
+    };
+    // The Job Object guard also terminates descendants. kill_on_drop covers
+    // the immediate child even if assigning it to a Job Object failed.
+    let _ = child.start_kill();
     result
 }
 
@@ -192,6 +227,36 @@ fn assign_to_kill_on_close_job(pid: u32) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_agent_preserves_command_arguments_and_environment() {
+        use tokio::io::AsyncReadExt;
+
+        use super::*;
+
+        let agent = AcpAgent::from_args([
+            "ACP_PROCESS_TEST=expected",
+            "cmd.exe",
+            "/D",
+            "/C",
+            "echo",
+            "%ACP_PROCESS_TEST%",
+        ])
+        .unwrap();
+        let (mut child, _guard) = spawn_windows_agent(&agent).unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let mut output = String::new();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            stdout.read_to_string(&mut output),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(child.wait().await.unwrap().success());
+        assert_eq!(output.trim(), "expected");
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn process_tree_guard_kills_descendants_on_drop() {

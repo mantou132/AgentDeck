@@ -52,3 +52,13 @@ jobs:
       # committed ones are stale.
       - run: cargo test -p agentdeck-daemon
       - run: test -z "$(git status --porcelain -- packages/agentdeck/src/bindings)"
+
+  rust-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked -p agentdeck-daemon --all-targets
+      - run: cargo test --locked -p agentdeck-daemon acp_agent::process::tests
