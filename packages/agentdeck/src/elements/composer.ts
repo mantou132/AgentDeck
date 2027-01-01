@@ -73,19 +73,27 @@ export class DeckComposerElement extends GemElement {
   #pastedAttachments = new Map<string, Attachment>();
   #stopDictationSession?: () => void;
   #lastSentAt = 0;
+  #loadedDraftKey?: string;
+  #draftLoadVersion = 0;
 
   @effect((i) => [i.sessionKey, i.draftKey])
   #resetInput = async () => {
     this.#lastSentAt = 0;
+    this.#loadedDraftKey = undefined;
     this.#clearInput();
-    this.#state({ loadingDraft: Boolean(this.draftKey), readingAttachments: false });
-    if (!this.draftKey) return;
-    // Does not handle race conditions from rapid session switching while reading local drafts.
+    const key = this.draftKey;
+    const session = this.sessionKey;
+    const version = ++this.#draftLoadVersion;
+    const current = () => version === this.#draftLoadVersion && this.draftKey === key && this.sessionKey === session;
+    this.#state({ loadingDraft: Boolean(key), readingAttachments: false });
+    if (!key) return;
     try {
-      const draft = await readDraft(this.draftKey);
+      const draft = await readDraft(key);
+      if (!current()) return;
       if (draft && this.#isEmpty) this.#restoreInput(draft, false);
+      this.#loadedDraftKey = key;
     } finally {
-      this.#state({ loadingDraft: false });
+      if (current()) this.#state({ loadingDraft: false });
     }
   };
 
@@ -185,6 +193,42 @@ export class DeckComposerElement extends GemElement {
       this.#state({ submitting: false });
     }
   };
+
+  get agentReady() {
+    return this.isConnected && this.ready && this.#loadedDraftKey === this.draftKey && !this.#state.loadingDraft;
+  }
+
+  /** Native tools may submit only into an empty, fully loaded composer, never replace a user's draft. */
+  get agentInputAvailable() {
+    return (
+      this.agentReady &&
+      this.#isEmpty &&
+      this.#textareaRef.value?.value === '' &&
+      !this.#state.readingAttachments &&
+      !this.#state.submitting &&
+      !this.#state.dictating &&
+      !this.#inSendCooldown
+    );
+  }
+
+  async submitAgentPrompt(text: string, steer: boolean) {
+    if (
+      !text.trim() ||
+      !this.agentInputAvailable ||
+      this.pending !== steer ||
+      (steer && !this.steerable) ||
+      !this.submit
+    ) {
+      return false;
+    }
+    this.#lastSentAt = Date.now();
+    this.#state({ submitting: true });
+    try {
+      return await this.submit({ text, attachments: [] });
+    } finally {
+      this.#state({ submitting: false });
+    }
+  }
 
   #cancel = () => {
     if (this.#state.submitting || this.#inSendCooldown) return;

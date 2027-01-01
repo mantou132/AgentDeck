@@ -306,6 +306,14 @@ export const getOpenSessionId = () => {
   return page?.localName === 'deck-session-page' ? (page as AgentDeckSessionPageElement).sessionId : undefined;
 };
 
+/** The visible session page, not a session covered by a settings, file or subagent page. */
+export const getActiveSessionPage = () => {
+  const page = getOpenPrimaryPage();
+  return page?.localName === 'deck-session-page' && Stack.inCurrentStack(page) && !page.closest('[inert]')
+    ? (page as AgentDeckSessionPageElement)
+    : undefined;
+};
+
 /** Opens a session picked from the list; in the split view it takes over the content side instead of stacking. */
 export const selectSession = (sessionId: string) => {
   if (!isSplitView() || (Stack.instance?.store.pages.length ?? 0) < 2) {

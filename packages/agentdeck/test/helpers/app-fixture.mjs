@@ -131,6 +131,12 @@ export function documentFixture(previous, options = {}) {
     URL,
     TextEncoder,
     TextDecoder,
+    AbortController,
+    AbortSignal,
+    GemElement: class {
+      isConnected = true;
+    },
+    customElement: () => () => {},
     Uint8Array,
     btoa,
     atob,
@@ -261,6 +267,10 @@ export function documentFixture(previous, options = {}) {
         if (name === '@mantou/gem') {
           return { connect: context.connect };
         }
+        // These unit tests exercise application tool handlers; Gem tests cover registration and SWC schemas.
+        if (name === '@mantou/gem/lib/webmcp') {
+          return { agentTool: () => () => {} };
+        }
         if (name === '@mantou/gem/helper/i18n') {
           return { I18n: MockI18n };
         }
@@ -289,7 +299,7 @@ export function documentFixture(previous, options = {}) {
           return { TapSwipeoutElement: { activeSwipeout: undefined } };
         }
         if (name === 'src/navigation') {
-          return { openScreen: () => {} };
+          return { openScreen: () => {}, ...options.navigation };
         }
         if (name === '@mantou/tap-ui/lib/cache') {
           const { Cache } = require('@mantou/tap-ui/lib/cache');
@@ -332,6 +342,7 @@ export function documentFixture(previous, options = {}) {
       'agent/transport',
       'lib/speech-recognition',
       'lib/speech-synthesis',
+      'elements/webmcp-tools',
     ].map((name) => load(path.join(root, `src/${name}.ts`))),
     { isSessionOpened: (sessionId) => app.getRuntime(sessionId).load === 'loaded' },
   );

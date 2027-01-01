@@ -9,7 +9,35 @@ import {
   sessionRow,
 } from './helpers';
 
+type RegisteredTool = {
+  name: string;
+  inputSchema: { properties?: Record<string, unknown> };
+  annotations?: { consequentialHint?: boolean; untrustedContentHint?: boolean };
+  execute(input: object, context: { signal: AbortSignal }): unknown;
+};
+
+declare global {
+  interface Window {
+    __nativeAgentTools: Map<string, RegisteredTool>;
+  }
+}
+
 test('connect, create a session, chat, reload and delete', async ({ page }) => {
+  // Capture the callbacks registered by the actual Gem decorator even on a Chromium build without WebMCP.
+  await page.addInitScript(() => {
+    const tools = new Map<string, RegisteredTool>();
+    window.__nativeAgentTools = tools;
+    Object.defineProperty(document, 'modelContext', {
+      value: {
+        registerTool(tool: RegisteredTool, { signal }: { signal: AbortSignal }) {
+          tools.set(tool.name, tool);
+          signal.addEventListener('abort', () => {
+            if (tools.get(tool.name) === tool) tools.delete(tool.name);
+          });
+        },
+      },
+    });
+  });
   // The reply must be the token alone, so the prompt (which also contains it) never matches.
   const token = `ADK_E2E_${Date.now().toString(36).toUpperCase()}`;
   const reply = page.getByText(new RegExp(`^\\W*${token}\\W*$`));
@@ -17,6 +45,7 @@ test('connect, create a session, chat, reload and delete', async ({ page }) => {
 
   await test.step(pairingId ? 'pair with the host' : 'connect to playground', async () => {
     await connectToHost(page);
+    await expect.poll(() => page.evaluate(() => window.__nativeAgentTools.size)).toBe(pairingId ? 6 : 0);
   });
 
   try {
@@ -25,8 +54,46 @@ test('connect, create a session, chat, reload and delete', async ({ page }) => {
     });
 
     await test.step('first prompt creates the remote session and streams a reply', async () => {
-      await page.getByLabel('Send message').fill(`Reply with exactly ${token} and nothing else. Do not use any tools.`);
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const prompt = `Reply with exactly ${token} and nothing else. Do not use any tools.`;
+      if (pairingId) {
+        const id = await sessionIdOf(page);
+        await expect
+          .poll(() =>
+            page.evaluate(
+              (session_id) =>
+                window.__nativeAgentTools
+                  .get('read_session')
+                  ?.execute({ session_id }, { signal: new AbortController().signal }),
+              id,
+            ),
+          )
+          .toMatchObject({ session_id: id, ready: true, inputAvailable: true });
+        const tool = await page.evaluate(() => {
+          const send = window.__nativeAgentTools.get('send_prompt');
+          if (!send) throw new Error('send_prompt not registered');
+          return { schema: send.inputSchema, annotations: send.annotations };
+        });
+        expect(Object.keys(tool.schema.properties ?? {}).sort()).toEqual(['prompt', 'session_id', 'steer']);
+        expect(tool.annotations?.consequentialHint).toBe(true);
+        const submit = () =>
+          page.evaluate(
+            ({ session_id, prompt }) =>
+              window.__nativeAgentTools
+                .get('send_prompt')
+                ?.execute({ session_id, prompt }, { signal: new AbortController().signal }),
+            { session_id: id, prompt },
+          );
+        const composer = page.getByLabel('Send message');
+        await composer.fill('Keep my draft');
+        expect(await submit()).toMatchObject({ error: expect.any(String) });
+        await expect(composer).toHaveValue('Keep my draft');
+        await composer.fill('');
+        const result = await submit();
+        expect(result).toMatchObject({ accepted: true, steer: false });
+      } else {
+        await page.getByLabel('Send message').fill(prompt);
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+      }
       await expect.poll(() => sessionIdOf(page), { timeout: 60_000 }).not.toMatch(/^pending-/);
       sessionId = await sessionIdOf(page);
       await expect(reply).toBeVisible({ timeout: 3 * 60_000 });

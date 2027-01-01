@@ -1,4 +1,6 @@
+import { repeat } from '@mantou/gem/lib/element';
 import { activityStore } from '@mantou/tap-ui/lib/decorators';
+import { PLAYGROUND_RELAY_ID } from 'src/config';
 import { i18n } from 'src/i18n';
 import { getOpenSessionId, getOpenTaskId } from 'src/navigation';
 import { isSplitView, layoutStore } from 'src/state/layout';
@@ -67,7 +69,16 @@ export class AgentDeckAppElement extends GemElement {
   @template()
   #render = () => {
     const split = isSplitView();
+    const { connection, settings } = agentdeckStore;
+    const toolScopes =
+      connection === 'connected' && settings.relayId && settings.relayId !== PLAYGROUND_RELAY_ID ? [settings] : [];
     return html`
+      ${repeat(
+        toolScopes,
+        (scope) => scope,
+        () => html`<deck-webmcp-tools hidden></deck-webmcp-tools>`,
+      )}
+
       <deck-session-list-page
         v-if=${split}
         class="sidebar"

@@ -247,6 +247,46 @@ export class AgentDeckSessionPageElement extends GemElement {
     return accepted;
   };
 
+  get agentReady() {
+    const session = getSession(this.sessionId);
+    const runtime = getRuntime(this.sessionId);
+    const composer = this.#composerRef.value;
+    return Boolean(
+      session &&
+        composer &&
+        this.isConnected &&
+        Stack.inCurrentStack(this) &&
+        !this.closest('[inert]') &&
+        agentdeckStore.connection === 'connected' &&
+        runtime.load === 'loaded' &&
+        (session.pendingCreation || runtime.subscribed || runtime.needsReload) &&
+        composer.sessionKey === this.sessionId &&
+        composer.draftKey === draftKey(session) &&
+        composer.agentReady,
+    );
+  }
+
+  get agentInputAvailable() {
+    const runtime = getRuntime(this.sessionId);
+    return Boolean(
+      this.agentReady &&
+        !this.#state.voiceChat &&
+        !runtime.permission &&
+        !runtime.authMethods?.length &&
+        !hasPendingElicitation(runtime.elicitations) &&
+        this.#composerRef.value?.agentInputAvailable,
+    );
+  }
+
+  /** Runs the same submission path as the UI, with the WebMCP caller required to name the active session and turn state. */
+  submitAgentPrompt(text: string, steer: boolean) {
+    const runtime = getRuntime(this.sessionId);
+    if (!this.agentInputAvailable || isTurnRunning(this.sessionId) !== steer || (steer && !runtime.steeringSupported)) {
+      return Promise.resolve(false);
+    }
+    return this.#composerRef.value?.submitAgentPrompt(text, steer) ?? Promise.resolve(false);
+  }
+
   // Agent-built widgets (`deck-widget`) send through the same path as the composer, one turn at a time.
   #sendFromWidget = (event: CustomEvent<string>) => {
     const { connection } = agentdeckStore;
