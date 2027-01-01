@@ -7,3 +7,5 @@
 - 前端热更新（`crates/agentdeck/src/frontend_update.rs`）：Release 附带 `agentdeck-frontend-<native id>.tar.gz`（native id 为 `crates/agentdeck` 与 `Cargo.lock` 的 git 哈希），App 下载同 id 的更新包，下次启动生效，未经 `frontend_update_ready` 确认的包回退。原生层改动会换 id，只能走商店。热更新只用于修复与小改动，新功能仍走商店审核。
 - 可选：打 tag 前更新 `distribution/whatsnew/`（每种语言不超过 500 字符）作为 Google Play 与 App Store 更新说明，App 更多设置中的版本更新记录也读这些文件。更新前把旧说明按其版本存到 `history/`（如 `history/whatsnew-en-US-0.8.0`）；不能放在 `whatsnew/` 根目录，Google Play 上传会把根目录下所有 `whatsnew-*` 文件名当语言代码提交。
 - 所需 Secrets 以各 workflow 文件中的引用为准。
+
+- 如果某个正式 tag 已提交移动端或扩展商店、但 Daemon 尚未发布，保留 tag 和现有 Release。只修复 Daemon 后，手动从 main 运行 Release，设置 `recover_tag` 为该已存在的最新正式 tag。工作流补齐 Daemon、npm、扩展下载资产和包管理器，不重提审移动端/扩展，不覆盖已有资产，并在 Release 说明记录实际修复 commit。Playground 如因等 npm 超时，待 npm 就绪后重跑原 tag 的失败 job。

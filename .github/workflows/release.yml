@@ -4,9 +4,19 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      recover_tag:
+        description: Existing release tag to complete from main without resubmitting apps or extensions
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ inputs.recover_tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   changes:
@@ -15,6 +25,8 @@ jobs:
     outputs:
       daemon: ${{ steps.diff.outputs.daemon }}
       extension: ${{ steps.diff.outputs.extension }}
+      tag: ${{ steps.diff.outputs.tag }}
+      recovery: ${{ steps.diff.outputs.recovery }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,12 +34,32 @@ jobs:
 
       - name: Detect changed packages since previous release tag
         id: diff
+        env:
+          RECOVER_TAG: ${{ inputs.recover_tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -n "$RECOVER_TAG" ]; then
+            # Only a maintainer-triggered run from main can recover a published release.
+            [[ "$GITHUB_REF" = refs/heads/main && "$RECOVER_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            git merge-base --is-ancestor "$RECOVER_TAG" HEAD
+            [[ "$(gh release view --json tagName --jq .tagName)" = "$RECOVER_TAG" ]]
+            [[ "$(gh release view "$RECOVER_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false ]]
+            if git diff --name-only "$RECOVER_TAG" HEAD | grep -qvE '^(crates/daemon/|Cargo\.lock$|\.github/workflows/(ci|release)\.yml$|docs/release\.md$)'; then
+              echo "::error::Recovery must not change mobile app, extension or unrelated files"
+              exit 1
+            fi
+            echo "tag=$RECOVER_TAG" >> "$GITHUB_OUTPUT"
+            echo "recovery=true" >> "$GITHUB_OUTPUT"
+            echo "daemon=true" >> "$GITHUB_OUTPUT"
+            echo "extension=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "${{ github.ref }}" != refs/tags/v* ]]; then
             echo "daemon=true" >> "$GITHUB_OUTPUT"
             echo "extension=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           prev_tag=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
           if [ -z "$prev_tag" ]; then
             echo "daemon=true" >> "$GITHUB_OUTPUT"
@@ -42,6 +74,7 @@ jobs:
 
   build-rust:
     name: Build Daemon (${{ matrix.target }})
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -77,9 +110,11 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Sync daemon version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: needs.changes.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ needs.changes.outputs.tag }}
         shell: bash
-        run: sed -i.bak "s/^version = \".*\"/version = \"${GITHUB_REF_NAME#v}\"/" crates/daemon/Cargo.toml
+        run: sed -i.bak "s/^version = \".*\"/version = \"${RELEASE_TAG#v}\"/" crates/daemon/Cargo.toml
 
       - name: Install zig and cargo-zigbuild
         if: runner.os == 'Linux'
@@ -167,7 +202,7 @@ jobs:
 
   pack-npm:
     name: Package and verify npm distribution
-    needs: build-rust
+    needs: [changes, build-rust]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -187,11 +222,10 @@ jobs:
 
       - name: Package release binaries
         env:
-          RELEASE_REF: ${{ github.ref }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ needs.changes.outputs.tag }}
         run: |
           version=0.0.0-dev
-          if [[ "$RELEASE_REF" == refs/tags/v* ]]; then
+          if [ -n "$RELEASE_TAG" ]; then
             version="${RELEASE_TAG#v}"
           fi
           node crates/daemon/npm/build.mjs "$version" artifacts dist/npm
@@ -209,7 +243,7 @@ jobs:
 
   publish-npm:
     name: Publish npm packages (OIDC)
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.daemon == 'true'
+    if: needs.changes.outputs.tag != '' && needs.changes.outputs.daemon == 'true' && (github.event_name == 'push' || needs.changes.outputs.recovery == 'true')
     needs: [changes, pack-npm, release]
     runs-on: ubuntu-latest
     permissions:
@@ -233,6 +267,7 @@ jobs:
 
   build-extension:
     name: Build Browser Extensions
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -250,10 +285,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Sync manifest version from tag and strip key
+        env:
+          RELEASE_TAG: ${{ needs.changes.outputs.tag }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            version="${{ github.ref_name }}"
-            version="${version#v}"
+          if [ -n "$RELEASE_TAG" ]; then
+            version="${RELEASE_TAG#v}"
             echo "Setting extension manifest version from tag to $version"
             jq --arg v "$version" '.version = $v | del(.key)' packages/extension/manifest.json > packages/extension/manifest.tmp && mv packages/extension/manifest.tmp packages/extension/manifest.json
           else
@@ -280,8 +316,8 @@ jobs:
 
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-rust, build-extension, pack-npm]
+    if: needs.changes.outputs.tag != ''
+    needs: [changes, build-rust, build-extension, pack-npm]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -290,10 +326,38 @@ jobs:
           merge-multiple: true
 
       - uses: softprops/action-gh-release@v2
+        if: needs.changes.outputs.recovery != 'true'
         with:
           draft: false
           generate_release_notes: true
           files: artifacts/**/*
+
+      - name: Complete existing release (no tag or mobile asset changes)
+        if: needs.changes.outputs.recovery == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.changes.outputs.tag }}
+        shell: bash
+        run: |
+          [[ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$RELEASE_TAG" ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.md
+          printf '\n\nDaemon recovery source: https://github.com/%s/commit/%s (build: https://github.com/%s/actions/runs/%s). The original tag and mobile assets are unchanged.\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release-notes.md
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          # Never overwrite an existing asset. If partially retried, verify matching SHA-256.
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > existing-assets.json
+          while IFS= read -r -d '' file; do
+            name=$(basename "$file")
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' existing-assets.json >/dev/null; then
+              mkdir -p existing
+              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir existing --pattern "$name"
+              cmp "$file" "existing/$name" || {
+                echo "::error::Existing asset $name differs; refusing to overwrite it"
+                exit 1
+              }
+            else
+              gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$file"
+            fi
+          done < <(find artifacts -type f -print0)
 
   bump-packages:
     if: needs.changes.outputs.daemon == 'true'
@@ -301,7 +365,7 @@ jobs:
     uses: ./.github/workflows/bump-packages.yml
     secrets: inherit
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ needs.changes.outputs.tag }}
 
   publish-chrome:
     if: startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.extension == 'true'

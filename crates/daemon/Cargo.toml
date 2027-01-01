@@ -31,7 +31,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tar = "0.4"
 tokio = { version = "1", features = ["full"] }
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["compat"] }
 agent-client-protocol = { version = "5.10.0", features = ["process", "unstable_session_fork"] }
 relay-client = { git = "https://github.com/mantou132/relay.git" }
 zip = { version = "2", default-features = false, features = ["deflate-flate2", "flate2"] }
