@@ -31,7 +31,8 @@ async function fixtureWithTools() {
   await fixture.openSession();
   const tools = new fixture.app.AgentDeckWebMcpToolsElement();
   const signal = new AbortController().signal;
-  const call = async (method, ...args) => JSON.parse(JSON.stringify(await tools[method](...args, signal)));
+  const call = async (method, ...args) =>
+    JSON.parse(JSON.stringify(await tools[method](...args, ...(method === 'waitForSession' ? [signal] : []))));
   return { ...fixture, open, getPage: () => page, tools, call };
 }
 
@@ -96,13 +97,12 @@ test('send uses the named active session, waits for human input without approvin
 
 test('handlers refuse tools on Playground, disconnected or unmounted scopes', async () => {
   const f = documentFixture();
-  const signal = new AbortController().signal;
-  assert.ok((await new f.app.AgentDeckWebMcpToolsElement().listSessions('', 20, signal)).error);
+  assert.ok((await new f.app.AgentDeckWebMcpToolsElement().listSessions('', 20)).error);
   f.app.agentdeckStore({
     connection: 'connected',
     settings: { ...f.app.agentdeckStore.settings, relayId: f.app.PLAYGROUND_RELAY_ID },
   });
-  assert.ok((await new f.app.AgentDeckWebMcpToolsElement().listSessions('', 20, signal)).error);
+  assert.ok((await new f.app.AgentDeckWebMcpToolsElement().listSessions('', 20)).error);
   const connected = await fixtureWithTools();
   connected.tools.isConnected = false;
   assert.ok((await connected.call('listSessions', '', 20)).error);

@@ -125,6 +125,7 @@ export default defineConfig(({ command }) => ({
           include: path.resolve(import.meta.dirname, 'src'),
           styleMinify: true,
           htmlMinify: true,
+          agentTool: true,
           autoImport: {
             extends: 'gem',
             elements: {

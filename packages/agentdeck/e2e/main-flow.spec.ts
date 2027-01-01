@@ -71,9 +71,12 @@ test('connect, create a session, chat, reload and delete', async ({ page }) => {
         const tool = await page.evaluate(() => {
           const send = window.__nativeAgentTools.get('send_prompt');
           if (!send) throw new Error('send_prompt not registered');
-          return { schema: send.inputSchema, annotations: send.annotations };
+          const wait = window.__nativeAgentTools.get('wait_for_session');
+          if (!wait) throw new Error('wait_for_session not registered');
+          return { schema: send.inputSchema, annotations: send.annotations, waitSchema: wait.inputSchema };
         });
         expect(Object.keys(tool.schema.properties ?? {}).sort()).toEqual(['prompt', 'session_id', 'steer']);
+        expect(Object.keys(tool.waitSchema.properties ?? {}).sort()).toEqual(['session_id', 'wait_seconds']);
         expect(tool.annotations?.consequentialHint).toBe(true);
         const submit = () =>
           page.evaluate(
