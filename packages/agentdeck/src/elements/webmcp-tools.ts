@@ -1,4 +1,4 @@
-import { agentTool } from '@mantou/gem/lib/webmcp';
+import { agentTool } from '@mantou/gem/lib/agent';
 import { PLAYGROUND_RELAY_ID } from 'src/config';
 import { getActiveSessionPage, getOpenSessionId, getOpenTaskId, replaceSession, selectSession } from 'src/navigation';
 import { getConfigLabel, getConfigSelects } from 'src/session/config-options';

@@ -268,7 +268,7 @@ export function documentFixture(previous, options = {}) {
           return { connect: context.connect };
         }
         // These unit tests exercise application tool handlers; Gem tests cover registration and SWC schemas.
-        if (name === '@mantou/gem/lib/webmcp') {
+        if (name === '@mantou/gem/lib/agent') {
           return { agentTool: () => () => {} };
         }
         if (name === '@mantou/gem/helper/i18n') {
